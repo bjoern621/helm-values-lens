@@ -409,12 +409,16 @@ function scalarAt(map: YAMLMap | undefined, key: string): unknown {
 
 /** Turns a Git URL into a form that two spellings of one repository share: `git.example.com/acme/gitops`. */
 export function normalizeRepoURL(url: string): string {
-    return url
-        .trim()
-        .replace(/^git@([^:]+):/, "$1/")
-        .replace(/^[a-z+]+:\/\//, "")
-        .replace(/^[^@/]+@/, "")
-        .replace(/\.git$/, "")
-        .replace(/\/$/, "")
-        .toLowerCase()
+    return (
+        url
+            .trim()
+            .replace(/^git@([^:]+):/, "$1/")
+            .replace(/^[a-z+]+:\/\//, "")
+            .replace(/^[^@/]+@/, "")
+            // A port names no part of the repository: `ssh://git@host:2222/team/web` and `https://host/team/web` clone the same one.
+            .replace(/^([^/:]+):\d+\//, "$1/")
+            .replace(/\/+$/, "")
+            .replace(/\.git$/, "")
+            .toLowerCase()
+    )
 }

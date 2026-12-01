@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { normalizeRepoURL } from "../src/argo"
 import { releaseTitle, targetsAt, valueHints } from "../src/hints"
 import type { Release } from "../src/release"
 import {
@@ -37,6 +38,32 @@ describe("checkoutsOf", () => {
     it("matches nothing where two folders end the same way", () => {
         const index = { files: [], charts: [], checkouts: [], dirs: ["/a/team/web", "/b/team/web"] }
         expect(checkoutsOf(index)("https://git.example.com/team/web.git")).toBeUndefined()
+    })
+
+    it("finds a checkout by a remote with a port for a URL without one", () => {
+        expect(normalizeRepoURL("ssh://git@git.example.com:2222/team/web.git")).toBe(
+            normalizeRepoURL("https://git.example.com/team/web.git")
+        )
+        expect(normalizeRepoURL("git@git.example.com:2222/web.git")).toBe(
+            "git.example.com/2222/web"
+        )
+    })
+
+    it("drops .git before a trailing slash", () => {
+        expect(normalizeRepoURL("https://git.example.com/team/web.git/")).toBe(
+            "git.example.com/team/web"
+        )
+    })
+
+    it("matches a folder by its last name alone where it holds a checkout", () => {
+        const index = {
+            files: [],
+            charts: [],
+            checkouts: ["/w/web"],
+            dirs: ["/w", "/w/other", "/w/other/env", "/w/other/env/api", "/w/web"]
+        }
+        expect(checkoutsOf(index)("https://git.example.com/team/web.git")).toBe("/w/web")
+        expect(checkoutsOf(index)("https://git.example.com/team/api.git")).toBeUndefined()
     })
 
     it("takes the repositories setting first", () => {

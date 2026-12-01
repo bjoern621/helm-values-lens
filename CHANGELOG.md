@@ -8,6 +8,9 @@
 - Ctrl+Click on a values file of an Argo CD Application opens the file of that Application's chart (opened the file of another chart where two named the same path, such as `./values.yaml`).
 - On Windows, a click on a file in a hover opens that file (did nothing). A file with `#` or `?` in its name opens on every platform.
 - On Windows, a file whose path differs in case from the one a release names, such as `C:\git` against `c:\git` or `Values.yaml` against `values.yaml`, shows its hints, code lens and problems (showed none).
+- A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
+- A `repoURL` ending in `.git/` finds its checkout (found none).
+- A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).
 
 ## v1.14.0 (2026-12-01)
 

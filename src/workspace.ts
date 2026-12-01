@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { readdir } from "node:fs/promises"
-import { basename, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
 import { parseDocument } from "yaml"
 import {
     type CheckoutOf,
@@ -272,12 +272,20 @@ export function checkoutsOf(
     }
 }
 
-/** The one folder whose path ends with the longest tail of the URL path. Two folders matching the same tail match nothing. */
+/**
+ * The one folder whose path ends with the longest tail of the URL path. Two folders matching the same tail match nothing.
+ * A tail of one segment, such as `web`, matches a Git checkout or a workspace folder alone, since a folder deep inside another repository shares such a name by chance.
+ */
 function folderEndingWith(index: WorkspaceIndex, key: string): string | undefined {
     const segments = key.split("/").slice(1)
+    const dirs = new Set(index.dirs)
+    const checkouts = new Set(index.checkouts)
+    const standsAlone = (dir: string) => checkouts.has(dir) || !dirs.has(dirname(dir))
     for (let length = segments.length; length >= 1; length--) {
         const tail = sep + segments.slice(-length).join(sep)
-        const matches = index.dirs.filter((dir) => dir.toLowerCase().endsWith(tail))
+        const matches = index.dirs.filter(
+            (dir) => dir.toLowerCase().endsWith(tail) && (length > 1 || standsAlone(dir))
+        )
         if (matches.length === 1) return matches[0]
         if (matches.length > 1) return undefined
     }
