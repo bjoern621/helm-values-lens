@@ -1,0 +1,47 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: envs
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          {{- range .Values.envs }}
+          - env: {{ . }}
+          {{- end }}
+  template:
+    metadata:
+      name: '{{`web-{{ .env }}`}}'
+    spec:
+      destination:
+        namespace: web
+      source:
+        repoURL: https://git.example.com/acme/rendered-sets.git
+        path: charts/web
+        helm:
+          valueFiles:
+            - '{{`values-{{ .env }}.yaml`}}'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: previews
+  namespace: argocd
+spec:
+  generators:
+    - pullRequest:
+        github:
+          owner: example
+  template:
+    metadata:
+      name: '{{`preview-{{number}}`}}'
+    spec:
+      destination:
+        namespace: web
+      source:
+        repoURL: https://git.example.com/acme/rendered-sets.git
+        path: charts/web
+        helm:
+          releaseName: web

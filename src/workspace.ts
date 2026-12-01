@@ -22,7 +22,12 @@ import { firstLine } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Rendered } from "./render"
 import { cachedRender, type RenderCache } from "./renderCache"
-import { matchesGlob, readApplicationSets } from "./sources/applicationSet"
+import {
+    matchesGlob,
+    readApplicationSets,
+    readApplicationSetsWithSkips,
+    templateNameLines
+} from "./sources/applicationSet"
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
@@ -246,7 +251,7 @@ export function rendersApplications(chart: LoadedChart): boolean {
 }
 
 function holdsApplication(text: string): boolean {
-    return text.includes("argoproj.io") && /kind:\s*Application\b/.test(text)
+    return text.includes("argoproj.io") && /kind:\s*Application(Set)?\b/.test(text)
 }
 
 /**
@@ -345,7 +350,7 @@ export function findReleases(
 function discoverSpecs(
     roots: readonly string[],
     options: DiscoveryOptions
-): { specs: ReleaseSpec[]; notes: SourceNote[]; index: WorkspaceIndex; checkoutOf: CheckoutOf } {
+): { specs: ReleaseSpec[]; notes: SourceNote[]; index: WorkspaceIndex; context: SourceContext } {
     const readText = options.readText ?? readFromDisk
     const index = options.index ?? indexWorkspace(roots, options.exclude)
     const checkoutOf =
@@ -373,7 +378,7 @@ function discoverSpecs(
         }
     }
     specs.push(...configuredReleases(options.configured ?? [], roots))
-    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), notes, index, checkoutOf }
+    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), notes, index, context }
 }
 
 function configuredReleases(
@@ -614,7 +619,8 @@ export async function discover(
 ): Promise<Discovery> {
     const readText = options.readText ?? readFromDisk
     const charts = options.charts ?? new Map<string, LoadedChart>()
-    const { specs, notes, index, checkoutOf } = discoverSpecs(roots, options)
+    const { specs, notes, index, context } = discoverSpecs(roots, options)
+    const { checkoutOf } = context
     // A chart of the same name from another project may hold other templates. A failed download falls back to a chart of the project that publishes the repository alone, as `preferWorkspaceCharts` takes one.
     const standIn: StandIn = (repoURL, name) => {
         const chart = index.charts.find(
@@ -667,7 +673,14 @@ export async function discover(
             return []
         }
         discovery.rendered.set(spec.id, rendered)
-        return renderedApplications(release, rendered.manifests, checkoutOf, readText)
+        const { specs: children, problems } = renderedApplications(
+            release,
+            rendered.manifests,
+            { files: context.files, checkoutOf },
+            readText
+        )
+        release.problems.push(...problems)
+        return children
     }
     /** Visits the releases that no earlier step visited, counting each for the progress. */
     const visitAll = async (items: readonly ReleaseSpec[], depth: number): Promise<void> => {
@@ -715,24 +728,58 @@ export async function inBatches<T>(
 }
 
 /**
- * Reads the Argo CD Applications in the output of `helm template` for a release.
- * The values come from the output. The key positions come from the template file, read with each template action blanked out.
+ * Reads the Argo CD Applications in the output of `helm template` for a release, and the Applications that its ApplicationSets generate.
+ * The values come from the output. The key positions of an Application come from the template file, read with each template action blanked out.
+ * An Application of an ApplicationSet keeps the line of `template.metadata.name` in the template file and no key positions.
+ * Hands back why an ApplicationSet yields fewer Applications, for the problems of the parent.
  */
 export function renderedApplications(
     parent: Release,
     manifests: string,
-    checkoutOf: CheckoutOf,
+    context: SourceContext,
     readText: ReadText = readFromDisk
-): ReleaseSpec[] {
+): { specs: ReleaseSpec[]; problems: string[] } {
     const specs: ReleaseSpec[] = []
+    const problems: string[] = []
     const shapes = new Map<string, ReleaseSpec[]>()
+    const setLines = new Map<string, number[]>()
     const countPerTemplate = new Map<string, number>()
+    const setsPerTemplate = new Map<string, number>()
     for (const body of manifests.split(/^---\s*$/m)) {
         if (!holdsApplication(body)) continue
         const source = /^# Source: [^/\n]+\/(.+)$/m.exec(body)?.[1]
         const templateFile =
             source === undefined ? parent.spec.appFile : sourceFile(parent.chart, source)
-        const rendered = readApplications(templateFile, body, checkoutOf)
+        if (/kind:\s*ApplicationSet\b/.test(body)) {
+            const count = setsPerTemplate.get(templateFile) ?? 0
+            setsPerTemplate.set(templateFile, count + 1)
+            let lines = setLines.get(templateFile)
+            if (lines === undefined) {
+                lines = templateSetLines(templateFile, readText)
+                setLines.set(templateFile, lines)
+            }
+            // The parse cache of the reader keys on the path, which each body of one template needs apart.
+            const reading = readApplicationSetsWithSkips(
+                { fsPath: `${templateFile}#${count}`, text: body },
+                context
+            )
+            const where = source === undefined ? "" : ` (${source})`
+            problems.push(...reading.skips.map((skip) => skip.message + where))
+            for (const spec of reading.releases)
+                specs.push({
+                    ...spec,
+                    id: `${parent.spec.id}>${spec.name}`,
+                    parent: parent.spec,
+                    origin: "Argo CD ApplicationSet rendered by a chart",
+                    appFile: templateFile,
+                    appLine: (lines.length === 1 ? lines[0] : lines[count]) ?? 0,
+                    layers: spec.layers.map((layer) =>
+                        adoptPositions(layer, undefined, templateFile)
+                    )
+                })
+            continue
+        }
+        const rendered = readApplications(templateFile, body, context.checkoutOf)
         let shape = shapes.get(templateFile)
         if (shape === undefined) {
             shape = templateApplications(templateFile, readText)
@@ -753,7 +800,15 @@ export function renderedApplications(
             })
         }
     }
-    return specs
+    return { specs, problems }
+}
+
+function templateSetLines(templateFile: string, readText: ReadText): number[] {
+    try {
+        return templateNameLines(templateSkeleton(readText(templateFile)))
+    } catch {
+        return []
+    }
 }
 
 /**

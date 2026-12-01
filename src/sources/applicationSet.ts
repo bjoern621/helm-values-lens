@@ -196,6 +196,20 @@ export function readApplicationSetsWithSkips(
     return reading
 }
 
+/** The line of `template.metadata.name` in each ApplicationSet of a text, such as a chart template with its actions blanked out. */
+export function templateNameLines(text: string): number[] {
+    const lineCounter = new LineCounter()
+    const lines: number[] = []
+    for (const document of parseAllDocuments(text, { lineCounter })) {
+        if (!("contents" in document) || !isMap(document.contents)) continue
+        if (scalarAt(document.contents, "kind") !== "ApplicationSet") continue
+        const template = mapAt(mapAt(document.contents, "spec"), "template")
+        const name = mapAt(template, "metadata")?.get("name", true) as Node | undefined
+        if (name?.range) lines.push(lineCounter.linePos(name.range[0]).line - 1)
+    }
+    return lines
+}
+
 const parsedFiles = new Map<
     string,
     { text: string; documents: ReturnType<typeof parseAllDocuments>; lineCounter: LineCounter }

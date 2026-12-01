@@ -4,6 +4,7 @@
 
 ### Added
 
+- An ApplicationSet that a chart renders shows a release for each Application that it generates, at `template.metadata.name` in the chart template, and its reason for yielding fewer as a problem of the release of the chart, such as `ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace (templates/sets.yaml)` (showed nothing).
 - An ApplicationSet with a `clusters` generator shows a release for each cluster Secret in the workspace that its selector matches, plus `in-cluster` where Argo CD adds it (showed none).
 - An ApplicationSet with a `templatePatch` shows the value files and values that the patch sets for each element (showed no release).
 - An Argo CD Application, or one that an ApplicationSet generates, whose `targetRevision` names another branch, tag or commit than its checkout holds shows a problem, such as `targetRevision v1.2.0 differs from the branch main checked out in web` (showed the values of the checkout as those of the release).

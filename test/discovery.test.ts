@@ -31,6 +31,8 @@ const GITOPS = join(__dirname, "workspaces", "gitops")
 const PACKAGED = join(__dirname, "workspaces", "packaged")
 /** A chart whose dependencies hold dependencies of their own, as folders and as `.tgz`, turned on and off by conditions and tags. */
 const NESTED = join(__dirname, "workspaces", "nested")
+/** A platform chart that renders two ApplicationSets: one generates an Application per environment, the other reads pull requests. */
+const RENDERED_SETS = join(__dirname, "workspaces", "rendered-sets")
 const CACHE = join(homedir(), ".cache", "helm-values-lens")
 
 describe("templateSkeleton", () => {
@@ -573,6 +575,34 @@ describe("publishedBy", () => {
         expect(publishedBy("https://github.com/example", "https://gitlab.com/example/web")).toBe(
             false
         )
+    })
+})
+
+describe.skipIf(!hasHelm)("discover with a chart that renders ApplicationSets", () => {
+    const template = join(RENDERED_SETS, "charts", "platform", "templates", "sets.yaml")
+
+    it("reads the Applications of a rendered ApplicationSet at template.metadata.name", async () => {
+        const discovery = await discover([RENDERED_SETS], CACHE, "helm")
+        const generated = discovery.releases.filter(
+            (release) => release.spec.origin === "Argo CD ApplicationSet rendered by a chart"
+        )
+        expect(generated.map((release) => release.spec.name).sort()).toEqual([
+            "web-dev",
+            "web-prod"
+        ])
+        const prod = generated.find((release) => release.spec.name === "web-prod")!
+        expect(prod.spec.appFile).toBe(template)
+        expect(prod.spec.appLine).toBe(15)
+        expect(prod.spec.parent?.name).toBe("platform")
+        expect(prod.trace.layers.map((layer) => layer.label)).toContain("values-prod.yaml")
+    })
+
+    it("names why a rendered ApplicationSet yields no Application on the release that renders it", async () => {
+        const discovery = await discover([RENDERED_SETS], CACHE, "helm")
+        const platform = discovery.releases.find((release) => release.spec.name === "platform")!
+        expect(platform.problems).toEqual([
+            "ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace (templates/sets.yaml)"
+        ])
     })
 })
 
