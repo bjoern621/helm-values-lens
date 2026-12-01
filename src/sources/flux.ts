@@ -6,6 +6,7 @@ import { GIT_REPOSITORY_REF_FIELDS, gitRepositoryRefProblem } from "../revision"
 import type { KeySite } from "../yamlPaths"
 import type { SourceContext, SourceReader } from "./types"
 import {
+    addNote,
     type At,
     blockOffset,
     existsInWorkspace,
@@ -55,7 +56,18 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         if (!(stringAt(root, "apiVersion") ?? "").startsWith("helm.toolkit.fluxcd.io/")) continue
         const metadata = mapAt(root, "metadata")
         const spec = mapAt(root, "spec")
-        if (metadata === undefined || spec === undefined) continue
+        if (metadata === undefined || spec === undefined) {
+            addNote(
+                context.notes,
+                file.fsPath,
+                nodeAt(root, "kind"),
+                at,
+                metadata === undefined
+                    ? "the HelmRelease sets no metadata"
+                    : `HelmRelease ${stringAt(metadata, "name") ?? ""} sets no spec`
+            )
+            continue
+        }
         const name = stringAt(metadata, "name") ?? ""
         const namespace = stringAt(metadata, "namespace")
         const targetNamespace = stringAt(spec, "targetNamespace")

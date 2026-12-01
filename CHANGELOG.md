@@ -22,6 +22,7 @@
 ### Fixed
 
 - A kustomize `helmCharts` entry without a `name` shows the problem `chart name cannot be empty`, as kustomize refuses it (showed a release of a chart with no name or of the whole `charts` folder).
+- A Flux HelmRelease without `metadata` or `spec` shows a warning on its `kind`, such as `HelmRelease web sets no spec` (showed nothing).
 - A kustomize `helmCharts` entry that holds no map, or a `helmCharts` that holds no list, shows a warning on it (showed nothing).
 - An ApplicationSet that yields fewer Applications than it describes shows why, as a warning on the generator or on the name of the set, such as `ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace` (showed nothing, in the editor and in the output).
 - An ApplicationSet generator with a `selector` shows a release for each parameter set that the selector matches, inside a matrix as well (showed no release).

@@ -816,6 +816,28 @@ describe("readHelmfile", () => {
 })
 
 describe("readFluxHelmReleases", () => {
+    it("notes a HelmRelease without spec at its kind", () => {
+        const text = [
+            "apiVersion: helm.toolkit.fluxcd.io/v2",
+            "kind: HelmRelease",
+            "metadata:",
+            "  name: web",
+            ""
+        ].join("\n")
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "flux", "specless.yaml")
+        const file = { fsPath, text }
+        expect(readFluxHelmReleases(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes).toEqual([
+            {
+                fsPath,
+                start: { line: 1, column: 6 },
+                end: { line: 1, column: 17 },
+                message: "HelmRelease web sets no spec"
+            }
+        ])
+    })
+
     it("passes valuesFiles, valuesFrom, spec.values, then the targetPath values", () => {
         const spec = only(read(readFluxHelmReleases, FLUX_RELEASE))
         expect(layerLabels(spec)).toEqual([
