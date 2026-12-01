@@ -928,6 +928,19 @@ describe("readHelmfile", () => {
         const inD = join(FIXTURES, "helmfile", "helmfile.d", "10-app.yaml")
         expect(readText(readHelmfile, inD, text)).toHaveLength(1)
         expect(readText(readHelmfile, join(FIXTURES, "helmfile", "app.yaml"), text)).toEqual([])
+        const gotmpl = join(FIXTURES, "helmfile", "helmfile.d", "values.gotmpl")
+        expect(readText(readHelmfile, gotmpl, text)).toEqual([])
+    })
+
+    it("reads the state files of a folder that a helmfiles: glob matches", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const caller = { fsPath: join(dir, "helmfile.yaml"), text: "helmfiles:\n  - path: work*\n" }
+        const text = "releases:\n  - name: queue\n    chart: ../../../charts/app\n"
+        const specs = readText(readHelmfile, join(dir, "workers", "queue.yaml"), text, caller)
+        expect(specs.map((spec) => spec.name)).toEqual(["queue"])
+        expect(readText(readHelmfile, join(dir, "workers", "values.gotmpl"), text, caller)).toEqual(
+            []
+        )
     })
 })
 

@@ -29,7 +29,8 @@ import {
 } from "./yamlNodes"
 
 const HELMFILE_NAME = /^helmfile\.ya?ml(\.gotmpl)?$/
-const HELMFILE_D_ENTRY = /\.(ya?ml|gotmpl)$/
+/** The state files of a folder, as `findDesiredStateFiles` of helmfile globs `*.y*ml` and `*.y*ml.gotmpl` in it. */
+const HELMFILE_D_ENTRY = /\.y.*ml(\.gotmpl)?$/
 /** Helmfile splits a state file into parts at each line that holds `---` alone, and renders each part on its own. */
 const PART_SEPARATOR = /\r?\n---\r?\n/g
 /**
@@ -350,12 +351,16 @@ function labelTerm(label: string): { key: string; value: string; negated: boolea
 
 /**
  * Whether the path of a `helmfiles:` entry names `fsPath`, as `findDesiredStateFiles` and `ExpandPaths` of helmfile read it.
- * A folder names each `*.y*ml` and `*.y*ml.gotmpl` file right inside it.
+ * A folder, or a glob that matches one, names each `*.y*ml` and `*.y*ml.gotmpl` file right inside it.
  */
 function names(path: string, fsPath: string): boolean {
-    if (/[*?[]/.test(path)) return globPattern(path).test(fsPath)
+    const inFolder = HELMFILE_D_ENTRY.test(basename(fsPath))
+    if (/[*?[]/.test(path)) {
+        const pattern = globPattern(path)
+        return pattern.test(fsPath) || (inFolder && pattern.test(dirname(fsPath)))
+    }
     if (sameFile(path, fsPath)) return true
-    return sameFile(path, dirname(fsPath)) && /\.y[^.]*ml(\.gotmpl)?$/.test(basename(fsPath))
+    return inFolder && sameFile(path, dirname(fsPath))
 }
 
 /** Lists the files and folders that an absolute glob names, sorted, as `ExpandPaths` of helmfile does. */
