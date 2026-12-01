@@ -1,6 +1,7 @@
+import { join } from "node:path"
 import type { Layer, Setting } from "./coalesce"
 import { sameValue, valueAt } from "./coalesce"
-import { fileLink, layerName, preview, releaseTitle, siteLink } from "./hints"
+import { fileLink, layerName, preview, releaseTitle, siteLink, type WorkspacePath } from "./hints"
 import { isUnknownKey, type Release } from "./release"
 import { type SchemaField, schemaField } from "./schema"
 import type { Rendered } from "./render"
@@ -10,6 +11,8 @@ import { dottedPath, pathKey, type ValuePath } from "./yamlPaths"
 export interface PathDetails {
     /** Lists every layer from the chart's own defaults up, the ones that leave the path alone included. */
     allLayers: boolean
+    /** Names a values file from its workspace folder. */
+    workspacePath?: WorkspacePath
 }
 
 /**
@@ -22,7 +25,9 @@ export function pathMarkdown(
     fromFile: string,
     details: PathDetails
 ): string {
-    const sections = [chainMarkdown(release, path, fromFile, details.allLayers)]
+    const sections = [
+        chainMarkdown(release, path, fromFile, details.allLayers, details.workspacePath)
+    ]
     if (isUnknownKey(release, path))
         sections.push(
             `$(circle-slash) The chart ${release.chart.name} does not read \`${dottedPath(path)}\`.`
@@ -54,7 +59,8 @@ export function chainMarkdown(
     release: Release,
     path: ValuePath,
     fromFile: string,
-    allLayers = false
+    allLayers = false,
+    workspacePath?: WorkspacePath
 ): string {
     const settings = release.trace.settings.get(pathKey(path)) ?? []
     const final = valueAt(release.trace.final, path)
@@ -65,7 +71,7 @@ export function chainMarkdown(
     const chartDefaults = release.firstUserLayer - 1
     release.trace.layers.forEach((layer, layerIndex) => {
         const setting = settings.find((candidate) => candidate.layerIndex === layerIndex)
-        const name = layerName(release, layerIndex, fromFile)
+        const name = layerName(release, layerIndex, fromFile, workspacePath)
         if (setting === undefined) {
             if (!allLayers || layerIndex < chartDefaults) return
             const link = layerLink(
@@ -134,16 +140,21 @@ export type RenderState =
  * The text names the chart, each values layer from the lowest up with a link and the resources of the last render.
  * The problems of the release stay out, since VS Code shows their diagnostics on the same line above the hover.
  */
-export function releaseMarkdown(release: Release, fromFile: string, render: RenderState): string {
+export function releaseMarkdown(
+    release: Release,
+    fromFile: string,
+    render: RenderState,
+    workspacePath?: WorkspacePath
+): string {
     const { chart } = release
     const lines = [
         `**${releaseTitle(release.spec)}** · ${release.spec.origin}`,
-        `$(package) Chart [${chart.name} ${chart.version}](${fileLink(chart.dir + "/Chart.yaml")})`
+        `$(package) Chart [${chart.name} ${chart.version}](${fileLink(join(chart.dir, "Chart.yaml"))})`
     ]
     release.trace.layers.forEach((layer, layerIndex) => {
         if (layerIndex < release.firstUserLayer - 1) return
         const link = layerLink(
-            layerName(release, layerIndex, fromFile),
+            layerName(release, layerIndex, fromFile, workspacePath),
             fileLinkOf(layer),
             isOpenLayer(release, layerIndex, fromFile)
         )

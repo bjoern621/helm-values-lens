@@ -1,4 +1,4 @@
-import { basename, join, relative, sep } from "node:path"
+import { basename, dirname, join, relative, sep } from "node:path"
 import type { ReleaseSpec } from "./argo"
 import { isPlainMap, type Layer, sameValue, settingOf, valueAt } from "./coalesce"
 import { chartDefault, isUnknownKey, type Release, VALUES_READ } from "./release"
@@ -102,7 +102,11 @@ function placed(
  * Several releases reading one file each prefix their hints with their name.
  * A file that feeds several layers of one release, such as the chart's `values.yaml` listed again under `valueFiles`, gets the hints of its last layer.
  */
-export function valueHints(fsPath: string, releases: readonly Release[]): Hint[] {
+export function valueHints(
+    fsPath: string,
+    releases: readonly Release[],
+    workspacePath: WorkspacePath = absolute
+): Hint[] {
     const sites = lastLayerSites(settingSites(fsPath, releases))
     const names = new Set(sites.map((site) => site.release.spec.id))
     const prefix = (release: Release) => (names.size > 1 ? `${release.spec.name}: ` : "")
@@ -114,12 +118,9 @@ export function valueHints(fsPath: string, releases: readonly Release[]): Hint[]
         const by =
             setting.byLayerIndex === undefined
                 ? ""
-                : layerName(release, setting.byLayerIndex, fsPath)
+                : layerName(release, setting.byLayerIndex, fsPath, workspacePath)
         const final = valueAt(release.trace.final, path)
-        const at = site.valueEnd ?? {
-            line: site.key.line,
-            column: Number.MAX_SAFE_INTEGER
-        }
+        const at = site.valueEnd ?? { line: site.key.line, column: Number.MAX_SAFE_INTEGER }
         const add = (kind: HintKind, label: string) =>
             hints.push({
                 start: site.key,
@@ -134,7 +135,7 @@ export function valueHints(fsPath: string, releases: readonly Release[]): Hint[]
                 "overridden",
                 sameValue(final, setting.value)
                     ? `also set by ${by}`
-                    : `overridden by ${by}: ${preview(final)}`
+                    : `overridden to ${preview(final)} by ${by}`
             )
         else if (setting.status === "deleted") add("deleted", `deleted by ${by}`)
         else if (setting.status === "replaced") add("replaced", `replaced by ${by}`)
@@ -296,12 +297,28 @@ function equalsDefault(release: Release, path: ValuePath, value: unknown): boole
     return fallback !== undefined && sameValue(fallback, value)
 }
 
-/** Names a layer for a hint: an app file layer by its label, a values file by its path from the current file's folder. */
-export function layerName(release: Release, layerIndex: number, fromFile: string): string {
+/** Names a file by its path from the workspace folder that holds it, such as `vscode.workspace.asRelativePath` gives. */
+export type WorkspacePath = (fsPath: string) => string
+
+const absolute: WorkspacePath = (fsPath) => fsPath
+
+/**
+ * Names a layer for a hint: an app file layer by its label, a values file by the shorter of two paths.
+ * One path leads from the folder of the current file, the other from the workspace folder.
+ * A file beside the current one keeps its bare name.
+ * A file far off reads without a row of `../`.
+ */
+export function layerName(
+    release: Release,
+    layerIndex: number,
+    fromFile: string,
+    workspacePath: WorkspacePath = absolute
+): string {
     const layer = release.trace.layers[layerIndex]!
     if (layer.kind !== "file" || layer.fsPath === undefined) return layer.label
-    const path = relative(fromFile.replace(/\/[^/]*$/, ""), layer.fsPath)
-    return path.startsWith("../../") ? layer.label : path
+    const fromHere = relative(dirname(fromFile), layer.fsPath).split(sep).join("/")
+    const fromRoot = workspacePath(layer.fsPath)
+    return fromHere.length < fromRoot.length ? fromHere : fromRoot
 }
 
 /** Names a release after the releases whose charts render it, each with the place that tells it apart from releases of the same name. */

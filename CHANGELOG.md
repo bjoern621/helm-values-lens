@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- A hint names the final value before the file that sets it: `overridden to 3 by values-production.yaml` (VS Code cuts a long hint at its end, which hid the value).
+- A values file far from the current file shows up by its path from the workspace folder, such as `envs/prod/values.yaml` (showed `../../../envs/prod/values.yaml` or its entry in `valueFiles`).
+
+### Fixed
+
+- On Windows, a hint names a values file by its path (showed a row of `..\`).
+- On Windows, a chart template shows the final value after each `.Values` read (showed none).
+
 ## v1.12.0 (2026-12-01)
 
 ### Added

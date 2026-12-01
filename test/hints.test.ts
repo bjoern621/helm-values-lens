@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
 import { explain } from "../src/coalesce"
 import { annotatedFinalValues } from "../src/finalValues"
-import { targetsAt, templateHints, valueHints } from "../src/hints"
+import { layerName, targetsAt, templateHints, valueHints } from "../src/hints"
 import { chainMarkdown } from "../src/markdown"
 import type { Release } from "../src/release"
 import { findReleases, loadRelease } from "../src/workspace"
@@ -14,6 +14,7 @@ const APP = join(FIXTURES, "apps/demo.yaml")
 const BASE = join(FIXTURES, "charts/app/values-base.yaml")
 const PROD = join(FIXTURES, "envs/prod.yaml")
 const CHART_VALUES = join(FIXTURES, "charts/app/values.yaml")
+const fromFixtures = (fsPath: string) => relative(FIXTURES, fsPath)
 
 let release: Release
 
@@ -28,7 +29,9 @@ const lineOf = (fsPath: string, text: string) =>
         .findIndex((line) => line.includes(text))
 
 const hintOn = (fsPath: string, text: string) =>
-    valueHints(fsPath, [release]).find((hint) => hint.position.line === lineOf(fsPath, text))?.label
+    valueHints(fsPath, [release], fromFixtures).find(
+        (hint) => hint.position.line === lineOf(fsPath, text)
+    )?.label
 
 describe("the Application", () => {
     it("orders the layers as Argo CD does", () => {
@@ -80,8 +83,18 @@ describe("the trace", () => {
 
 describe("the hints", () => {
     it("name the layer that overrides a value and the final value", () => {
-        expect(hintOn(BASE, "replicas: 2")).toBe("overridden by helm.values: 3")
-        expect(hintOn(CHART_VALUES, "tag:")).toBe("overridden by envs/prod.yaml: 2.0")
+        expect(hintOn(BASE, "replicas: 2")).toBe("overridden to 3 by helm.values")
+        expect(hintOn(CHART_VALUES, "tag:")).toBe("overridden to 2.0 by envs/prod.yaml")
+    })
+
+    it("name a values file by the shorter path, from the current folder or from the workspace", () => {
+        const layer = (label: string) =>
+            release.trace.layers.findIndex((candidate) => candidate.label === label)
+        const name = (label: string, fromFile: string) =>
+            layerName(release, layer(label), fromFile, fromFixtures)
+        expect(name("values-base.yaml", CHART_VALUES)).toBe("values-base.yaml")
+        expect(name("envs/prod.yaml", CHART_VALUES)).toBe("envs/prod.yaml")
+        expect(name("values-base.yaml", PROD)).toBe("charts/app/values-base.yaml")
     })
 
     it("name the layer that deletes a value", () => {
@@ -154,7 +167,7 @@ describe("a chart values.yaml listed again under valueFiles", () => {
             .map((hint) => hint.label)
 
     it("gets one hint per key, the one of its last layer", () => {
-        expect(labelsOn("replicas: 1")).toEqual(["overridden by helm.values: 3"])
+        expect(labelsOn("replicas: 1")).toEqual(["overridden to 3 by helm.values"])
     })
 
     it("shows the user layer of the file in green in the hover, the chart default layer as a link", () => {
@@ -190,7 +203,7 @@ describe("the hover chain", () => {
     })
 
     it("lists the layers that leave the path alone once asked to", () => {
-        const chain = chainMarkdown(release, ["replicas"], BASE, true)
+        const chain = chainMarkdown(release, ["replicas"], BASE, true, fromFixtures)
         expect(chain).toContain("$(circle-small) *not set* · [envs/prod.yaml]")
     })
 })

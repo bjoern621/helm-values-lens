@@ -43,14 +43,22 @@ function inlayHints(state: LensState, document: vscode.TextDocument): vscode.Inl
             ...shownReads.map((hint) => hint.start)
         ].map(place)
     )
-    const otherHints = [...templateHints(fsPath, text, others), ...valueHints(fsPath, others)]
+    const otherHints = [
+        ...templateHints(fsPath, text, others),
+        ...valueHints(fsPath, others, workspacePath)
+    ]
     return [
         ...shownReads,
-        ...valueHints(fsPath, shown),
+        ...valueHints(fsPath, shown, workspacePath),
         ...otherHints.filter((hint) => !covered.has(place(hint.start)))
     ]
         .filter((hint) => hint.kind !== "unknown")
         .map((hint) => inlayHint(document, hint))
+}
+
+/** Names a file from its workspace folder, with the folder's name in a workspace of several folders. */
+function workspacePath(fsPath: string): string {
+    return vscode.workspace.asRelativePath(fsPath)
 }
 
 function inlayHint(document: vscode.TextDocument, hint: Hint): vscode.InlayHint {
@@ -150,7 +158,7 @@ function releaseHover(
     const named = shownNamed.length > 0 ? shownNamed : namedIn(releases.others)
     if (named.length === 0) return undefined
     const sections = named.map((release) =>
-        releaseMarkdown(release, fsPath, state.renderState(release.spec.id))
+        releaseMarkdown(release, fsPath, state.renderState(release.spec.id), workspacePath)
     )
     const markdown = hoverMarkdown(sections.join("\n\n---\n\n"))
     const start = lineText.length - lineText.trimStart().length
@@ -173,7 +181,8 @@ function hoverMarkdown(text: string): vscode.MarkdownString {
 
 function markdownOf(release: Release, path: ValuePath, fsPath: string): string {
     return pathMarkdown(release, path, fsPath, {
-        allLayers: readSettings().showAllLayers
+        allLayers: readSettings().showAllLayers,
+        workspacePath
     })
 }
 
