@@ -15,6 +15,7 @@
 - A chart reads its dependencies and its schema again after `helm dependency update` or a change to `values.schema.json` outside VS Code (waited for `Reload Releases`).
 - The search for releases reads the remotes of each checkout from its Git config (started `git` once per checkout and held the window, most of all on Windows).
 - Typing in a large workspace reads and parses a release file once per change (read and parsed every Argo CD, Flux, Helmfile and kustomize file on each pause in typing).
+- Typing in a workspace of many ApplicationSets parses each ApplicationSet file once per change (parsed all of them on each pause in typing).
 - A Flux `valuesFrom` entry with `optional: true` shows no problem where its ConfigMap or Secret does not exist (warned about it).
 - An ApplicationSet with `goTemplate: true` and without `missingkey=error` writes `<no value>` for a key that a generator element lacks, as Argo CD does (left the Application out).
 - An Argo CD parameter or a Flux `targetPath` value in braces, such as `{a,b}`, shows up as a list, as Helm reads it (showed the text).

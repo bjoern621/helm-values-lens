@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import * as yaml from "yaml"
 import type { CheckoutOf, LayerSource, ReleaseSpec } from "../src/argo"
 import { readApplicationSets, readApplicationSetsWithSkips } from "../src/sources/applicationSet"
 import { pathKey } from "../src/yamlPaths"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
+
+vi.mock("yaml", async (importOriginal) => {
+    const original = await importOriginal<typeof yaml>()
+    return { ...original, parseAllDocuments: vi.fn(original.parseAllDocuments) }
+})
 
 const CHART = join(FIXTURES, "charts/app")
 
@@ -143,6 +149,21 @@ describe("a matrix of git files and a list", () => {
             'replicas: 3\npodAnnotations:\n  region: "us-east-1"\n'
         )
         expect(usBackend.chart).toEqual({ kind: "directory", dir: CHART })
+    })
+})
+
+describe("reading a file again", () => {
+    it("parses each text once and gives the same releases on each pass", () => {
+        const fsPath = join(FIXTURES, "appset/list.yaml")
+        const file = { fsPath, text: readFileSync(fsPath, "utf8") + "\n" }
+        const context = { files: [], checkoutOf: fixtureCheckout }
+        const parse = vi.mocked(yaml.parseAllDocuments)
+        const before = parse.mock.calls.length
+        const first = readApplicationSets(file, context)
+        const second = readApplicationSets(file, context)
+        expect(parse.mock.calls.length - before).toBe(1)
+        expect(second).toEqual(first)
+        expect(second.map((release) => release.name)).toEqual(["envs-prod", "envs-staging"])
     })
 })
 

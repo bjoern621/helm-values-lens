@@ -5,10 +5,12 @@ import {
     isScalar,
     isSeq,
     LineCounter,
+    Pair,
     parse,
     parseAllDocuments,
     type Node,
-    type YAMLMap
+    type YAMLMap,
+    type YAMLSeq
 } from "yaml"
 import {
     helmSourcesOf,
@@ -75,12 +77,12 @@ export function readApplicationSetsWithSkips(
     const reading: ApplicationSetReading = { releases: [], skips: [] }
     const { fsPath, text } = file
     if (!text.includes("argoproj.io") || !/kind:\s*ApplicationSet\b/.test(text)) return reading
-    const lineCounter = new LineCounter()
+    const { documents, lineCounter } = parsedFile(fsPath, text)
     const at = (offset: number): Position => {
         const { line, col } = lineCounter.linePos(offset)
         return { line: line - 1, column: col - 1 }
     }
-    for (const document of parseAllDocuments(text, { lineCounter })) {
+    for (const document of documents) {
         if (!("contents" in document) || !isMap(document.contents)) continue
         const root = document.contents
         if (scalarAt(root, "kind") !== "ApplicationSet") continue
@@ -144,6 +146,29 @@ export function readApplicationSetsWithSkips(
     return reading
 }
 
+const parsedFiles = new Map<
+    string,
+    { text: string; documents: ReturnType<typeof parseAllDocuments>; lineCounter: LineCounter }
+>()
+
+/**
+ * Parses the YAML documents of a file once per text, since each pause in typing reads every ApplicationSet again.
+ * The documents must stay unchanged, since the next pass reads them again: `renderNode` copies what it changes.
+ */
+function parsedFile(fsPath: string, text: string) {
+    const cached = parsedFiles.get(fsPath)
+    if (cached !== undefined && cached.text === text) return cached
+    const lineCounter = new LineCounter()
+    const entry = { text, documents: parseAllDocuments(text, { lineCounter }), lineCounter }
+    parsedFiles.set(fsPath, entry)
+    return entry
+}
+
+/** Forgets the parsed files, for `Reload Releases`. A cached parse never goes stale, since it holds its text. */
+export function clearApplicationSetCache(): void {
+    parsedFiles.clear()
+}
+
 /** Renders the template with one parameter set and reads each of its Helm sources. Empty for an Application without one. */
 function generatedReleases(
     file: WorkspaceFile,
@@ -155,8 +180,7 @@ function generatedReleases(
     at: (offset: number) => Position
 ): ReleaseSpec[] {
     const failures: string[] = []
-    const rendered = template.clone() as YAMLMap
-    renderNode(rendered, params, mode, [], failures)
+    const rendered = renderNode(template, params, mode, [], failures)
     const metadata = mapAt(rendered, "metadata")
     const spec = mapAt(rendered, "spec")
     if (spec === undefined) return []
@@ -205,34 +229,63 @@ function generatedReleases(
     })
 }
 
-/** Substitutes the parameters into every string scalar under `node`, in place. Keys and ranges stay. */
-function renderNode(
-    node: unknown,
-    params: Params,
-    mode: Mode,
-    path: string[],
-    failures: string[]
-): void {
+/**
+ * Substitutes the parameters into every string scalar under `node`. Keys and ranges stay.
+ * Copies each node that changes and the nodes above it. Every other node gets shared.
+ * The parsed file stays untouched.
+ */
+function renderNode<T>(node: T, params: Params, mode: Mode, path: string[], failures: string[]): T {
     if (isScalar(node)) {
-        if (typeof node.value !== "string") return
+        if (typeof node.value !== "string" || !node.value.includes("{{")) return node
         try {
-            node.value = render(node.value, params, mode)
+            const value = render(node.value, params, mode)
+            if (value === node.value) return node
+            const copy = shallowCopy(node)
+            copy.value = value
+            return copy
         } catch (error) {
             if (!(error instanceof Unevaluable)) throw error
             failures.push(
                 `${["template", ...path].join(".")}: cannot evaluate ${JSON.stringify(node.value)} (${error.message})`
             )
+            return node
         }
-    } else if (isMap(node)) {
-        for (const pair of node.items) {
-            const key = isScalar(pair.key) ? String(pair.key.value) : ""
-            renderNode(pair.value, params, mode, [...path, key], failures)
-        }
-    } else if (isSeq(node)) {
-        node.items.forEach((item, index) =>
-            renderNode(item, params, mode, [...path, String(index)], failures)
-        )
     }
+    if (isMap(node)) {
+        let changed = false
+        const items = node.items.map((pair) => {
+            const key = isScalar(pair.key) ? String(pair.key.value) : ""
+            const value = renderNode(pair.value, params, mode, [...path, key], failures)
+            if (value === pair.value) return pair
+            changed = true
+            return new Pair(pair.key, value)
+        })
+        return changed ? withItems(node, items) : node
+    }
+    if (isSeq(node)) {
+        let changed = false
+        const items = node.items.map((item, index) => {
+            const value = renderNode(item, params, mode, [...path, String(index)], failures)
+            changed ||= value !== item
+            return value
+        })
+        return changed ? withItems(node, items) : node
+    }
+    return node
+}
+
+/** A copy of `node` that shares its children. */
+function shallowCopy<T extends object>(node: T): T {
+    return Object.create(
+        Object.getPrototypeOf(node) as object,
+        Object.getOwnPropertyDescriptors(node)
+    ) as T
+}
+
+function withItems<T extends YAMLMap | YAMLSeq>(node: T, items: unknown[]): T {
+    const copy = shallowCopy(node)
+    copy.items = items as T["items"]
+    return copy
 }
 
 function render(text: string, params: Params, mode: Mode): string {
