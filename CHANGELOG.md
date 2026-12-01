@@ -13,11 +13,11 @@
 - The setting `helmValuesLens.diagnostics.revision` turns off the problem for a `targetRevision`, `spec.ref` or git generator `revision` that differs from the checkout.
 - A path in `helmValuesLens.releases` or `helmValuesLens.repositories` may start with `${workspaceFolder}` or `${workspaceFolder:api}`.
 - A chart download that the repository or registry refuses names the command that gives helm credentials, such as `helm repo add <name> https://charts.example.com --username <user>` or `helm registry login registry.example.com`.
+- The tooltip of the status bar lists each running download and render with its time.
 
 ### Changed
 
 - The status bar names the chart that downloads or the release that renders while the extension reads the releases, such as `Downloading web 1.2.0 (+2) · 12/40 releases` (showed `Reading releases 12/40` throughout).
-- The tooltip of the status bar lists each running download and render with its time.
 - A render of `helm template` survives an update of the extension and serves every window that holds the release, a window without a folder included (rendered every release again after each update and once per workspace).
 - A relative path in the settings of a `.code-workspace` file starts from the folder of that file, as the `folders` of that file do (started from the first workspace folder, which `${workspaceFolder}/` in front of the path keeps).
 - In a workspace of several folders, `Add Release from a Chart and Values Files` writes each path from `${workspaceFolder:name}`.
