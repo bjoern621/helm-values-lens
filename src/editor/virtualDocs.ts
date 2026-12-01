@@ -24,6 +24,14 @@ export class VirtualDocs implements vscode.Disposable {
             state.onDidRender((id) => {
                 const release = state.byId(id)
                 if (release !== undefined) this.changes.fire(virtualUri(release, "manifests.yaml"))
+            }),
+            state.onDidChange(() => {
+                for (const document of vscode.workspace.textDocuments)
+                    if (
+                        document.uri.scheme === VIRTUAL_SCHEME &&
+                        basename(document.uri.path) === "final-values.yaml"
+                    )
+                        this.changes.fire(document.uri)
             })
         ]
     }

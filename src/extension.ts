@@ -20,6 +20,9 @@ import { RELEASE_FILE } from "./workspace"
 /** The files whose creation or deletion can add or remove a release. */
 const WATCHED_FILES = "**/{*.yaml,*.yml,*.gotmpl,*.tpl,Kustomization}"
 
+/** The files of a chart that change its defaults, its dependencies or its schema, such as after `helm dependency update`. */
+const CHART_FILES = "**/{charts/*.tgz,Chart.lock,values.schema.json}"
+
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel(DIAGNOSTIC_SOURCE, { log: true })
     const state = new LensState(context.workspaceState)
@@ -34,6 +37,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const docs = new VirtualDocs(state)
     const workingFile = new WorkingFile()
     const watcher = vscode.workspace.createFileSystemWatcher(WATCHED_FILES)
+    const chartWatcher = vscode.workspace.createFileSystemWatcher(CHART_FILES)
+    const chartFileChanged = (uri: vscode.Uri) => {
+        indexer.scheduleReindex(indexer.forgetChartsHolding(uri.fsPath))
+    }
     context.subscriptions.push(
         output,
         state,
@@ -58,6 +65,10 @@ export function activate(context: vscode.ExtensionContext): void {
             indexer.forgetWalk()
             indexer.scheduleReindex(false)
         }),
+        chartWatcher,
+        chartWatcher.onDidCreate(chartFileChanged),
+        chartWatcher.onDidChange(chartFileChanged),
+        chartWatcher.onDidDelete(chartFileChanged),
         vscode.workspace.onDidChangeTextDocument((event) => {
             if (event.contentChanges.length > 0 && isWatched(event.document))
                 indexer.scheduleReindex(false)
