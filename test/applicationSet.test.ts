@@ -306,6 +306,26 @@ ${template("{{name}}", "charts/app")}`)
         ])
     })
 
+    it("keeps the other elements of a matrix where the selector of one element matches no cluster Secret", () => {
+        const reading = readClusters(`${header}  goTemplate: true
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - env: prod
+                - env: dev
+          - clusters:
+              selector:
+                matchLabels:
+                  env: "{{ .env }}"
+${template("{{ .name }}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["prod"])
+        expect(reading.skips).toEqual([
+            "/inline.yaml: ApplicationSet inline, generator 0: no cluster Secret in the workspace matches the selector env=dev"
+        ])
+    })
+
     it("hands every cluster to one Application with flatList", () => {
         const reading = readClusters(`${header}  goTemplate: true
   generators:
@@ -313,6 +333,14 @@ ${template("{{name}}", "charts/app")}`)
         flatList: true
 ${template('{{ index .clusters 0 \\"name\\" }}-{{ index .clusters 2 \\"name\\" }}', "charts/app")}`)
         expect(reading.releases.map((release) => release.name)).toEqual(["prod-in-cluster"])
+    })
+
+    it("leaves the list of clusters of flatList as written under fasttemplate, as Argo CD does for a parameter that holds no text", () => {
+        const reading = readClusters(`${header}  generators:
+    - clusters:
+        flatList: true
+${template("all-{{clusters}}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["all-{{clusters}}"])
     })
 
     it("renders a values entry inside a matrix with the cluster's own parameters where it names one", () => {
@@ -355,6 +383,21 @@ ${template('{{ index .clusters 0 \\"name\\" }}-{{ index .clusters 2 \\"name\\" }
 })
 
 describe("what the reader leaves out", () => {
+    it("skips a generator with a template of its own", () => {
+        const reading = readText(`${header}  generators:
+    - list:
+        elements:
+          - name: one
+        template:
+          metadata:
+            name: "own-{{name}}"
+${template("{{name}}", "charts/app")}`)
+        expect(reading.releases).toEqual([])
+        expect(reading.skips).toEqual([
+            "/inline.yaml: ApplicationSet inline, generator 0: the reader does not apply list.template"
+        ])
+    })
+
     it("gives a release with an unresolved chart where a decisive expression fails", () => {
         const reading = readText(`${header}  goTemplate: true
   generators:

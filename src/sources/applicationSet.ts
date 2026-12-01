@@ -547,11 +547,12 @@ function clusterParams(
     const selects =
         Object.keys(isObject(selector.matchLabels) ? selector.matchLabels : {}).length > 0 ||
         (Array.isArray(selector.matchExpressions) && selector.matchExpressions.length > 0)
+    // A note in place of a Skip: inside a matrix, the other parameter sets keep their Applications.
     if (clusters.length === 0 && selects)
-        throw new Skip(
+        context.notes.add(
             `no cluster Secret in the workspace matches the selector ${selectorText(selector)}`
         )
-    if (clusters.length === 0)
+    else if (clusters.length === 0)
         context.notes.add(
             "no cluster Secret in the workspace: the generator yields in-cluster alone"
         )
