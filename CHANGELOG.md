@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.12.0 (2026-12-01)
+
 ### Added
 
 - Settings that turn off the inlay hints, the code lens or the problem markers: `helmValuesLens.inlayHints.enabled`, `helmValuesLens.codeLens.enabled` and `helmValuesLens.diagnostics.enabled`.
