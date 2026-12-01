@@ -57,8 +57,22 @@ class Unevaluable extends Error {}
 interface GeneratorContext extends SourceContext {
     /** Log lines on what a generator leaves out while it still yields parameters. */
     notes: Set<string>
-    /** Problems that every Application of the generator carries, such as a revision that differs from the checkout. */
+    /** Problems of the generator, for the log where it yields no Application to carry them. */
     problems: Set<string>
+}
+
+/** The problems that the Application of a parameter set carries, such as a git generator revision that differs from the checkout. */
+const paramProblems = new WeakMap<Params, readonly string[]>()
+
+function problemsOf(params: Params): readonly string[] {
+    return paramProblems.get(params) ?? []
+}
+
+/** Gives `joined` the problems of each parameter set it joins. */
+function withProblemsOf(joined: Params, ...parts: Params[]): Params {
+    const problems = [...new Set(parts.flatMap(problemsOf))]
+    if (problems.length > 0) paramProblems.set(joined, problems)
+    return joined
 }
 
 const OUTSIDE_GENERATORS = ["scmProvider", "pullRequest", "plugin", "clusterDecisionResource"]
@@ -118,7 +132,7 @@ export function readApplicationSetsWithSkips(
                 options.items.some((item) => isScalar(item) && item.value === "missingkey=error")
         }
         const generators = spec.get("generators", true)
-        const paramSets: { params: Params; problems: string[] }[] = []
+        const paramSets: { params: Params; problems: readonly string[] }[] = []
         for (const [index, generator] of (isSeq(generators) ? generators.items : []).entries()) {
             const prefix = `${fsPath}: ApplicationSet ${setName}, generator ${index}: `
             const notes = new Set<string>()
@@ -134,7 +148,7 @@ export function readApplicationSetsWithSkips(
                 if (!(error instanceof Skip)) throw error
                 notes.add(error.message)
             }
-            for (const params of generated) paramSets.push({ params, problems: [...problems] })
+            for (const params of generated) paramSets.push({ params, problems: problemsOf(params) })
             // Without an Application to carry it, a problem goes to the log, since it may explain the empty generator.
             if (generated.length === 0) for (const problem of problems) notes.add(problem)
             for (const note of notes) reading.skips.push(prefix + note)
@@ -271,13 +285,29 @@ function generatedReleases(
             releaseName: release.releaseName ?? name,
             chart: release.chart,
             layers: release.layers,
-            ...withProblems([...problems, ...release.problems])
+            ...withProblems([...unsaid(problems, release.problems), ...release.problems])
         }
     })
 }
 
 function withProblems(problems: string[]): { problems?: string[] } {
     return problems.length > 0 ? { problems } : {}
+}
+
+/**
+ * Leaves out a git generator problem that a `targetRevision` problem of the release already says.
+ * An ApplicationSet often names one revision for both.
+ */
+function unsaid(
+    generatorProblems: readonly string[],
+    releaseProblems: readonly string[]
+): string[] {
+    return generatorProblems.filter(
+        (problem) =>
+            !releaseProblems.some((said) =>
+                said.endsWith(problem.replace(/^git generator revision/, "targetRevision"))
+            )
+    )
 }
 
 /**
@@ -663,7 +693,11 @@ function gitParams(spec: Record<string, unknown>, mode: Mode, context: Generator
     if (problem !== undefined) context.problems.add(problem)
     const prefix = typeof spec.pathParamPrefix === "string" ? spec.pathParamPrefix : ""
     const values = isObject(spec.values) ? spec.values : {}
-    const withValues = (params: Params): Params => appendValues(params, values, mode)
+    const withValues = (params: Params): Params => {
+        const appended = appendValues(params, values, mode)
+        if (problem !== undefined) paramProblems.set(appended, [problem])
+        return appended
+    }
     if (Array.isArray(spec.directories)) {
         const { include, exclude } = globs(spec.directories)
         return walk(checkout, include, "directories")
@@ -959,7 +993,13 @@ function matrixParams(
     const result: Params[] = []
     for (const first of generate(children[0], mode, context)) {
         for (const second of generate(renderChild(children[1], first, mode), mode, context))
-            result.push(mode.goTemplate ? deepMerge(first, second) : { ...first, ...second })
+            result.push(
+                withProblemsOf(
+                    mode.goTemplate ? deepMerge(first, second) : { ...first, ...second },
+                    first,
+                    second
+                )
+            )
     }
     return result
 }
@@ -991,7 +1031,11 @@ function mergeParams(
             const key = keyOf(params)
             const override = key === undefined ? undefined : byKey.get(key)
             if (override === undefined) return params
-            return mode.goTemplate ? deepMerge(params, override) : { ...params, ...override }
+            return withProblemsOf(
+                mode.goTemplate ? deepMerge(params, override) : { ...params, ...override },
+                params,
+                override
+            )
         })
     }
     return base

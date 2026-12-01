@@ -98,26 +98,35 @@ spec:
 `
 
 /** An ApplicationSet whose git generator lists the directories at `path` of the checkout at `revision`. */
-function applicationSet(revision: string, path: string): string {
+function applicationSet(revision: string, path: string, targetRevision = "main"): string {
+    return applicationSetOf(
+        `    - git:
+        repoURL: ${URL}
+        revision: "${revision}"
+        directories:
+          - path: ${path}`,
+        "{{path.basename}}",
+        targetRevision
+    )
+}
+
+/** An ApplicationSet with `generators` whose template renders the chart of each directory. */
+function applicationSetOf(generators: string, name: string, targetRevision = "main"): string {
     return `apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
   name: web
 spec:
   generators:
-    - git:
-        repoURL: ${URL}
-        revision: "${revision}"
-        directories:
-          - path: ${path}
+${generators}
   template:
     metadata:
-      name: "{{path.basename}}"
+      name: "${name}"
     spec:
       source:
         repoURL: ${URL}
         path: "{{path}}"
-        targetRevision: main
+        targetRevision: ${targetRevision}
         helm:
           valueFiles:
             - values.yaml
@@ -331,11 +340,13 @@ spec:
         expect(fluxProblems("{ tag: v1.0.0 }", helmRelease, false)).toEqual([])
     })
 
-    const setReading = (revision: string, path = "chart", checkRevisions = true) =>
+    const setReadingOf = (text: string, checkRevisions = true) =>
         readApplicationSetsWithSkips(
-            { fsPath: join(root, "set.yaml"), text: applicationSet(revision, path) },
+            { fsPath: join(root, "set.yaml"), text },
             { files: [], checkoutOf: checkoutsOf(index, { [URL]: web }, [], checkRevisions) }
         )
+    const setReading = (revision: string, path = "chart", checkRevisions = true) =>
+        setReadingOf(applicationSet(revision, path), checkRevisions)
 
     it("compares the revision of an ApplicationSet git generator on each Application", () => {
         expect(setReading("v1.0.0").releases.map((spec) => spec.problems)).toEqual([
@@ -344,6 +355,38 @@ spec:
         expect(setReading("main").releases.map((spec) => spec.problems)).toEqual([undefined])
         expect(setReading("v1.0.0", "chart", false).releases.map((spec) => spec.problems)).toEqual([
             undefined
+        ])
+    })
+
+    it("puts the revision problem of a matrix on the Applications of that revision alone", () => {
+        const matrix = applicationSetOf(
+            `    - matrix:
+        generators:
+          - list:
+              elements:
+                - rev: v1.0.0
+                - rev: main
+          - git:
+              repoURL: ${URL}
+              revision: "{{rev}}"
+              directories:
+                - path: chart`,
+            "{{rev}}-{{path.basename}}"
+        )
+        const releases = setReadingOf(matrix).releases
+        expect(releases.map((spec) => [spec.name, spec.problems])).toEqual([
+            [
+                "v1.0.0-chart",
+                ["git generator revision v1.0.0 differs from the branch main checked out in web"]
+            ],
+            ["main-chart", undefined]
+        ])
+    })
+
+    it("names a revision once where the generator and targetRevision agree", () => {
+        const text = applicationSet("v1.0.0", "chart", "v1.0.0")
+        expect(setReadingOf(text).releases.map((spec) => spec.problems)).toEqual([
+            ["targetRevision v1.0.0 differs from the branch main checked out in web"]
         ])
     })
 

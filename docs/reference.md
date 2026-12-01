@@ -175,18 +175,18 @@ These stay out of the trace:
 
 ## Settings
 
-| Setting                               | Default | Effect                                                                                                                     |
-| ------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `helmValuesLens.helmPath`             | `helm`  | The binary that downloads remote charts and renders the releases.                                                          |
-| `helmValuesLens.hover.showAllLayers`  | `true`  | Lists every values layer of the release in the hover, the ones that leave the key alone included.                          |
-| `helmValuesLens.inlayHints.enabled`   | `true`  | Shows the final value next to each key and each `.Values` read.                                                            |
-| `helmValuesLens.codeLens.enabled`     | `true`  | Shows the code lens above each release.                                                                                    |
-| `helmValuesLens.diagnostics.enabled`  | `true`  | Marks unread keys, schema errors and releases that failed to load or render.                                               |
-| `helmValuesLens.diagnostics.revision` | `true`  | Marks a release whose `targetRevision` or GitRepository `spec.ref` names another revision than its checkout holds.         |
-| `helmValuesLens.exclude`              | `[]`    | Folders that the search for releases skips, as globs relative to a workspace folder, such as `archive` or `**/old-charts`. |
-| `helmValuesLens.renderOnSave`         | `true`  | Renders each release with `helm template` once the workspace opens and after each save.                                    |
-| `helmValuesLens.releases`             | `[]`    | Releases that no deployment file describes, each a chart folder with its values files, lowest first.                       |
-| `helmValuesLens.repositories`         | `{}`    | Repository URLs mapped to folders, for a checkout whose remote and path name neither URL.                                  |
+| Setting                               | Default | Effect                                                                                                                                       |
+| ------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `helmValuesLens.helmPath`             | `helm`  | The binary that downloads remote charts and renders the releases.                                                                            |
+| `helmValuesLens.hover.showAllLayers`  | `true`  | Lists every values layer of the release in the hover, the ones that leave the key alone included.                                            |
+| `helmValuesLens.inlayHints.enabled`   | `true`  | Shows the final value next to each key and each `.Values` read.                                                                              |
+| `helmValuesLens.codeLens.enabled`     | `true`  | Shows the code lens above each release.                                                                                                      |
+| `helmValuesLens.diagnostics.enabled`  | `true`  | Marks unread keys, schema errors and releases that failed to load or render.                                                                 |
+| `helmValuesLens.diagnostics.revision` | `true`  | Marks a release whose `targetRevision`, GitRepository `spec.ref` or git generator `revision` names another revision than its checkout holds. |
+| `helmValuesLens.exclude`              | `[]`    | Folders that the search for releases skips, as globs relative to a workspace folder, such as `archive` or `**/old-charts`.                   |
+| `helmValuesLens.renderOnSave`         | `true`  | Renders each release with `helm template` once the workspace opens and after each save.                                                      |
+| `helmValuesLens.releases`             | `[]`    | Releases that no deployment file describes, each a chart folder with its values files, lowest first.                                         |
+| `helmValuesLens.repositories`         | `{}`    | Repository URLs mapped to folders, for a checkout whose remote and path name neither URL.                                                    |
 
 A path in `helmValuesLens.releases` or `helmValuesLens.repositories` takes one of these forms:
 
