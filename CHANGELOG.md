@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.15.0 (2026-12-01)
+
 ### Added
 
 - An ApplicationSet that a chart renders shows a release for each Application that it generates, at `template.metadata.name` in the chart template, and its reason for yielding fewer as a problem of the release of the chart, such as `ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace (templates/sets.yaml)` (showed nothing).
