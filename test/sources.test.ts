@@ -611,6 +611,32 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("resolves merge keys and aliases in the environments and defaults of a state file", () => {
+        const text = [
+            "environments:",
+            "  base: &base",
+            "    values:",
+            "      - size: 2",
+            "  default:",
+            "    <<: *base",
+            "---",
+            "helmDefaults: { <<: { kubeContext: staging } }",
+            "commonLabels: { <<: { team: web } }",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    valuesTemplate:",
+            "      - size: '{{ .Values.size }}'",
+            "        context: '{{ .Release.KubeContext }}'",
+            "        team: '{{ .Release.Labels.team }}'"
+        ].join("\n")
+        const [web] = readText(readHelmfile, HELMFILE_CONDITIONS, text)
+        expect(web!.problems ?? []).toEqual([])
+        expect(web!.layers).toMatchObject([
+            { data: { size: "2", context: "staging", team: "web" } }
+        ])
+    })
+
     it("names a values glob that matches more than one file", () => {
         const text = [
             "releases:",

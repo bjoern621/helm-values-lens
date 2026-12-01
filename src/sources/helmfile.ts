@@ -318,7 +318,7 @@ function declaredEnvironments(file: WorkspaceFile, context: SourceContext): stri
                 ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
                 : part.text
             for (const root of mapDocuments(rendered).roots) {
-                const environments = mapAt(root, "environments")
+                const environments = mapAt(resolvedIn(root, root), "environments")
                 for (const pair of environments?.items ?? [])
                     if (isScalar(pair.key)) names.add(String(pair.key.value))
                 if (!withBases) continue
@@ -818,14 +818,15 @@ function partContent(
     withBases: boolean
 ): Content {
     const content = emptyContent()
-    for (const root of roots) {
+    const resolvedRoots = roots.map((root) => resolvedIn(root, root))
+    for (const root of resolvedRoots) {
         for (const node of itemsAt(root, "bases")) {
             const base = isScalar(node) ? restored(state, String(node.value)) : "a base"
             if (withBases) addContent(content, baseContent(state, base))
             else state.problems.push(`helmfile refuses the base ${base} inside a base`)
         }
     }
-    for (const root of roots) {
+    for (const root of resolvedRoots) {
         for (const repository of mapsAt(root, "repositories") ?? []) {
             const name = stringAt(repository, "name")
             if (name === undefined) continue
@@ -841,11 +842,7 @@ function partContent(
         if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels.toJSON()))
         for (const pair of mapAt(root, "templates")?.items ?? []) {
             if (isScalar(pair.key) && isMap(pair.value))
-                state.templates.set(String(pair.key.value), {
-                    entry: resolvedIn(pair.value, root),
-                    file,
-                    at
-                })
+                state.templates.set(String(pair.key.value), { entry: pair.value, file, at })
         }
         const defaultInherit = namesAt(root, "defaultInherit")
         if (defaultInherit.length > 0) state.defaultInherit = defaultInherit
@@ -853,16 +850,12 @@ function partContent(
         for (const secret of itemsAt(spec, "secrets"))
             state.environment.incomplete ??= `helm-secrets decrypts ${textOf(secret)}`
         addContent(content, {
-            releases: (mapsAt(root, "releases") ?? []).map((entry) => ({
-                entry: resolvedIn(entry, root),
-                file,
-                at
-            })),
-            defaults: itemsAt(root, "values").map((node) => resolvedIn(node, root)),
-            environmentValues: itemsAt(spec, "values").map((node) => resolvedIn(node, root)),
+            releases: (mapsAt(root, "releases") ?? []).map((entry) => ({ entry, file, at })),
+            defaults: itemsAt(root, "values"),
+            environmentValues: itemsAt(spec, "values"),
             environmentHandler: stringAt(spec, "missingFileHandler"),
             kubeContext: stringAt(spec, "kubeContext"),
-            helmfiles: itemsAt(root, "helmfiles").map((node) => resolvedIn(node, root))
+            helmfiles: itemsAt(root, "helmfiles")
         })
     }
     return content
