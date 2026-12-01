@@ -14,6 +14,7 @@
 - A missing helm binary shows one message with buttons to install Helm or open `helmValuesLens.helmPath` (each release showed `spawn helm ENOENT`).
 - A remote chart downloads as soon as helm works (waited an hour after a missing helm).
 - The release pickers say why they hold no release and offer to add one (opened empty).
+- Adding a release for a chart alone in the workspace skips the list of values files (opened empty).
 - On Windows, adding a release lists the values files near the chart first.
 - On Windows, a refused rename names the chart that holds the key.
 

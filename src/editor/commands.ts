@@ -201,14 +201,18 @@ async function addRelease(state: LensState): Promise<void> {
         .filter((fsPath) => /\.ya?ml$/.test(fsPath) && fsPath !== ownValues)
         .filter((fsPath) => basename(fsPath) !== "Chart.yaml")
         .sort((a, b) => nearness(b, chartDir) - nearness(a, chartDir) || a.localeCompare(b))
-    const picked = await vscode.window.showQuickPick(
-        files.map((fsPath) => ({ label: relative(root, fsPath), fsPath })),
-        {
-            placeHolder:
-                "Pick the values files of the release. Their order in the setting decides which file wins.",
-            canPickMany: true
-        }
-    )
+    // A chart alone in the workspace leaves no file to pick: the release then reads the chart defaults.
+    const picked =
+        files.length === 0
+            ? []
+            : await vscode.window.showQuickPick(
+                  files.map((fsPath) => ({ label: relative(root, fsPath), fsPath })),
+                  {
+                      placeHolder:
+                          "Pick the values files of the release. Their order in the setting decides which file wins.",
+                      canPickMany: true
+                  }
+              )
     if (picked === undefined) return
     const name = await vscode.window.showInputBox({
         prompt: "Name of the release",
