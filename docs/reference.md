@@ -4,7 +4,7 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
 
 ## What it shows
 
-- Next to a value in a values file: the layer that overrides or deletes it, with the final value (`overridden to 1.27-rc by values-staging.yaml`).
+- Next to a value in a values file: the layer that overrides or deletes it, with the final value (`overridden: 1.27-rc by values-staging.yaml`).
 - Next to a value that a later layer sets to the same value: `also set by helm.valuesObject`.
 - Next to a value equal to the chart default: `= chart default`.
 - A warning on a key that no chart reads, such as `imgae.tag: read by no chart, ignored by web.`

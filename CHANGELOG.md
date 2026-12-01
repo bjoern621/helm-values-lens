@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- A hint sets the final value off with a colon: `overridden: 3 by values-production.yaml` (read `overridden to 3 by values-production.yaml`).
+
 ## v1.13.0 (2026-12-01)
 
 ### Changed

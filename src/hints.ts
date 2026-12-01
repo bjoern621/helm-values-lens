@@ -135,7 +135,7 @@ export function valueHints(
                 "overridden",
                 sameValue(final, setting.value)
                     ? `also set by ${by}`
-                    : `overridden to ${preview(final)} by ${by}`
+                    : `overridden: ${preview(final)} by ${by}`
             )
         else if (setting.status === "deleted") add("deleted", `deleted by ${by}`)
         else if (setting.status === "replaced") add("replaced", `replaced by ${by}`)

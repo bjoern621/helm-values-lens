@@ -83,8 +83,8 @@ describe("the trace", () => {
 
 describe("the hints", () => {
     it("name the layer that overrides a value and the final value", () => {
-        expect(hintOn(BASE, "replicas: 2")).toBe("overridden to 3 by helm.values")
-        expect(hintOn(CHART_VALUES, "tag:")).toBe("overridden to 2.0 by envs/prod.yaml")
+        expect(hintOn(BASE, "replicas: 2")).toBe("overridden: 3 by helm.values")
+        expect(hintOn(CHART_VALUES, "tag:")).toBe("overridden: 2.0 by envs/prod.yaml")
     })
 
     it("name a values file by the shorter path, from the current folder or from the workspace", () => {
@@ -167,7 +167,7 @@ describe("a chart values.yaml listed again under valueFiles", () => {
             .map((hint) => hint.label)
 
     it("gets one hint per key, the one of its last layer", () => {
-        expect(labelsOn("replicas: 1")).toEqual(["overridden to 3 by helm.values"])
+        expect(labelsOn("replicas: 1")).toEqual(["overridden: 3 by helm.values"])
     })
 
     it("shows the user layer of the file in green in the hover, the chart default layer as a link", () => {

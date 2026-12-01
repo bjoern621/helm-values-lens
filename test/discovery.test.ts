@@ -129,7 +129,7 @@ describe.skipIf(!hasHelm)("discover", () => {
         const values = join(GITOPS, "charts", "web", "values.yaml")
         const labels = valueHints(values, [named("web-production")]).map((hint) => hint.label)
         expect(labels).toContain("also set by values-production.yaml")
-        expect(labels).toContain("overridden to 3 by helm.valuesObject")
+        expect(labels).toContain("overridden: 3 by helm.valuesObject")
     })
 
     it("names the .Values read under the cursor, not the key whose value holds it", () => {
