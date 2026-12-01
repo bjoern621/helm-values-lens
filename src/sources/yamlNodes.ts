@@ -11,7 +11,7 @@ import {
 import type { LayerSource } from "../argo"
 import { settingPath } from "../strvals"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "../yamlPaths"
-import type { SourceContext, WorkspaceFile } from "./types"
+import type { SourceContext, SourceNote, WorkspaceFile } from "./types"
 import { sameFile } from "../paths"
 
 /** Turns a character offset of a parsed text into a zero-based line and column. */
@@ -87,6 +87,19 @@ export function nodeAt(map: YAMLMap | undefined, key: string): Node | undefined 
 /** The line where `node` starts, or 0 for a node without a range. */
 export function lineOf(node: Node | undefined, at: At): number {
     return node?.range ? at(node.range[0]).line : 0
+}
+
+/** Notes why the file yields no release for `node`, at its span. A node without a range takes the start of the file. */
+export function addNote(
+    notes: SourceNote[] | undefined,
+    fsPath: string,
+    node: Node | undefined,
+    at: At,
+    message: string
+): void {
+    const start = node?.range ? at(node.range[0]) : { line: 0, column: 0 }
+    const end = node?.range ? at(node.range[1]) : start
+    notes?.push({ fsPath, start, end, message })
 }
 
 /** A map in the file as a layer, with the site of each of its keys. */

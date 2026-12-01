@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize } from "node:path"
-import { isMap, type YAMLMap } from "yaml"
+import { isMap, isSeq, type Node, type YAMLMap } from "yaml"
 import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
 import type { SourceReader } from "./types"
 import {
+    addNote,
     type At,
     mapAt,
     mapDocuments,
-    mapsAt,
     missingLayer,
     nodeAt,
     lineOf,
@@ -43,7 +43,7 @@ const HELM_TEMPLATE_NAME = "release-name"
  * - A null in `valuesInline` clears the key in the merged text. The default of the chart stays.
  *   As a layer, the null deletes that default.
  */
-export const readKustomizeHelmCharts: SourceReader = (file) => {
+export const readKustomizeHelmCharts: SourceReader = (file, context) => {
     if (!KUSTOMIZATION_NAMES.has(basename(file.fsPath)) || !file.text.includes("helmCharts"))
         return []
     const dir = dirname(file.fsPath)
@@ -52,8 +52,22 @@ export const readKustomizeHelmCharts: SourceReader = (file) => {
     for (const root of roots) {
         const chartHome = stringAt(mapAt(root, "helmGlobals"), "chartHome") ?? DEFAULT_CHART_HOME
         const homeDir = isAbsolute(chartHome) ? chartHome : join(dir, chartHome)
-        for (const entry of mapsAt(root, "helmCharts") ?? [])
-            releases.push(readHelmChart(file.fsPath, dir, homeDir, entry, at))
+        const entries = nodeAt(root, "helmCharts")
+        if (entries !== undefined && !isSeq(entries)) {
+            addNote(context.notes, file.fsPath, entries, at, "helmCharts holds no list of charts")
+            continue
+        }
+        for (const [index, entry] of (entries?.items ?? []).entries()) {
+            if (isMap(entry)) releases.push(readHelmChart(file.fsPath, dir, homeDir, entry, at))
+            else
+                addNote(
+                    context.notes,
+                    file.fsPath,
+                    entry as Node,
+                    at,
+                    `helmCharts entry ${index} holds no map of chart fields`
+                )
+        }
     }
     return releases
 }
@@ -73,14 +87,17 @@ function readHelmChart(
         repo !== "" && version !== "" ? join(homeDir, `${name}-${version}`) : homeDir
     const localDir = join(absChartHome, name)
     const local = existsSync(localDir)
-    const chart: ChartRef = local
-        ? { kind: "directory", dir: localDir }
-        : repo === ""
-          ? {
-                kind: "unresolved",
-                reason: `no repo specified for pull, no chart found at ${localDir}`
-            }
-          : { kind: "repository", repoURL: withoutOciScheme(repo), chart: name, version }
+    const chart: ChartRef =
+        name === ""
+            ? { kind: "unresolved", reason: "chart name cannot be empty" }
+            : local
+              ? { kind: "directory", dir: localDir }
+              : repo === ""
+                ? {
+                      kind: "unresolved",
+                      reason: `no repo specified for pull, no chart found at ${localDir}`
+                  }
+                : { kind: "repository", repoURL: withoutOciScheme(repo), chart: name, version }
 
     const appLine = lineOf(nodeAt(entry, "name"), at)
     const releaseName = stringAt(entry, "releaseName")

@@ -650,4 +650,13 @@ spec:
             }
         ])
     })
+
+    it.each([
+        ["gitops", GITOPS],
+        ["packaged", PACKAGED],
+        ["nested", NESTED]
+    ])("hands back no note for the %s workspace, whose releases all read", async (_, dir) => {
+        const discovery = await discover([dir], join(root, "cache"), "/nonexistent/helm")
+        expect(discovery.notes).toEqual([])
+    })
 })

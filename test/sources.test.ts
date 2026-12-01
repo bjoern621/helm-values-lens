@@ -9,7 +9,7 @@ import { helmArgs } from "../src/render"
 import { readFluxHelmReleases } from "../src/sources/flux"
 import { readHelmfile } from "../src/sources/helmfile"
 import { readKustomizeHelmCharts } from "../src/sources/kustomize"
-import type { SourceContext, SourceReader, WorkspaceFile } from "../src/sources/types"
+import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "../src/sources/types"
 import { indexWorkspace, loadRelease } from "../src/workspace"
 import { pathKey, type Position } from "../src/yamlPaths"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
@@ -1012,6 +1012,45 @@ describe("readKustomizeHelmCharts", () => {
             fsPath: join(FIXTURES, "charts", "dump", "values.yaml")
         })
         expect(layerLabels(replace!)).toEqual(["object valuesInline"])
+    })
+
+    it("leaves the chart of an entry without a name unresolved and notes an entry that holds no map", () => {
+        const text = [
+            "helmCharts:",
+            "  - releaseName: web",
+            "    repo: https://charts.example.com",
+            "  - api",
+            ""
+        ].join("\n")
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "kustomize", "nameless", "kustomization.yaml")
+        const file = { fsPath, text }
+        const web = only(readKustomizeHelmCharts(file, { ...contextWith(file), notes }))
+        expect(web).toMatchObject({
+            name: "web",
+            chart: { kind: "unresolved", reason: "chart name cannot be empty" }
+        })
+        expect(notes).toEqual([
+            {
+                fsPath,
+                start: { line: 3, column: 4 },
+                end: { line: 3, column: 7 },
+                message: "helmCharts entry 1 holds no map of chart fields"
+            }
+        ])
+    })
+
+    it("notes a helmCharts that holds no list", () => {
+        const text = ["helmCharts:", "  name: web", "  repo: https://charts.example.com", ""].join(
+            "\n"
+        )
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "kustomize", "nameless", "kustomization.yaml")
+        const file = { fsPath, text }
+        expect(readKustomizeHelmCharts(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes.map(({ start, message }) => ({ start, message }))).toEqual([
+            { start: { line: 1, column: 2 }, message: "helmCharts holds no list of charts" }
+        ])
     })
 
     it("names each chart after its releaseName and finds it under chartHome", () => {
