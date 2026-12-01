@@ -663,6 +663,133 @@ ${template("{{ .name }}", "charts/app")}`)
     })
 })
 
+describe("a generator selector", () => {
+    const elements = `        elements:
+          - name: web
+            tier: front
+            meta: { team: a, replicas: 2 }
+          - name: api
+            tier: back
+            meta: { team: b }
+          - name: job
+            meta: {}`
+    const names = (selector: string, goTemplate = true) =>
+        readText(`${header}${goTemplate ? "  goTemplate: true\n" : ""}  generators:
+    - list:
+${elements}
+      selector:
+${selector}
+${template(goTemplate ? "{{ .name }}" : "{{name}}", "charts/app")}`).releases.map(
+            (release) => release.name
+        )
+
+    it("keeps the parameter sets whose value matchLabels names", () => {
+        expect(names("        matchLabels:\n          tier: front")).toEqual(["web"])
+    })
+
+    it("tests a nested parameter by its dotted key and a number as text", () => {
+        expect(names("        matchLabels:\n          meta.team: b")).toEqual(["api"])
+        expect(names('        matchLabels:\n          meta.replicas: "2"')).toEqual(["web"])
+    })
+
+    it("keeps the sets whose value In lists and the sets that NotIn leaves out, a missing key included", () => {
+        expect(
+            names(
+                "        matchExpressions:\n          - { key: tier, operator: In, values: [front, back] }"
+            )
+        ).toEqual(["web", "api"])
+        expect(
+            names(
+                "        matchExpressions:\n          - { key: tier, operator: NotIn, values: [front] }"
+            )
+        ).toEqual(["api", "job"])
+    })
+
+    it("keeps the sets that hold a key for Exists and the sets without it for DoesNotExist", () => {
+        expect(
+            names("        matchExpressions:\n          - { key: tier, operator: Exists }")
+        ).toEqual(["web", "api"])
+        expect(
+            names(
+                "        matchExpressions:\n          - { key: meta.team, operator: DoesNotExist }"
+            )
+        ).toEqual(["job"])
+    })
+
+    it("keeps every set for an empty selector", () => {
+        expect(names("        matchLabels: {}")).toEqual(["web", "api", "job"])
+    })
+
+    it("tests the flat keys of fasttemplate", () => {
+        expect(names("        matchLabels:\n          tier: back", false)).toEqual(["api"])
+    })
+
+    it("filters the elements of one generator inside a matrix", () => {
+        const reading = readText(`${header}  goTemplate: true
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - env: prod
+                - env: dev
+          - list:
+              elements:
+                - app: web
+                  tier: front
+                - app: api
+                  tier: prod
+            selector:
+              matchLabels:
+                tier: front
+${template("{{ .env }}-{{ .app }}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["prod-web", "dev-web"])
+    })
+
+    it("reads the selector of a generator inside a matrix as written, as Argo CD does", () => {
+        const reading = readText(`${header}  goTemplate: true
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - env: prod
+                - env: dev
+          - list:
+              elements:
+                - app: web
+                  tier: front
+                - app: api
+                  tier: prod
+            selector:
+              matchLabels:
+                tier: "{{ .env }}"
+${template("{{ .env }}-{{ .app }}", "charts/app")}`)
+        expect(reading.releases).toEqual([])
+    })
+
+    it("filters the combined parameter sets of a matrix", () => {
+        const reading = readText(`${header}  goTemplate: true
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - env: prod
+                - env: dev
+          - list:
+              elements:
+                - app: web
+                - app: api
+      selector:
+        matchExpressions:
+          - { key: env, operator: In, values: [prod] }
+          - { key: app, operator: NotIn, values: [api] }
+${template("{{ .env }}-{{ .app }}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["prod-web"])
+    })
+})
+
 describe("Go templates", () => {
     const name = (expression: string, element: string) =>
         readText(`${header}  goTemplate: true

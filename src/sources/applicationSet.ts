@@ -502,6 +502,8 @@ function renderChild(generator: unknown, params: Params, mode: Mode): unknown {
     if (!isObject(generator)) return generator
     return Object.fromEntries(
         Object.entries(generator).map(([kind, spec]) => {
+            // Argo CD reads the selector before it renders the generator.
+            if (kind === "selector") return [kind, spec]
             if (!isObject(spec) || !isObject(spec.values))
                 return [kind, renderData(spec, params, mode)]
             const { values, ...rest } = spec
@@ -519,10 +521,42 @@ function renderChild(generator: unknown, params: Params, mode: Mode): unknown {
 
 // Generators
 
+/**
+ * The parameter sets of one generator that its `selector` matches.
+ * Argo CD tests the selector against the parameters flattened to dotted keys, such as `metadata.labels.env`.
+ * A generator without a selector keeps every set.
+ */
 function generate(generator: unknown, mode: Mode, context: GeneratorContext): Params[] {
     if (!isObject(generator)) throw new Skip("the generator holds no map")
-    if (isObject(generator.selector))
-        throw new Skip("the reader does not apply a generator selector")
+    const paramSets = generatedParams(generator, mode, context)
+    if (!isObject(generator.selector)) return paramSets
+    const matches = labelMatcher(generator.selector)
+    return paramSets.filter((params) => matches(flatParams(params)))
+}
+
+/**
+ * Flattens parameters the way Argo CD does before it applies a generator selector.
+ * Nested maps and lists join their keys with dots, list items by index.
+ * Each value gets written as Go's `%v` writes it.
+ * An empty map or list leaves no key.
+ */
+function flatParams(params: Params): Record<string, string> {
+    const flat: Record<string, string> = {}
+    const visit = (value: unknown, key: string): void => {
+        if (Array.isArray(value)) value.forEach((item, index) => visit(item, `${key}.${index}`))
+        else if (isObject(value))
+            for (const [name, item] of Object.entries(value)) visit(item, `${key}.${name}`)
+        else flat[key] = value === null || value === undefined ? "<nil>" : String(value)
+    }
+    for (const [name, value] of Object.entries(params)) visit(value, name)
+    return flat
+}
+
+function generatedParams(
+    generator: Record<string, unknown>,
+    mode: Mode,
+    context: GeneratorContext
+): Params[] {
     if (isObject(generator.template) && !isEmptyTemplate(generator.template))
         throw new Skip("the reader does not apply a template set on the generator")
     const kind = Object.keys(generator).find((key) => key !== "selector" && key !== "template")
@@ -700,7 +734,9 @@ function clusterParams(
     context: GeneratorContext
 ): Params[] {
     const selector = isObject(spec.selector) ? spec.selector : {}
-    const matches = labelMatcher(selector)
+    const selected = labelMatcher(selector)
+    const matches = (labels: Record<string, string>) =>
+        labels[SECRET_TYPE_LABEL] === "cluster" && selected(labels)
     const byName = new Map<string, ClusterSecret>()
     for (const secret of clusterSecrets(context.files))
         if (matches(secret.labels)) byName.set(secret.data.name ?? "", secret)
@@ -798,16 +834,13 @@ function textMap(node: unknown): Record<string, string> {
 }
 
 /**
- * Turns a Kubernetes label selector into a test on the labels of a Secret.
- * Argo CD adds the cluster label to every selector.
+ * Turns a Kubernetes label selector into a test on a set of labels, such as those of a Secret or the flattened parameters of a generator.
  * An operator other than `In`, `NotIn`, `Exists` and `DoesNotExist` fails, as Kubernetes fails it.
  */
 function labelMatcher(
     selector: Record<string, unknown>
 ): (labels: Record<string, string>) => boolean {
-    const tests: ((labels: Record<string, string>) => boolean)[] = [
-        (labels) => labels[SECRET_TYPE_LABEL] === "cluster"
-    ]
+    const tests: ((labels: Record<string, string>) => boolean)[] = []
     const matchLabels = isObject(selector.matchLabels) ? selector.matchLabels : {}
     for (const [key, value] of Object.entries(matchLabels))
         tests.push((labels) => labels[key] === String(value))
