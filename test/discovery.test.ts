@@ -10,7 +10,7 @@ import {
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { normalizeRepoURL } from "../src/argo"
+import { normalizeRepoURL, type ReleaseSpec } from "../src/argo"
 import { releaseTitle, targetsAt, templatePrefix, valueHints } from "../src/hints"
 import { type Release, readFromDisk } from "../src/release"
 import {
@@ -417,10 +417,17 @@ describe("a workspace chart in place of a chart repository", () => {
     afterAll(() => rmSync(root, { recursive: true, force: true }))
 
     /**
-     * A workspace with an Application that takes `web` 1.0.0 from `repoURL`, and a checkout `web` with a chart `web` 1.0.0.
-     * `remote` sets the remote of the checkout, `chartYaml` adds lines to its Chart.yaml.
+     * A workspace with an Application that takes `web` at `version` from `repoURL` and a checkout `web` with a chart `web` 1.0.0.
+     * `remote` sets the remote of the checkout.
+     * `chartYaml` adds lines to its Chart.yaml.
      */
-    const workspace = (name: string, repoURL: string, remote: string, chartYaml = "") => {
+    const workspace = (
+        name: string,
+        repoURL: string,
+        remote: string,
+        chartYaml = "",
+        version = "1.0.0"
+    ) => {
         const dir = join(root, name)
         const checkout = join(dir, "web")
         mkdirSync(join(checkout, ".git"), { recursive: true })
@@ -441,7 +448,7 @@ spec:
   source:
     repoURL: ${repoURL}
     chart: web
-    targetRevision: 1.0.0
+    targetRevision: ${version}
 `
         )
         return { dir, chart: join(checkout, "chart") }
@@ -491,6 +498,40 @@ spec:
             kind: "directory",
             dir: chart
         })
+    })
+
+    it("stands in for a failed download with the chart of the project that publishes it alone", async () => {
+        const loaded = async (dir: string) => {
+            const discovery = await discover([dir], join(dir, "cache"), "/nonexistent/helm")
+            const byOrigin = ({ spec }: { spec: ReleaseSpec }) => spec.origin.startsWith("Argo CD")
+            return {
+                release: discovery.releases.find(byOrigin),
+                failure: discovery.failures.find(byOrigin)
+            }
+        }
+        const other = await loaded(
+            workspace(
+                "other-fallback",
+                "https://charts.example.com",
+                "https://git.example.com/team/web.git",
+                "",
+                "2.0.0"
+            ).dir
+        )
+        expect(other.release).toBeUndefined()
+        expect(other.failure).toBeDefined()
+
+        const home = workspace(
+            "home-fallback",
+            "https://charts.example.com",
+            "https://git.example.com/team/web.git",
+            "home: https://charts.example.com\n",
+            "2.0.0"
+        )
+        const { release } = await loaded(home.dir)
+        expect(release?.problems.at(0)).toMatch(
+            `The trace uses the chart web 1.0.0 from ${home.chart} in its place.`
+        )
     })
 })
 

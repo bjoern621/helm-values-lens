@@ -152,6 +152,8 @@ A `home` or `sources` entry of its Chart.yaml counts the same way.
 GitHub Pages, `raw.githubusercontent.com` and `ghcr.io` count as `github.com`.
 GitLab Pages and `registry.gitlab.com` count as `gitlab.com`.
 The hover names such a release with "(chart from the workspace)" after its origin.
+Where the download fails, a chart of that project takes its place in another version as well, with a problem that names the version and the folder.
+A chart of the same name from another project never takes the place of the download.
 
 These stay out of the trace:
 
