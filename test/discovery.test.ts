@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it } from "vitest"
 import { normalizeRepoURL } from "../src/argo"
 import { releaseTitle, targetsAt, valueHints } from "../src/hints"
 import type { Release } from "../src/release"
@@ -10,6 +10,7 @@ import {
     discover,
     findReleases,
     indexWorkspace,
+    remoteURLs,
     templateSkeleton
 } from "../src/workspace"
 import { pathKey } from "../src/yamlPaths"
@@ -177,5 +178,46 @@ describe.skipIf(!hasHelm)("discover", () => {
             const { ours, helm } = oursAndHelms(release)
             expect(ours, release.spec.id).toEqual(helm)
         }
+    })
+})
+
+describe("the remotes of a checkout", () => {
+    const root = mkdtempSync(join(tmpdir(), "remotes-test-"))
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    it("reads the url and pushurl of each remote from the Git config", () => {
+        expect(
+            remoteURLs(`[core]
+\tbare = false
+[remote "origin"]
+\turl = ssh://git@git.example.com:2222/team/web.git
+\tfetch = +refs/heads/*:refs/remotes/origin/*
+[remote "mirror"]
+\tpushurl = "https://git.example.com/team/web.git"
+[branch "main"]
+\tremote = origin
+`)
+        ).toEqual([
+            "ssh://git@git.example.com:2222/team/web.git",
+            "https://git.example.com/team/web.git"
+        ])
+    })
+
+    it("finds the checkout of a worktree through the config of its main checkout", () => {
+        const main = join(root, "web")
+        const worktree = join(root, "web-feature")
+        mkdirSync(join(main, ".git", "worktrees", "feature"), { recursive: true })
+        mkdirSync(worktree)
+        writeFileSync(
+            join(main, ".git", "config"),
+            '[remote "origin"]\n\turl = https://git.example.com/team/web.git\n'
+        )
+        writeFileSync(join(main, ".git", "worktrees", "feature", "commondir"), "../..\n")
+        writeFileSync(
+            join(worktree, ".git"),
+            `gitdir: ${join(main, ".git", "worktrees", "feature")}\n`
+        )
+        const index = { files: [], charts: [], checkouts: [worktree], dirs: [root, worktree] }
+        expect(checkoutsOf(index)("https://git.example.com/team/web.git")).toBe(worktree)
     })
 })

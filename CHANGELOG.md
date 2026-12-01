@@ -12,6 +12,7 @@
 - The text of each file in `helm.fileParameters` shows up as the value of its key, and the render passes it as `--set-file` (left the key out).
 - An open "Final values" document shows the values after each change to a values file (kept the values from when it opened).
 - A chart reads its dependencies and its schema again after `helm dependency update` or a change to `values.schema.json` outside VS Code (waited for `Reload Releases`).
+- The search for releases reads the remotes of each checkout from its Git config (started `git` once per checkout and held the window, most of all on Windows).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).
