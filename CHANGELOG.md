@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The status bar shows "Finding releases" while the extension searches the workspace folders.
+
 ### Fixed
 
 - The extension starts when VS Code's search for YAML files times out, as in a workspace of many root folders (left it without hints).

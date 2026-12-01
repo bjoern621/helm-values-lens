@@ -63,10 +63,13 @@ export class StatusBar implements vscode.Disposable {
 }
 
 function progressText({ kind, done, total }: Progress): string {
+    if (kind === "reading" && total === 0) return "Finding releases"
     return `${kind === "reading" ? "Reading" : "Rendering"} releases ${done}/${total}`
 }
 
 function progressTooltip({ kind, done, total }: Progress): string {
+    if (kind === "reading" && total === 0)
+        return "Searching the workspace folders for charts and the files that deploy them."
     return kind === "reading"
         ? `Read ${done} of ${total} Helm releases so far. A chart that renders Argo CD Applications adds their releases to the total.`
         : `Rendered ${done} of ${total} Helm releases with helm template.`

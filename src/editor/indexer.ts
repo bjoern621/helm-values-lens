@@ -126,6 +126,10 @@ export class Indexer implements vscode.Disposable {
         note(`Reading the releases of ${countOf(folders.length, "folder")}`)
         this.state.setProgress("reading", { done: 0, total: 0 })
         try {
+            // The walk of the folders blocks the extension host.
+            // VS Code sends a status bar change on a timer of its own, which fires before this one.
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            if (!current()) return
             const discovery = await discover(folders, this.cacheDir, settings.helmPath, {
                 readText: editorText,
                 charts: this.charts,
