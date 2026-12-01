@@ -117,6 +117,23 @@ describe("a git directories generator with goTemplate", () => {
         })
     })
 
+    it("tests path.segments as one text in a selector, as Argo CD flattens a []string", () => {
+        const fsPath = join(FIXTURES, "appset/git-directories.yaml")
+        const names = (labels: string) =>
+            readApplicationSetsWithSkips(
+                {
+                    fsPath,
+                    text: readFileSync(fsPath, "utf8").replace(
+                        "            exclude: true\n",
+                        `            exclude: true\n      selector:\n        matchLabels:\n${labels}\n`
+                    )
+                },
+                { files: [], checkoutOf: fixtureCheckout }
+            ).releases.map((release) => release.name)
+        expect(names('          path.segments: "[appset services web]"')).toEqual(["web"])
+        expect(names("          path.segments.2: web")).toEqual([])
+    })
+
     it("yields no release for a repository outside the workspace and says why", () => {
         const fsPath = join(FIXTURES, "appset/git-directories.yaml")
         const reading = readApplicationSetsWithSkips(

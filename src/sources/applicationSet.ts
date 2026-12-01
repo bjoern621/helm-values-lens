@@ -537,19 +537,43 @@ function generate(generator: unknown, mode: Mode, context: GeneratorContext): Pa
 /**
  * Flattens parameters the way Argo CD does before it applies a generator selector.
  * Nested maps and lists join their keys with dots, list items by index.
+ * A typed list stays one value, such as `[apps web]` for `path.segments`, since Argo CD's flatten step descends into untyped lists alone.
  * Each value gets written as Go's `%v` writes it.
  * An empty map or list leaves no key.
  */
 function flatParams(params: Params): Record<string, string> {
     const flat: Record<string, string> = {}
     const visit = (value: unknown, key: string): void => {
-        if (Array.isArray(value)) value.forEach((item, index) => visit(item, `${key}.${index}`))
+        if (Array.isArray(value) && !typedLists.has(value))
+            value.forEach((item, index) => visit(item, `${key}.${index}`))
         else if (isObject(value))
             for (const [name, item] of Object.entries(value)) visit(item, `${key}.${name}`)
-        else flat[key] = value === null || value === undefined ? "<nil>" : String(value)
+        else flat[key] = goText(value)
     }
     for (const [name, value] of Object.entries(params)) visit(value, name)
     return flat
+}
+
+/**
+ * The lists that Argo CD builds as a typed Go slice, such as the `[]string` of `path.segments` or the `[]map[string]any` of a `clusters` flat list.
+ * A list from the YAML of an element or a file stays untyped (`[]any`).
+ */
+const typedLists = new WeakSet<unknown[]>()
+
+function typedList<T>(items: T[]): T[] {
+    typedLists.add(items)
+    return items
+}
+
+/** Writes a value as Go's `%v` writes it: `[apps web]` for a list, `map[a:1 b:2]` with sorted keys for a map. */
+function goText(value: unknown): string {
+    if (Array.isArray(value)) return `[${value.map(goText).join(" ")}]`
+    if (isObject(value))
+        return `map[${Object.keys(value)
+            .sort()
+            .map((key) => `${key}:${goText(value[key])}`)
+            .join(" ")}]`
+    return value === null || value === undefined ? "<nil>" : String(value)
 }
 
 function generatedParams(
@@ -652,7 +676,7 @@ function pathParams(dir: string, filename: string | undefined, prefix: string, m
     }
     const segments = dir.split("/")
     if (mode.goTemplate) {
-        const path = { path: dir, ...fields, segments }
+        const path = { path: dir, ...fields, segments: typedList(segments) }
         return prefix === "" ? { path } : { [prefix]: { path } }
     }
     const name = prefix === "" ? "path" : `${prefix}.path`
@@ -767,7 +791,7 @@ function clusterParams(
                 mode
             )
         )
-    return spec.flatList === true ? [{ clusters: paramSets }] : paramSets
+    return spec.flatList === true ? [{ clusters: typedList(paramSets) }] : paramSets
 }
 
 function secretParams(secret: ClusterSecret, mode: Mode): Params {
