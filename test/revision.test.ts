@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { readApplications } from "../src/argo"
 import { readFluxHelmReleases } from "../src/sources/flux"
-import { checkoutsOf, loadRelease } from "../src/workspace"
+import { checkoutsOf, findReleases, loadRelease } from "../src/workspace"
 
 const URL = "https://git.example.com/team/web.git"
 const NO_HELM = "/nonexistent/helm"
@@ -243,9 +243,25 @@ spec:
         expect(fluxProblems(`{ branch: main, commit: ${first} }`)).toEqual([
             `spec.ref.commit ${first} of the GitRepository web differs from the branch main checked out in web`
         ])
-        expect(fluxProblems("{ branch: main, tag: v1.0.0, semver: 1.0.x }")).toEqual([
+        expect(fluxProblems("{ branch: main, semver: 1.0.x }")).toEqual([
             "spec.ref.semver 1.0.x (v1.0.1) of the GitRepository web differs from the branch main checked out in web"
         ])
+        expect(fluxProblems("{ tag: v1.0.0, semver: 1.0.x }")).toEqual([
+            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+        ])
+    })
+
+    it("names no problem through findReleases with the revision check turned off", () => {
+        const apps = join(root, "apps")
+        mkdirSync(apps, { recursive: true })
+        writeFileSync(join(apps, "web.yaml"), application("v1.0.0"))
+        const problemsOf = (checkRevisions: boolean) =>
+            findReleases([apps], undefined, undefined, {
+                repositories: { [URL]: web },
+                checkRevisions
+            }).find((spec) => spec.origin.startsWith("Argo CD"))!.problems ?? []
+        expect(problemsOf(true)).toHaveLength(1)
+        expect(problemsOf(false)).toEqual([])
     })
 
     it("takes a Flux tag from the tags alone and a version from the tags of three parts", () => {

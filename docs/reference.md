@@ -139,7 +139,7 @@ The extension resolves the revision as Argo CD does: a branch, a tag, a commit o
 It reads HEAD and the refs from the `.git` folder and starts no `git` process.
 An empty `targetRevision`, `HEAD` and a branch or tag that the checkout lacks give no warning.
 A Flux HelmRelease with its chart from a GitRepository warns the same way where `spec.ref` of the GitRepository differs from the checkout.
-The extension weighs the fields of `spec.ref` as source-controller does: `commit`, then `name`, `semver`, `tag` and `branch`.
+The extension weighs the fields of `spec.ref` as source-controller does: `commit`, then `name`, `tag`, `semver` and `branch`.
 A GitRepository without `spec.ref` takes the branch `master`.
 The setting `helmValuesLens.diagnostics.revision` turns the warning off.
 

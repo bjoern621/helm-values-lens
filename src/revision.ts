@@ -7,8 +7,12 @@ const SHORT_COMMIT_LENGTH = 7
 /** The branch that source-controller clones for a GitRepository without `spec.ref`. */
 const FLUX_DEFAULT_BRANCH = "master"
 
-/** The fields of `spec.ref` of a Flux GitRepository, in the order that source-controller weighs them, the strongest first. */
-export const GIT_REPOSITORY_REF_FIELDS = ["commit", "name", "semver", "tag", "branch"] as const
+/**
+ * The fields of `spec.ref` of a Flux GitRepository, in the order that `clone` of `fluxcd/pkg/git/gogit` weighs them, the strongest first.
+ * The API docs put `semver` above `tag`.
+ * The code takes `tag` first.
+ */
+export const GIT_REPOSITORY_REF_FIELDS = ["commit", "name", "tag", "semver", "branch"] as const
 
 export type GitRepositoryRef = Partial<Record<(typeof GIT_REPOSITORY_REF_FIELDS)[number], string>>
 
@@ -46,7 +50,7 @@ export function revisionProblem(
 
 /**
  * Compares the `spec.ref` of a Flux GitRepository with what its checkout holds, the way source-controller picks what to clone.
- * `commit` wins over `name`, `name` over `semver`, `semver` over `tag` and `tag` over `branch`.
+ * `commit` wins over `name`, `name` over `tag`, `tag` over `semver` and `semver` over `branch`.
  * Without any of them, source-controller clones the branch `master`.
  * Names the difference in a problem, such as `spec.ref.tag v1.2.0 of the GitRepository web differs from the branch main checked out in web`.
  * Undefined where both agree and where the checkout lacks what it takes to tell, such as a tag that was never fetched.
