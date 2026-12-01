@@ -484,6 +484,18 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("keeps every release where the helmfiles: entry names an empty list of selectors", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const caller = {
+            fsPath: join(dir, "helmfile.yaml"),
+            text: "helmfiles:\n  - path: web.yaml\n    selectors: []\n"
+        }
+        const text =
+            "releases:\n  - name: web\n    chart: ../../charts/app\n  - name: api\n    chart: ../../charts/app\n"
+        const specs = readText(readHelmfile, join(dir, "web.yaml"), text, caller)
+        expect(specs.map((spec) => spec.name)).toEqual(["web", "api"])
+    })
+
     it("skips a state file that lacks the environment of its caller", () => {
         const dir = join(FIXTURES, "helmfile", "callers")
         const caller = (values: string) => ({

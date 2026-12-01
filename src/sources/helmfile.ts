@@ -287,9 +287,12 @@ function overridesOf(caller: Caller): Overrides {
     return { values, incomplete: state.environment.incomplete }
 }
 
-/** Whether the labels match any selector, as `LabelFilter` of helmfile reads `key=value` and `key!=value`, joined by commas. */
+/**
+ * Whether the labels match any selector, as `LabelFilter` of helmfile reads `key=value` and `key!=value`, joined by commas.
+ * An empty list picks every release, as `processFilteredReleases` of helmfile filters only by a list with selectors.
+ */
 function selected(selectors: string[] | undefined, labels: Record<string, string>): boolean {
-    if (selectors === undefined) return true
+    if (selectors === undefined || selectors.length === 0) return true
     return selectors.some((selector) =>
         selector.split(",").every((term) => {
             const negated = term.indexOf("!=")
