@@ -397,7 +397,7 @@ describe("readFluxHelmReleases", () => {
         ])
     })
 
-    it("reads a quoted or literal targetPath value as a string and reports a missing reference", () => {
+    it("reads a quoted or literal targetPath value as a string and reports a missing reference unless it is optional", () => {
         const fsPath = join(FIXTURES, "flux", "strings", "release.yaml")
         const configMap: WorkspaceFile = {
             fsPath: join(FIXTURES, "flux", "strings", "configmap.yaml"),
@@ -414,7 +414,8 @@ describe("readFluxHelmReleases", () => {
             "    - { kind: ConfigMap, name: strings, valuesKey: quoted, targetPath: a }",
             "    - { kind: ConfigMap, name: strings, valuesKey: plain, targetPath: b, literal: true }",
             "    - { kind: ConfigMap, name: strings, valuesKey: plain, targetPath: c }",
-            "    - { kind: Secret, name: absent, optional: true }",
+            "    - { kind: Secret, name: absent }",
+            "    - { kind: Secret, name: skipped, optional: true }",
             ""
         ].join("\n")
         const spec = only(readText(readFluxHelmReleases, fsPath, text, configMap))
@@ -423,7 +424,7 @@ describe("readFluxHelmReleases", () => {
             "file Secret absent values.yaml",
             "parameters valuesFrom targetPath"
         ])
-        expect(problemOf(spec.layers[0]!)).toBe("no Secret absent in the workspace (optional)")
+        expect(problemOf(spec.layers[0]!)).toBe("no Secret absent in the workspace")
         const parameters = spec.layers[1]!
         expect(parameters.kind === "parameters" && parameters.parameters).toEqual([
             { name: "a", value: "42", forceString: true },

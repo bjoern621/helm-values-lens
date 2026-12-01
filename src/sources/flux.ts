@@ -204,9 +204,11 @@ function valueLayers(
         const targetPath = stringAt(ref, "targetPath") ?? ""
         const label = `${kind} ${name} ${key}`
         const found = referencedValues(kind, name, key, namespace, context)
-        if (typeof found === "string") {
-            const optional = scalarAt(ref, "optional") === true ? " (optional)" : ""
-            ;(targetPath === "" ? layers : pathLayers).push(missingLayer(label, found + optional))
+        // Flux skips an optional reference whose resource does not exist. A missing key still fails.
+        if (found === undefined && scalarAt(ref, "optional") === true) continue
+        if (found === undefined || typeof found === "string") {
+            const reason = found ?? `no ${kind} ${name} in the workspace`
+            ;(targetPath === "" ? layers : pathLayers).push(missingLayer(label, reason))
             continue
         }
         if (targetPath === "") {
@@ -245,20 +247,22 @@ interface ReferencedValues {
     layer: (label: string) => LayerSource
 }
 
-/** Finds the text under `key` of a ConfigMap or Secret. Returns the reason as a string where none resolves. */
+/**
+ * Finds the text under `key` of a ConfigMap or Secret.
+ * Returns the reason as a string where the text stays out of reach, or undefined where the workspace holds no such resource.
+ */
 function referencedValues(
     kind: string,
     name: string,
     key: string,
     namespace: string | undefined,
     context: SourceContext
-): ReferencedValues | string {
+): ReferencedValues | string | undefined {
     if (kind !== "ConfigMap" && kind !== "Secret") return `valuesFrom of a ${kind} gets no lookup`
     const resource = findResource(context, kind, name, namespace)
     if (resource !== undefined) return resourceValues(resource, key)
     const generated = generatedValues(kind, name, key, context)
-    if (generated !== undefined) return generated
-    return `no ${kind} ${name} in the workspace`
+    return generated
 }
 
 function resourceValues(resource: Resource, key: string): ReferencedValues | string {
