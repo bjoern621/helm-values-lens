@@ -4,6 +4,7 @@ import { forgetFailedPulls, type LoadedChart } from "../chart"
 import { HelmNotFoundError } from "../helmBinary"
 import { releaseTitle } from "../hints"
 import { durationSince } from "../log"
+import { clearApplicationSetCache } from "../sources/applicationSet"
 import { forgetDiskTexts, readFromDisk, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
@@ -60,6 +61,7 @@ export class Indexer implements vscode.Disposable {
         this.walk = undefined
         forgetFailedPulls(join(this.cacheDir, "charts"))
         forgetDiskTexts()
+        clearApplicationSetCache()
         this.output.info("Reload Releases: downloads that failed before get tried again")
         this.requestReindex(true)
     }
