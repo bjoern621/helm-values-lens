@@ -21,7 +21,14 @@ export type At = (offset: number) => Position
  * The parses that `mapDocuments` keeps, by text, oldest first.
  * Discovery runs after each pause in typing and reads each file again, while most texts stay the same.
  */
-const parsedTexts = new Map<string, { roots: YAMLMap[]; at: At }>()
+const parsedTexts = new Map<string, MapDocuments>()
+
+interface MapDocuments {
+    roots: YAMLMap[]
+    at: At
+    /** The documents that `roots` leaves out for a YAML error, each with the span and the message of its first error. */
+    broken: { source: string; start: Position; end: Position; message: string }[]
+}
 
 /** How many parsed texts `mapDocuments` keeps before it drops the oldest. */
 const PARSED_TEXTS_MAX_COUNT = 1000
@@ -30,7 +37,7 @@ const PARSED_TEXTS_MAX_COUNT = 1000
  * The documents of a YAML text whose top level holds a map. Documents with errors get skipped.
  * The nodes come from a cache shared by every caller, which must not change them.
  */
-export function mapDocuments(text: string): { roots: YAMLMap[]; at: At } {
+export function mapDocuments(text: string): MapDocuments {
     const cached = parsedTexts.get(text)
     if (cached !== undefined) {
         parsedTexts.delete(text)
@@ -44,18 +51,41 @@ export function mapDocuments(text: string): { roots: YAMLMap[]; at: At } {
     return parsed
 }
 
-function parsedMapDocuments(text: string): { roots: YAMLMap[]; at: At } {
+function parsedMapDocuments(text: string): MapDocuments {
     const lineCounter = new LineCounter()
     const at: At = (offset) => {
         const { line, col } = lineCounter.linePos(offset)
         return { line: line - 1, column: col - 1 }
     }
     const roots: YAMLMap[] = []
-    for (const document of parseAllDocuments(text, { lineCounter })) {
-        if (!("contents" in document) || document.errors.length > 0) continue
-        if (isMap(document.contents)) roots.push(document.contents)
+    const broken: MapDocuments["broken"] = []
+    for (const document of parseAllDocuments(text, { lineCounter, prettyErrors: false })) {
+        if (!("contents" in document)) continue
+        const error = document.errors[0]
+        if (error !== undefined) {
+            const [from, to] = document.range
+            broken.push({
+                source: text.slice(from, to),
+                start: at(error.pos[0]),
+                end: at(Math.max(error.pos[1], error.pos[0])),
+                message: error.message
+            })
+        } else if (isMap(document.contents)) roots.push(document.contents)
     }
-    return { roots, at }
+    return { roots, at, broken }
+}
+
+/** Notes each document of `text` that holds a YAML error and matches `pattern`, at the error. */
+export function noteBrokenDocuments(
+    notes: SourceNote[] | undefined,
+    fsPath: string,
+    text: string,
+    pattern: RegExp,
+    what: string
+): void {
+    for (const { source, start, end, message } of mapDocuments(text).broken)
+        if (pattern.test(source))
+            notes?.push({ fsPath, start, end, message: `${what} holds a YAML error: ${message}` })
 }
 
 export function mapAt(map: YAMLMap | undefined, key: string): YAMLMap | undefined {

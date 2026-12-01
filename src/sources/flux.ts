@@ -17,6 +17,7 @@ import {
     mapsAt,
     missingLayer,
     nodeAt,
+    noteBrokenDocuments,
     objectLayer,
     parameterSite,
     readWorkspaceText,
@@ -49,6 +50,13 @@ const KUSTOMIZATION_NAMES = new Set(["kustomization.yaml", "kustomization.yml", 
 export const readFluxHelmReleases: SourceReader = (file, context) => {
     if (!file.text.includes("helm.toolkit.fluxcd.io") || !/kind:\s*HelmRelease\b/.test(file.text))
         return []
+    noteBrokenDocuments(
+        context.notes,
+        file.fsPath,
+        file.text,
+        /kind:\s*HelmRelease\b/,
+        "the HelmRelease"
+    )
     const { roots, at } = mapDocuments(file.text)
     const releases: ReleaseSpec[] = []
     for (const root of roots) {

@@ -838,6 +838,35 @@ describe("readFluxHelmReleases", () => {
         ])
     })
 
+    it("notes a HelmRelease with a YAML error at the error and keeps silent about another broken document", () => {
+        const text = [
+            "apiVersion: v1",
+            "kind: ConfigMap",
+            "data: [a",
+            "---",
+            "apiVersion: helm.toolkit.fluxcd.io/v2",
+            "kind: HelmRelease",
+            "metadata:",
+            "  name: web",
+            "spec:",
+            "  values:",
+            "    replicas: 1",
+            "     image: web",
+            ""
+        ].join("\n")
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "flux", "broken.yaml")
+        const file = { fsPath, text }
+        expect(readFluxHelmReleases(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes.map(({ start, message }) => ({ line: start.line, message }))).toEqual([
+            {
+                line: 10,
+                message:
+                    "the HelmRelease holds a YAML error: Nested mappings are not allowed in compact mappings"
+            }
+        ])
+    })
+
     it("passes valuesFiles, valuesFrom, spec.values, then the targetPath values", () => {
         const spec = only(read(readFluxHelmReleases, FLUX_RELEASE))
         expect(layerLabels(spec)).toEqual([
@@ -1059,6 +1088,17 @@ describe("readKustomizeHelmCharts", () => {
                 end: { line: 3, column: 7 },
                 message: "helmCharts entry 1 holds no map of chart fields"
             }
+        ])
+    })
+
+    it("notes a kustomization with a YAML error", () => {
+        const text = ["helmCharts:", "  - name: web", "    repo: [a", ""].join("\n")
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "kustomize", "nameless", "kustomization.yaml")
+        const file = { fsPath, text }
+        expect(readKustomizeHelmCharts(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes.map(({ message }) => message)).toEqual([
+            expect.stringMatching(/^the kustomization holds a YAML error: /)
         ])
     })
 
