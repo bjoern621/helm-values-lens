@@ -9,13 +9,23 @@ import {
     statSync,
     writeFileSync
 } from "node:fs"
-import { join } from "node:path"
+import { delimiter, isAbsolute, join, sep } from "node:path"
 import { stringify } from "yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Release } from "./release"
-import { type Rendered, renderRelease, resourcesOf } from "./render"
+import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
 import { countOf } from "./text"
+
+/**
+ * Raise it with a change to what an entry holds or to how it gets read, such as a new field of `Entry` or another step between helm and `manifests`.
+ * Every render kept under another value then counts as changed.
+ * A change to the arguments of helm needs no raise, since the fingerprint holds them.
+ */
+export const RENDER_CACHE_SCHEMA = 1
+
+/** Stands in for the folder that `renderRelease` writes inline values to, which changes with every render. */
+const SCRATCH_PLACEHOLDER = "<scratch>"
 
 interface Entry {
     fingerprint: string
@@ -28,13 +38,10 @@ interface Entry {
  * A restart and a save then call helm for the releases whose inputs changed.
  */
 export class RenderCache {
-    /**
-     * @param dir the folder of the cache, which the cache owns
-     * @param salt sets apart the renders of another version of the extension, which may build its helm arguments another way
-     */
+    /** @param dir the folder of the cache, which the cache owns */
     constructor(
         private readonly dir: string,
-        private readonly salt: string
+        private readonly schema: number = RENDER_CACHE_SCHEMA
     ) {}
 
     /** Hands back the render kept for the release, or undefined once an input changed since. */
@@ -45,13 +52,13 @@ export class RenderCache {
         } catch {
             return undefined
         }
-        if (entry.fingerprint !== fingerprint(release, helmPath, this.salt)) return undefined
+        if (entry.fingerprint !== fingerprint(release, helmPath, this.schema)) return undefined
         return { manifests: entry.manifests, resources: resourcesOf(entry.manifests) }
     }
 
     put(release: Release, helmPath: string, rendered: Rendered): void {
         const entry: Entry = {
-            fingerprint: fingerprint(release, helmPath, this.salt),
+            fingerprint: fingerprint(release, helmPath, this.schema),
             manifests: rendered.manifests
         }
         mkdirSync(this.dir, { recursive: true })
@@ -105,11 +112,11 @@ function fileName(id: string): string {
 }
 
 /**
- * Sums up what `helm template` reads for the release: the helm binary, the name and namespace, each values layer and the files of the chart.
+ * Sums up what `helm template` reads for the release: the helm binary, its arguments, each values layer and the files of the chart.
  * A values file counts by its text on disk, which helm reads, even while an editor holds unsaved changes.
  * A chart file counts by its size and modification time, which spares reading every template.
  */
-export function fingerprint(release: Release, helmPath: string, salt: string): string {
+export function fingerprint(release: Release, helmPath: string, schema: number): string {
     const layers = release.trace.layers.slice(release.firstUserLayer).map((layer) => {
         if (layer.kind !== "file") return stringify(layer.data ?? {})
         if (layer.fsPath === undefined) return ""
@@ -119,21 +126,50 @@ export function fingerprint(release: Release, helmPath: string, salt: string): s
             return "missing"
         }
     })
-    const parameters = release.spec.layers.flatMap((source) =>
-        source.kind === "parameters" ? source.parameters : []
-    )
+    const call = helmCall(release, SCRATCH_PLACEHOLDER)
     return sha256(
         JSON.stringify([
-            salt,
-            helmPath,
-            release.spec.releaseName,
-            release.spec.namespace,
-            release.chart.dir,
+            schema,
+            helmStamp(helmPath),
+            call.args,
+            [...call.files],
             layers,
-            parameters,
             treeStamp(release.chart.dir)
         ])
     )
+}
+
+/**
+ * Names the helm binary by its real path, size and modification time, which change with an upgrade of helm.
+ * A path that leads to no file counts as written.
+ */
+function helmStamp(helmPath: string): string {
+    const found = programPath(helmPath)
+    if (found === undefined) return helmPath
+    try {
+        const real = realpathSync(found)
+        const { size, mtimeMs } = statSync(real)
+        return `${real}:${size}:${mtimeMs}`
+    } catch {
+        return helmPath
+    }
+}
+
+/** Finds the file that `execFile` runs for `program`, searching `PATH` for a bare name as `execFile` does. */
+function programPath(program: string): string | undefined {
+    if (isAbsolute(program) || program.includes("/") || program.includes(sep)) return program
+    const extensions =
+        process.platform === "win32"
+            ? ["", ...(process.env.PATHEXT ?? ".EXE").split(delimiter)]
+            : [""]
+    for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+        if (dir === "") continue
+        for (const extension of extensions) {
+            const path = join(dir, program + extension)
+            if (statSync(path, { throwIfNoEntry: false })?.isFile() === true) return path
+        }
+    }
+    return undefined
 }
 
 /** Lists each file under `dir` with its size and modification time, following links into folders once. */

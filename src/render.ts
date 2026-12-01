@@ -23,14 +23,28 @@ export interface Rendered {
  * Parameters go as `--set` and `--set-string`.
  */
 export function helmArgs(release: Release, scratch: string): string[] {
+    const call = helmCall(release, scratch)
+    for (const [file, text] of call.files) writeFileSync(file, text)
+    return call.args
+}
+
+export interface HelmCall {
+    args: string[]
+    /** Maps each file in `scratch` that `args` name to its text. */
+    files: Map<string, string>
+}
+
+/** Like `helmArgs`, without writing the files in `scratch`. */
+export function helmCall(release: Release, scratch: string): HelmCall {
     const args: string[] = [release.spec.releaseName, release.chart.dir]
+    const files = new Map<string, string>()
     if (release.spec.namespace !== undefined) args.push("--namespace", release.spec.namespace)
     release.trace.layers.slice(release.firstUserLayer).forEach((layer, index) => {
         if (layer.kind === "file" && layer.fsPath !== undefined) {
             args.push("--values", layer.fsPath)
         } else if (layer.kind === "inline" || layer.kind === "object") {
             const file = join(scratch, `${index}.yaml`)
-            writeFileSync(file, JSON.stringify(layer.data ?? {}))
+            files.set(file, JSON.stringify(layer.data ?? {}))
             args.push("--values", file)
         }
     })
@@ -50,7 +64,7 @@ export function helmArgs(release: Release, scratch: string): string[] {
             )
         }
     }
-    return args
+    return { args, files }
 }
 
 /** Renders a release with `helm template`. Throws with the message of helm once the render fails. */

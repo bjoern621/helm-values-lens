@@ -24,10 +24,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const renderCache =
         context.storageUri === undefined
             ? undefined
-            : new RenderCache(
-                  join(context.storageUri.fsPath, "renders"),
-                  String(context.extension.packageJSON.version)
-              )
+            : new RenderCache(join(context.storageUri.fsPath, "renders"))
     const indexer = new Indexer(state, output, context.globalStorageUri.fsPath, renderCache)
     const docs = new VirtualDocs(state)
     const workingFile = new WorkingFile()
