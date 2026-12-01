@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { readApplications } from "../src/argo"
+import { readApplicationSetsWithSkips } from "../src/sources/applicationSet"
 import { readFluxHelmReleases } from "../src/sources/flux"
 import { checkoutsOf, findReleases, loadRelease } from "../src/workspace"
 
@@ -95,6 +96,33 @@ spec:
     kind: GitRepository
     name: web
 `
+
+/** An ApplicationSet whose git generator lists the directories at `path` of the checkout at `revision`. */
+function applicationSet(revision: string, path: string): string {
+    return `apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: web
+spec:
+  generators:
+    - git:
+        repoURL: ${URL}
+        revision: "${revision}"
+        directories:
+          - path: ${path}
+  template:
+    metadata:
+      name: "{{path.basename}}"
+    spec:
+      source:
+        repoURL: ${URL}
+        path: "{{path}}"
+        targetRevision: main
+        helm:
+          valueFiles:
+            - values.yaml
+`
+}
 
 const chartRefRelease = `apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -301,6 +329,28 @@ spec:
 
     it("names no Flux problem with the revision check turned off", () => {
         expect(fluxProblems("{ tag: v1.0.0 }", helmRelease, false)).toEqual([])
+    })
+
+    const setReading = (revision: string, path = "chart", checkRevisions = true) =>
+        readApplicationSetsWithSkips(
+            { fsPath: join(root, "set.yaml"), text: applicationSet(revision, path) },
+            { files: [], checkoutOf: checkoutsOf(index, { [URL]: web }, [], checkRevisions) }
+        )
+
+    it("compares the revision of an ApplicationSet git generator on each Application", () => {
+        expect(setReading("v1.0.0").releases.map((spec) => spec.problems)).toEqual([
+            ["git generator revision v1.0.0 differs from the branch main checked out in web"]
+        ])
+        expect(setReading("main").releases.map((spec) => spec.problems)).toEqual([undefined])
+        expect(setReading("v1.0.0", "chart", false).releases.map((spec) => spec.problems)).toEqual([
+            undefined
+        ])
+    })
+
+    it("logs the revision of a git generator that yields no Application", () => {
+        expect(setReading("v1.0.0", "missing").skips).toEqual([
+            `${join(root, "set.yaml")}: ApplicationSet web, generator 0: git generator revision v1.0.0 differs from the branch main checked out in web`
+        ])
     })
 
     it("puts the problem into the release", async () => {

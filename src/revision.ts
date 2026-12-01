@@ -20,18 +20,20 @@ export type GitRepositoryRef = Partial<Record<(typeof GIT_REPOSITORY_REF_FIELDS)
  * Compares the `targetRevision` of a source with what its checkout holds, the way Argo CD resolves the revision:
  * a full commit, a version or a constraint over the tags, a branch, a tag or a full ref name, then the start of a commit.
  * Names the difference in a problem, such as `targetRevision v1.2.0 differs from the branch main checked out in web`.
+ * `field` names the revision at the start of the problem.
  * Undefined where both agree, for an empty revision or `HEAD`, and where the checkout lacks what it takes to tell, such as a branch that was never fetched.
  */
 export function revisionProblem(
     revision: string,
     head: CheckoutHead,
     checkoutName: string,
-    tagPrefix = ""
+    tagPrefix = "",
+    field = "targetRevision"
 ): string | undefined {
     const wanted = revision.trim()
     if (wanted === "" || wanted === "HEAD" || head.commit === undefined) return undefined
     const differs = (resolved: string) =>
-        `targetRevision ${resolved === wanted ? wanted : `${wanted} (${resolved})`} differs from ${described(head)} checked out in ${checkoutName}`
+        `${field} ${resolved === wanted ? wanted : `${wanted} (${resolved})`} differs from ${described(head)} checked out in ${checkoutName}`
     if (/^[0-9a-f]{40}$/i.test(wanted))
         return wanted.toLowerCase() === head.commit ? undefined : differs(wanted)
 

@@ -138,6 +138,7 @@ A release warns where the `targetRevision` of an Application names another revis
 The extension resolves the revision as Argo CD does: a branch, a tag, a commit or a version constraint such as `1.2.*` over the tags.
 It reads HEAD and the refs from the `.git` folder and starts no `git` process.
 An empty `targetRevision`, `HEAD` and a branch or tag that the checkout lacks give no warning.
+Each Application of an ApplicationSet warns the same way where the `revision` of its git generator differs from the checkout, such as `git generator revision v1.2.0 differs from the branch main checked out in web`.
 A Flux HelmRelease with its chart from a GitRepository warns the same way where `spec.ref` of the GitRepository differs from the checkout.
 The extension weighs the fields of `spec.ref` as source-controller does: `commit`, then `name`, `tag`, `semver` and `branch`.
 A GitRepository without `spec.ref` takes the branch `master`.

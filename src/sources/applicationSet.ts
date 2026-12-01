@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { join, posix } from "node:path"
+import { basename, join, posix } from "node:path"
 import {
     isMap,
     isScalar,
@@ -22,6 +22,7 @@ import {
     sourcesOf,
     sourceTitle
 } from "../argo"
+import { revisionProblem } from "../revision"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
 import { mapDocuments } from "./yamlNodes"
@@ -56,6 +57,8 @@ class Unevaluable extends Error {}
 interface GeneratorContext extends SourceContext {
     /** Log lines on what a generator leaves out while it still yields parameters. */
     notes: Set<string>
+    /** Problems that every Application of the generator carries, such as a revision that differs from the checkout. */
+    problems: Set<string>
 }
 
 const OUTSIDE_GENERATORS = ["scmProvider", "pullRequest", "plugin", "clusterDecisionResource"]
@@ -115,18 +118,25 @@ export function readApplicationSetsWithSkips(
                 options.items.some((item) => isScalar(item) && item.value === "missingkey=error")
         }
         const generators = spec.get("generators", true)
-        const paramSets: Params[] = []
+        const paramSets: { params: Params; problems: string[] }[] = []
         for (const [index, generator] of (isSeq(generators) ? generators.items : []).entries()) {
             const prefix = `${fsPath}: ApplicationSet ${setName}, generator ${index}: `
             const notes = new Set<string>()
+            const problems = new Set<string>()
+            let generated: Params[] = []
             try {
-                paramSets.push(
-                    ...generate((generator as Node).toJSON(), mode, { ...context, notes })
-                )
+                generated = generate((generator as Node).toJSON(), mode, {
+                    ...context,
+                    notes,
+                    problems
+                })
             } catch (error) {
                 if (!(error instanceof Skip)) throw error
                 notes.add(error.message)
             }
+            for (const params of generated) paramSets.push({ params, problems: [...problems] })
+            // Without an Application to carry it, a problem goes to the log, since it may explain the empty generator.
+            if (generated.length === 0) for (const problem of problems) notes.add(problem)
             for (const note of notes) reading.skips.push(prefix + note)
         }
         const set: TemplateSet = {
@@ -139,8 +149,8 @@ export function readApplicationSetsWithSkips(
             skips: reading.skips
         }
         const ids = new Set<string>()
-        for (const params of paramSets) {
-            for (const release of generatedReleases(file, context, set, params)) {
+        for (const { params, problems } of paramSets) {
+            for (const release of generatedReleases(file, context, set, params, problems)) {
                 if (ids.has(release.id)) {
                     reading.skips.push(
                         `${fsPath}: ApplicationSet ${setName} generates ${release.name} twice, the reader keeps the first`
@@ -195,7 +205,8 @@ function generatedReleases(
     file: WorkspaceFile,
     context: SourceContext,
     set: TemplateSet,
-    params: Params
+    params: Params,
+    problems: readonly string[]
 ): ReleaseSpec[] {
     const { mode, appLine, at } = set
     const failures: string[] = []
@@ -239,7 +250,8 @@ function generatedReleases(
                 ...base,
                 releaseName: name,
                 chart: { kind: "unresolved", reason: decisive },
-                layers: []
+                layers: [],
+                ...(problems.length > 0 ? { problems: [...problems] } : {})
             }
         ]
     return helmSourcesOf(sources).map((helmSource) => {
@@ -259,9 +271,13 @@ function generatedReleases(
             releaseName: release.releaseName ?? name,
             chart: release.chart,
             layers: release.layers,
-            ...(release.problems.length > 0 ? { problems: release.problems } : {})
+            ...withProblems([...problems, ...release.problems])
         }
     })
+}
+
+function withProblems(problems: string[]): { problems?: string[] } {
+    return problems.length > 0 ? { problems } : {}
 }
 
 /**
@@ -633,10 +649,18 @@ function listParams(spec: Record<string, unknown>, mode: Mode): Params[] {
     })
 }
 
-function gitParams(spec: Record<string, unknown>, mode: Mode, context: SourceContext): Params[] {
+function gitParams(spec: Record<string, unknown>, mode: Mode, context: GeneratorContext): Params[] {
     const repoURL = String(spec.repoURL ?? "")
     const checkout = context.checkoutOf(repoURL)
     if (checkout === undefined) throw new Skip(`${repoURL} is not checked out in the workspace`)
+    // Argo CD lists the directories and files of the revision that the generator names, so a checkout on another revision yields other Applications.
+    const head = context.checkoutOf.headOf?.(checkout)
+    const revision = typeof spec.revision === "string" ? spec.revision : ""
+    const problem =
+        head === undefined
+            ? undefined
+            : revisionProblem(revision, head, basename(checkout), "", "git generator revision")
+    if (problem !== undefined) context.problems.add(problem)
     const prefix = typeof spec.pathParamPrefix === "string" ? spec.pathParamPrefix : ""
     const values = isObject(spec.values) ? spec.values : {}
     const withValues = (params: Params): Params => appendValues(params, values, mode)
