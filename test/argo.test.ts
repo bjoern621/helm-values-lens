@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { readApplications } from "../src/argo"
+import { valueFileLinks } from "../src/navigation"
 
 const APP = "/repos/gitops/apps/web.yaml"
 
@@ -64,5 +65,39 @@ describe("an Application with several Helm sources", () => {
         const one = TWO_CHARTS.split("    - repoURL: https://git.example.com/api.git")[0]!
         const [spec] = readApplications(APP, one, checkoutOf)
         expect(spec).toMatchObject({ id: `${APP}:3:web`, name: "web", appLine: 3 })
+    })
+})
+
+describe("the links of the value files", () => {
+    const linksOf = (text: string) =>
+        valueFileLinks(APP, text, readApplications(APP, text, checkoutOf)).map(
+            (link) => `${link.start.line}:${link.start.column}-${link.end.column} ${link.target}`
+        )
+
+    it("leads each ./values.yaml to the chart of its own source", () => {
+        expect(linksOf(TWO_CHARTS)).toEqual([
+            `11:22-35 ${join("/repos/web", "values.yaml")}`,
+            `16:22-35 ${join("/repos/api", "values.yaml")}`,
+            `16:39-58 ${join("/repos/gitops", "shared.yaml")}`
+        ])
+    })
+
+    it("leads each ./values.yaml to the chart of its own Application in a file of several", () => {
+        const app = (name: string, repo: string) => `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${name}
+spec:
+  source:
+    repoURL: https://git.example.com/${repo}.git
+    path: ./
+    helm:
+      valueFiles:
+        - values.yaml
+`
+        expect(linksOf(`${app("web", "web")}---\n${app("api", "api")}`)).toEqual([
+            `10:10-21 ${join("/repos/web", "values.yaml")}`,
+            `22:10-21 ${join("/repos/api", "values.yaml")}`
+        ])
     })
 })

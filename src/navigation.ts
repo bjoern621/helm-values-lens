@@ -94,7 +94,8 @@ export interface FileLink extends Place {
 }
 
 /**
- * Finds each values file that the releases described in `fsPath` take, where `text` names it as written in the release.
+ * Finds each values file that the releases described in `fsPath` take, at the span where the release names it.
+ * A layer without a span gets its link where `text` holds its name as a whole YAML scalar.
  * A name built by a template expression, such as `values-{{ .Environment.Name }}.yaml`, matches no text and gets no link.
  */
 export function valueFileLinks(
@@ -102,18 +103,36 @@ export function valueFileLinks(
     text: string,
     specs: readonly ReleaseSpec[]
 ): FileLink[] {
-    const targets = new Map<string, string>()
+    // A span or a name that leads to two files, such as `./values.yaml` of two charts, gets no link.
+    const bySpan = new Map<string, { span: Place; targets: Set<string> }>()
+    const byRaw = new Map<string, Set<string>>()
+    const spannedRaws = new Set<string>()
     for (const spec of specs) {
         if (spec.appFile !== fsPath) continue
-        for (const layer of spec.layers) if (isLinkable(layer)) targets.set(layer.raw, layer.fsPath)
+        for (const layer of spec.layers) {
+            if (!isLinkable(layer)) continue
+            if (layer.span === undefined) {
+                byRaw.set(layer.raw, (byRaw.get(layer.raw) ?? new Set()).add(layer.fsPath))
+                continue
+            }
+            spannedRaws.add(layer.raw)
+            const { start, end } = layer.span
+            const key = `${start.line}:${start.column}`
+            const entry = bySpan.get(key) ?? { span: { fsPath, start, end }, targets: new Set() }
+            bySpan.set(key, entry)
+            entry.targets.add(layer.fsPath)
+        }
     }
     const links: FileLink[] = []
+    for (const { span, targets } of bySpan.values())
+        if (targets.size === 1) links.push({ ...span, target: [...targets][0]! })
     text.split("\n").forEach((line, index) => {
-        for (const [raw, target] of targets) {
+        for (const [raw, targets] of byRaw) {
+            if (targets.size > 1 || spannedRaws.has(raw)) continue
             for (const column of scalarColumns(line, raw))
                 links.push({
                     fsPath,
-                    target,
+                    target: [...targets][0]!,
                     start: { line: index, column },
                     end: { line: index, column: column + raw.length }
                 })

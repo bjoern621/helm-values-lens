@@ -6,6 +6,7 @@ import {
     LineCounter,
     parseAllDocuments,
     type Node,
+    type Scalar,
     type YAMLMap
 } from "yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
@@ -18,7 +19,15 @@ export type ChartRef =
 
 /** A layer of a release before its file got read. */
 export type LayerSource =
-    | { kind: "file"; label: string; fsPath: string | undefined; raw: string; problem?: string }
+    | {
+          kind: "file"
+          label: string
+          fsPath: string | undefined
+          raw: string
+          problem?: string
+          /** Where the file that describes the release names this file, without quotes. */
+          span?: { start: Position; end: Position }
+      }
     | {
           kind: "inline"
           label: string
@@ -226,7 +235,9 @@ export function readRelease(
         for (const item of valueFiles.items) {
             if (!isScalar(item)) continue
             const raw = String(item.value)
-            layers.push(valueFileLayer(raw, refs, chartDir, checkoutOf))
+            const layer = valueFileLayer(raw, refs, chartDir, checkoutOf)
+            if (layer.kind === "file") layer.span = scalarSpan(item, at)
+            layers.push(layer)
         }
     }
 
@@ -338,6 +349,18 @@ function valueFileLayer(
             problem: "a path relative to a chart from a Helm repository points into the chart"
         }
     return { kind: "file", label, fsPath: normalize(join(chartDir, raw)), raw }
+}
+
+/** Finds the span of a scalar on one line, inside its quotes. Undefined for a scalar over several lines. */
+function scalarSpan(
+    node: Scalar,
+    at: (offset: number) => Position
+): { start: Position; end: Position } | undefined {
+    if (!node.range) return undefined
+    const quote = node.type === "QUOTE_DOUBLE" || node.type === "QUOTE_SINGLE" ? 1 : 0
+    const start = at(node.range[0] + quote)
+    const end = at(node.range[1] - quote)
+    return start.line === end.line ? { start, end } : undefined
 }
 
 /**
