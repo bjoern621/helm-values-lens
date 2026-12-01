@@ -49,7 +49,7 @@ export const readKustomizeHelmCharts: SourceReader = (file, context) => {
         return []
     const dir = dirname(file.fsPath)
     noteBrokenDocuments(context.notes, file.fsPath, file.text, /helmCharts/, "the kustomization")
-    const { roots, at } = mapDocuments(file.text)
+    const { roots, at } = mapDocuments(file.text, true)
     const releases: ReleaseSpec[] = []
     for (const root of roots) {
         const chartHome = stringAt(mapAt(root, "helmGlobals"), "chartHome") ?? DEFAULT_CHART_HOME

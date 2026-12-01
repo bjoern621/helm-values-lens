@@ -14,7 +14,14 @@ import {
 } from "yaml"
 import type { LayerSource } from "../argo"
 import { settingPath } from "../strvals"
-import { collectSites, type KeySite, type Offset, pathKey, type Position } from "../yamlPaths"
+import {
+    collectSites,
+    goYamlV2,
+    type KeySite,
+    type Offset,
+    pathKey,
+    type Position
+} from "../yamlPaths"
 import type { SourceContext, SourceNote, WorkspaceFile } from "./types"
 import { sameFile } from "../paths"
 
@@ -40,23 +47,25 @@ const PARSED_TEXTS_MAX_COUNT = 1000
 /**
  * The documents of a YAML text whose top level holds a map, with aliases and `<<` keys resolved.
  * Documents with errors get skipped.
+ * `yaml11` reads the text as go-yaml v2 does, where a plain `off` gives a boolean.
  * The nodes come from a cache shared by every caller, which must not change them.
  */
-export function mapDocuments(text: string): MapDocuments {
-    const cached = parsedTexts.get(text)
+export function mapDocuments(text: string, yaml11 = false): MapDocuments {
+    const key = yaml11 ? `1.1\u0000${text}` : text
+    const cached = parsedTexts.get(key)
     if (cached !== undefined) {
-        parsedTexts.delete(text)
-        parsedTexts.set(text, cached)
+        parsedTexts.delete(key)
+        parsedTexts.set(key, cached)
         return cached
     }
-    const parsed = parsedMapDocuments(text)
-    parsedTexts.set(text, parsed)
+    const parsed = parsedMapDocuments(text, yaml11)
+    parsedTexts.set(key, parsed)
     if (parsedTexts.size > PARSED_TEXTS_MAX_COUNT)
         parsedTexts.delete(parsedTexts.keys().next().value!)
     return parsed
 }
 
-function parsedMapDocuments(text: string): MapDocuments {
+function parsedMapDocuments(text: string, yaml11: boolean): MapDocuments {
     const lineCounter = new LineCounter()
     const at: At = (offset) => {
         const { line, col } = lineCounter.linePos(offset)
@@ -64,7 +73,8 @@ function parsedMapDocuments(text: string): MapDocuments {
     }
     const roots: YAMLMap[] = []
     const broken: MapDocuments["broken"] = []
-    for (const document of parseAllDocuments(text, { lineCounter, prettyErrors: false })) {
+    const options = { ...(yaml11 ? goYamlV2 : {}), lineCounter, prettyErrors: false }
+    for (const document of parseAllDocuments(text, options)) {
         if (!("contents" in document)) continue
         const error = document.errors[0]
         if (error !== undefined) {

@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A plain `off`, `on`, `yes` or `no` in the `valuesObject` of an Argo CD Application or in a kustomize `valuesInline` reads as a boolean, the way kubectl and kustomize read it (read as text).
 - An alias such as `*base` or a merge key `<<: *base` in an Argo CD Application, an ApplicationSet, a Flux HelmRelease or a kustomization resolves to the values that its anchor marks (showed the alias as a map with a `source` key and `<<` as a key of its own).
 - A kustomize `helmCharts` entry without a `name` shows the problem `chart name cannot be empty`, as kustomize refuses it (showed a release of a chart with no name or of the whole `charts` folder).
 - An Argo CD Application, or one that an ApplicationSet generates, whose source has no `helm` block and leads to a folder with a `Chart.yaml` shows a release, as Argo CD renders the folder with Helm (showed none, or the chart alone with its defaults).

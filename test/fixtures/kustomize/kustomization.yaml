@@ -20,6 +20,7 @@ helmCharts:
       replicas: 9
       annotations: &annotations
         team: merge
+        sidecar: off
       feature:
         <<: *annotations
         mode: inline

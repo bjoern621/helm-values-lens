@@ -40,7 +40,7 @@ spec:
         valuesObject: { replicas: 2 }
 `
 
-describe("an Application with anchors", () => {
+describe("an Application read as kubectl and Argo CD read it, with go-yaml v2", () => {
     const text = `apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -61,12 +61,12 @@ spec:
 `
     const [spec] = readApplications(APP, text, checkoutOf)
 
-    it("resolves aliases and << keys and keeps their values", () => {
+    it("resolves aliases and << keys and reads a plain off as false", () => {
         const values = spec!.layers.find((layer) => layer.kind === "object")
         expect(values?.kind === "object" && values.data).toEqual({
-            base: { replicas: 2, sidecar: "off" },
-            web: { replicas: 3, sidecar: "off" },
-            api: { replicas: 2, sidecar: "off" }
+            base: { replicas: 2, sidecar: false },
+            web: { replicas: 3, sidecar: false },
+            api: { replicas: 2, sidecar: false }
         })
     })
 })

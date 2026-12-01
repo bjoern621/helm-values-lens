@@ -24,10 +24,11 @@ function readsTime(tag: Tags[number]): boolean {
 }
 
 /**
- * Options that read and write YAML the way Helm reads a values file, with go-yaml v2.
+ * Options that read and write YAML the way go-yaml v2 reads it.
+ * Helm reads a values file with it, and kubectl, Argo CD and kustomize read a manifest with it, through sigs.k8s.io/yaml.
  * A plain `off`, `on`, `yes`, `no`, `y` or `n` reads as a boolean, in a key as well.
  */
-export const helmYaml = {
+export const goYamlV2 = {
     version: "1.1",
     customTags: (tags: Tags): Tags => [...tags.filter((tag) => !readsTime(tag)), octalNumber]
 } as const
@@ -84,7 +85,7 @@ export function dottedPath(path: ValuePath): string {
 /** Parses a values text as Helm does and records where each key sits. */
 export function parseValues(text: string): ParsedValues {
     const lineCounter = new LineCounter()
-    const document = parseDocument(text, { ...helmYaml, lineCounter, keepSourceTokens: false })
+    const document = parseDocument(text, { ...goYamlV2, lineCounter, keepSourceTokens: false })
     const sites = new Map<string, KeySite>()
     const at = (offset: number): Position => {
         const { line, col } = lineCounter.linePos(offset)

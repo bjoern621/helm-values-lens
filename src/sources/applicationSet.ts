@@ -23,7 +23,7 @@ import {
     sourceTitle
 } from "../argo"
 import { revisionProblem } from "../revision"
-import type { Position } from "../yamlPaths"
+import { goYamlV2, type Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import { mapDocuments, resolvedIn } from "./yamlNodes"
 
@@ -223,7 +223,11 @@ function parsedFile(fsPath: string, text: string) {
     const cached = parsedFiles.get(fsPath)
     if (cached !== undefined && cached.text === text) return cached
     const lineCounter = new LineCounter()
-    const entry = { text, documents: parseAllDocuments(text, { lineCounter }), lineCounter }
+    const entry = {
+        text,
+        documents: parseAllDocuments(text, { ...goYamlV2, lineCounter }),
+        lineCounter
+    }
     parsedFiles.set(fsPath, entry)
     return entry
 }
@@ -448,7 +452,7 @@ const parsedPatches = new Map<string, ReturnType<typeof parseDocument>>()
 function parsedPatch(text: string): ReturnType<typeof parseDocument> {
     let document = parsedPatches.get(text)
     if (document === undefined) {
-        document = parseDocument(text)
+        document = parseDocument(text, goYamlV2)
         dropRanges(document.contents)
         if (parsedPatches.size >= 1000) parsedPatches.clear()
         parsedPatches.set(text, document)
