@@ -1,0 +1,12 @@
+releases:
+  - name: worker
+    chart: ../../../charts/dump
+    labels:
+      tier: worker
+    set:
+      - name: queue
+        value: jobs
+  - name: cron
+    chart: ../../../charts/dump
+    labels:
+      tier: batch

@@ -1,0 +1,12 @@
+environments:
+  default:
+    values:
+      - region: eu
+        zone: eu-1
+        tier: web
+---
+releases:
+  - name: web
+    chart: ../../../charts/dump
+    values:
+      - values.yaml.gotmpl

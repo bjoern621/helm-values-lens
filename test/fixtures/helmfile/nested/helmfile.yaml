@@ -1,0 +1,13 @@
+environments:
+  default:
+    values:
+      - owner: team-a
+---
+helmfiles:
+  - path: apps/helmfile.yaml.gotmpl
+    values:
+      - region: us
+      - overrides.yaml
+  - path: workers/*.yaml
+    selectors:
+      - tier=worker

@@ -19,6 +19,9 @@ const HELMFILE = join(FIXTURES, "helmfile", "helmfile.yaml")
 const HELMFILE_ENVIRONMENTS = join(FIXTURES, "helmfile", "envs", "helmfile.yaml.gotmpl")
 const HELMFILE_STATE = join(FIXTURES, "helmfile", "state", "helmfile.yaml.gotmpl")
 const HELMFILE_BASES = join(FIXTURES, "helmfile", "bases", "helmfile.yaml.gotmpl")
+const HELMFILE_NESTED = join(FIXTURES, "helmfile", "nested", "helmfile.yaml")
+const HELMFILE_NESTED_APPS = join(FIXTURES, "helmfile", "nested", "apps", "helmfile.yaml.gotmpl")
+const HELMFILE_NESTED_WORKERS = join(FIXTURES, "helmfile", "nested", "workers", "queue.yaml")
 const FLUX_RELEASE = join(FIXTURES, "flux", "release.yaml")
 const KUSTOMIZATION = join(FIXTURES, "kustomize", "kustomization.yaml")
 
@@ -460,6 +463,75 @@ describe("readHelmfile", () => {
         expect(specs.map((spec) => [spec.name, spec.namespace])).toEqual([
             ["web (dev)", "eu"],
             ["web (prod)", "us"]
+        ])
+    })
+
+    it("runs a state file that a helmfiles: entry names with the values of the entry", () => {
+        const web = only(read(readHelmfile, HELMFILE_NESTED_APPS))
+        expect(web.name).toBe("web")
+        const release = layer(web, "values.yaml.gotmpl")
+        expect(release.kind === "inline" && release.text).toBe(
+            "release: web\nregion: us\nzone: us-1\ntier: web\nowner: none\n"
+        )
+    })
+
+    it("reads a file that a helmfiles: glob names and keeps the releases that its selectors pick", () => {
+        expect(read(readHelmfile, HELMFILE_NESTED_WORKERS).map((spec) => spec.name)).toEqual([
+            "worker"
+        ])
+    })
+
+    it("skips a state file that lacks the environment of its caller", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const caller = (values: string) => ({
+            fsPath: join(dir, "helmfile.yaml"),
+            text: `environments:\n  prod: {}\n---\nhelmfiles:\n  - path: web.yaml\n${values}`
+        })
+        const text = "releases:\n  - name: web\n    chart: ../../charts/app\n"
+        const web = join(dir, "web.yaml")
+        expect(readText(readHelmfile, web, text, caller(""))).toEqual([])
+        const withValues = caller("    values:\n      - region: us\n")
+        expect(readText(readHelmfile, web, text, withValues).map((spec) => spec.name)).toEqual([
+            "web"
+        ])
+        const declared = `environments:\n  dev: {}\n---\n${text}`
+        expect(readText(readHelmfile, web, declared, withValues)).toEqual([])
+    })
+
+    it("names the calling state file where two callers run a state file apart", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const callers = ["eu", "us"].map((region) => ({
+            fsPath: join(dir, region, "helmfile.yaml"),
+            text: `helmfiles:\n  - path: ../web/helmfile.yaml.gotmpl\n    values:\n      - region: ${region}\n`
+        }))
+        const fsPath = join(dir, "web", "helmfile.yaml.gotmpl")
+        const text =
+            "releases:\n  - name: web\n    namespace: {{ .Values.region }}\n    chart: ../../../charts/app\n"
+        const specs = readText(readHelmfile, fsPath, text, ...callers)
+        expect(specs.map((spec) => [spec.name, spec.namespace])).toEqual([
+            [`web (default, ${join("..", "eu", "helmfile.yaml")})`, "eu"],
+            [`web (default, ${join("..", "us", "helmfile.yaml")})`, "us"]
+        ])
+        expect(new Set(specs.map((spec) => spec.id)).size).toBe(2)
+        const alike = readText(
+            readHelmfile,
+            fsPath,
+            text.replace("{{ .Values.region }}", "web"),
+            ...callers
+        )
+        expect(alike.map((spec) => spec.name)).toEqual(["web"])
+    })
+
+    it("names what inherits: would take from the caller", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const caller = {
+            fsPath: join(dir, "helmfile.yaml"),
+            text: "helmfiles:\n  - path: web.yaml\n    inherits:\n      - repositories\n"
+        }
+        const text = "releases:\n  - name: web\n    chart: ../../charts/app\n"
+        const spec = only(readText(readHelmfile, join(dir, "web.yaml"), text, caller))
+        expect(spec.problems).toEqual([
+            "the reader leaves out what inherits: repositories takes from helmfile.yaml"
         ])
     })
 
@@ -926,6 +998,14 @@ describe("the layers render as the tool renders them", () => {
         expect(await renderedByHelm(read(readHelmfile, HELMFILE_BASES))).toEqual(
             renderedByTool("helmfile", args)
         )
+    })
+
+    it.skipIf(!hasHelmfile)("for helmfile template with helmfiles", async () => {
+        const specs = [HELMFILE_NESTED_APPS, HELMFILE_NESTED_WORKERS].flatMap((fsPath) =>
+            read(readHelmfile, fsPath)
+        )
+        const args = ["-f", HELMFILE_NESTED, "template", "--skip-deps"]
+        expect(await renderedByHelm(specs)).toEqual(renderedByTool("helmfile", args))
     })
 
     it.skipIf(!hasKustomize)("for kustomize build --enable-helm", async () => {

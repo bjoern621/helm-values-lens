@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, normalize } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import { isMap, isScalar, isSeq, LineCounter, parse, type Node, type YAMLMap } from "yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
+import { sameFile } from "../paths"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
 import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
@@ -55,24 +56,180 @@ const LEFT_OUT = "which the trace leaves out"
  *   `.Release` holds the fields of the release.
  *
  * An expression that the reader cannot render leaves its layer unread with a problem, or its chart unresolved.
- * A release that the environments render alike stays one release.
- * One that they render apart turns into one release per environment, its name and id carrying the environment.
+ *
+ * A state file that a `helmfiles:` entry of another names runs once per environment of that other state file,
+ * with the values of the entry over its own environment values. It runs on its own otherwise, once per environment of its own.
+ * A release that every run renders alike stays one release.
+ * One that they render apart turns into one release per run, its name and id carrying the environment and the calling state file.
  */
 export const readHelmfile: SourceReader = (file, context) => {
-    if (!isHelmfile(file.fsPath)) return []
-    const rendered = environmentNames(file, context).map((environment) => ({
-        environment,
-        releases: readState(file, context, environment)
-    }))
-    const first = rendered[0]!
-    if (rendered.every((each) => signature(each.releases) === signature(first.releases)))
+    const callers = callersOf(file, context)
+    if (callers.length === 0 && !isHelmfile(file.fsPath)) return []
+    const runs: Run[] =
+        callers.length === 0
+            ? environmentNames(file, context).map((environment) => ({
+                  environment,
+                  releases: readState(file, context, environment)
+              }))
+            : callerRuns(file, context, callers)
+    const first = runs[0]
+    if (first === undefined) return []
+    if (runs.every((run) => signature(run.releases) === signature(first.releases)))
         return first.releases
-    return rendered.flatMap(({ environment, releases }) =>
-        releases.map((release) => ({
-            ...release,
-            id: `${release.id}:${environment}`,
-            name: `${release.name} (${environment})`
-        }))
+    const named = new Set(runs.map((run) => run.caller?.state.file.fsPath)).size > 1
+    return runs.flatMap(({ environment, caller, releases }) =>
+        releases.map((release) => {
+            const by = named && caller !== undefined ? caller.state.file.fsPath : undefined
+            return {
+                ...release,
+                id: `${release.id}:${environment}${by === undefined ? "" : `:${by}`}`,
+                name: `${release.name} (${by === undefined ? environment : `${environment}, ${relative(dirname(file.fsPath), by)}`})`
+            }
+        })
+    )
+}
+
+/** The releases of one run of a state file. */
+interface Run {
+    environment: string
+    caller?: Caller
+    releases: ReleaseSpec[]
+}
+
+/**
+ * Runs the state file once per caller, as `processNestedHelmfiles` of helmfile does.
+ * Helmfile skips a state file that lacks the environment of its caller, unless it names no environment and the entry passes values.
+ */
+function callerRuns(file: WorkspaceFile, context: SourceContext, callers: Caller[]): Run[] {
+    const declared = declaredEnvironments(file, context)
+    return callers.flatMap((caller) => {
+        const environment = caller.state.environment.name
+        const runs =
+            environment === DEFAULT_ENVIRONMENT ||
+            declared.includes(environment) ||
+            (declared.length === 0 && caller.values.length > 0)
+        if (!runs) return []
+        return [{ environment, caller, releases: readState(file, context, environment, caller) }]
+    })
+}
+
+/** A `helmfiles:` entry of another state file after its state pass in one environment. */
+interface Caller {
+    state: State
+    /** The absolute path or glob of the entry. */
+    path: string
+    values: Node[]
+    /** Each selector picks the releases whose labels match it, or every release where the entry names none. */
+    selectors: string[] | undefined
+    inherits: string[]
+}
+
+const callerIndexes = new WeakMap<SourceContext, Caller[]>()
+
+/** The `helmfiles:` entries of the workspace that name `file`, in each environment of the state file that holds them. */
+function callersOf(file: WorkspaceFile, context: SourceContext): Caller[] {
+    let callers = callerIndexes.get(context)
+    if (callers === undefined) callerIndexes.set(context, (callers = indexCallers(context)))
+    return callers.filter((caller) => names(caller.path, file.fsPath))
+}
+
+function indexCallers(context: SourceContext): Caller[] {
+    const callers: Caller[] = []
+    for (const file of context.files) {
+        if (!isHelmfile(file.fsPath) || !file.text.includes("helmfiles:")) continue
+        for (const environment of environmentNames(file, context)) {
+            const { state, helmfiles } = statePass(file, context, environment)
+            for (const entry of helmfiles) {
+                const caller = callerOf(state, entry)
+                if (caller !== undefined) callers.push(caller)
+            }
+        }
+    }
+    return callers
+}
+
+function callerOf(state: State, entry: Node): Caller | undefined {
+    const raw = isScalar(entry) ? entry.value : isMap(entry) ? stringAt(entry, "path") : undefined
+    // The reader leaves out a remote state file, such as `git::https://example.com/web.git@helmfile.yaml`.
+    if (typeof raw !== "string" || raw.includes("::") || unrenderedIn(state, raw) !== undefined)
+        return undefined
+    const strings = (key: string) =>
+        isMap(entry)
+            ? itemsAt(entry, key).flatMap((node) => (isScalar(node) ? [String(node.value)] : []))
+            : []
+    return {
+        state,
+        path: normalize(isAbsolute(raw) ? raw : join(state.dir, raw)),
+        values: isMap(entry) ? itemsAt(entry, "values") : [],
+        selectors:
+            isMap(entry) && isSeq(nodeAt(entry, "selectors")) ? strings("selectors") : undefined,
+        inherits: strings("inherits")
+    }
+}
+
+/**
+ * Whether the path of a `helmfiles:` entry names `fsPath`, as `findDesiredStateFiles` and `ExpandPaths` of helmfile read it.
+ * A folder names each `*.y*ml` and `*.y*ml.gotmpl` file right inside it.
+ */
+function names(path: string, fsPath: string): boolean {
+    if (/[*?[]/.test(path)) return globPattern(path).test(fsPath)
+    if (sameFile(path, fsPath)) return true
+    return sameFile(path, dirname(fsPath)) && /\.y[^.]*ml(\.gotmpl)?$/.test(basename(fsPath))
+}
+
+/** Reads a glob as `filepath.Glob` of Go does: `*` and `?` stay inside one folder, `**` included. */
+function globPattern(glob: string): RegExp {
+    const separators = sep === "/" ? "/" : "\\\\/"
+    let pattern = ""
+    for (let index = 0; index < glob.length; index++) {
+        const char = glob[index]!
+        if (char === "*") pattern += `[^${separators}]*`
+        else if (char === "?") pattern += `[^${separators}]`
+        else if (char === "/" || char === "\\") pattern += `[${separators}]`
+        else pattern += char.replace(/[.+^${}()|]/g, (special) => `\\${special}`)
+    }
+    try {
+        return new RegExp(`^${pattern}$`, process.platform === "win32" ? "i" : "")
+    } catch {
+        // Go refuses a glob with an open `[` as malformed.
+        return /$^/
+    }
+}
+
+/** The values of a `helmfiles:` entry, which helmfile loads from the folder of the calling state file. */
+interface Overrides {
+    values: Record<string, unknown>
+    incomplete: string | undefined
+}
+
+function overridesOf(caller: Caller): Overrides {
+    // Helmfile loads the values with an empty environment of the same name.
+    const state: State = {
+        ...caller.state,
+        environment: {
+            name: caller.state.environment.name,
+            kubeContext: "",
+            values: {},
+            defaults: {},
+            incomplete: undefined
+        }
+    }
+    const values = loadValues(state, caller.values, "Error", stateData(state))
+    return { values, incomplete: state.environment.incomplete }
+}
+
+/** Whether the labels match any selector, as `LabelFilter` of helmfile reads `key=value` and `key!=value`, joined by commas. */
+function selected(selectors: string[] | undefined, labels: Record<string, string>): boolean {
+    if (selectors === undefined) return true
+    return selectors.some((selector) =>
+        selector.split(",").every((term) => {
+            const negated = term.indexOf("!=")
+            if (negated >= 0)
+                return labels[term.slice(0, negated).trim()] !== term.slice(negated + 2).trim()
+            const equals = term.indexOf("=")
+            if (equals < 0) return false
+            return labels[term.slice(0, equals).trim()] === term.slice(equals + 1).trim()
+        })
     )
 }
 
@@ -111,6 +268,11 @@ function partsOf(text: string): Part[] {
 
 /** The keys of `environments:` across every part of the state file and of its bases, or `default` if they name none. */
 function environmentNames(file: WorkspaceFile, context: SourceContext): string[] {
+    const names = declaredEnvironments(file, context)
+    return names.length === 0 ? [DEFAULT_ENVIRONMENT] : names
+}
+
+function declaredEnvironments(file: WorkspaceFile, context: SourceContext): string[] {
     const names = new Set<string>()
     const add = (text: string, fsPath: string, withBases: boolean) => {
         for (const part of partsOf(text)) {
@@ -132,7 +294,7 @@ function environmentNames(file: WorkspaceFile, context: SourceContext): string[]
         }
     }
     add(file.text, file.fsPath, true)
-    return names.size === 0 ? [DEFAULT_ENVIRONMENT] : [...names]
+    return [...names]
 }
 
 function placeholderText(index: number, action: UnreadAction): string {
@@ -176,6 +338,8 @@ interface State {
     /** The folder of the state file, which every path of the state file and of its bases starts from. */
     dir: string
     environment: Environment
+    /** The values of the `helmfiles:` entry that runs the state file, which win over every environment value. */
+    overrides: Record<string, unknown>
     /** The expressions that stayed unrendered, by the index in their placeholder, shared by every text of the state file. */
     unread: UnreadAction[]
     repositories: Map<string, Repository>
@@ -201,6 +365,8 @@ interface Content {
     environmentValues: Node[]
     environmentHandler: string | undefined
     kubeContext: string | undefined
+    /** The entries of `helmfiles:`. */
+    helmfiles: Node[]
 }
 
 function emptyContent(): Content {
@@ -209,20 +375,29 @@ function emptyContent(): Content {
         defaults: [],
         environmentValues: [],
         environmentHandler: undefined,
-        kubeContext: undefined
+        kubeContext: undefined,
+        helmfiles: []
     }
+}
+
+/** A state file after its state pass in one environment. */
+interface StatePass {
+    state: State
+    releases: Placed[]
+    helmfiles: Node[]
 }
 
 /**
  * Reads the parts of a state file in their order, as `load` of helmfile does.
  * A part sees the environment that the parts before it set up.
- * Each part with releases replaces the releases of the parts before it.
+ * Each part with releases replaces the releases of the parts before it, and each part with `helmfiles:` those entries.
  */
-function readState(
+function statePass(
     file: WorkspaceFile,
     context: SourceContext,
-    environment: string
-): ReleaseSpec[] {
+    environment: string,
+    overrides: Overrides = { values: {}, incomplete: undefined }
+): StatePass {
     const state: State = {
         file,
         context,
@@ -230,10 +405,11 @@ function readState(
         environment: {
             name: environment,
             kubeContext: "",
-            values: {},
+            values: overrides.values,
             defaults: {},
-            incomplete: undefined
+            incomplete: overrides.incomplete
         },
+        overrides: overrides.values,
         unread: [],
         repositories: new Map(),
         missingFileHandler: undefined,
@@ -241,13 +417,31 @@ function readState(
         problems: []
     }
     let releases: Placed[] = []
+    let helmfiles: Node[] = []
     for (const content of partContents(state, file, true)) {
         loadContent(state, content)
         if (content.releases.length > 0) releases = content.releases
+        if (content.helmfiles.length > 0) helmfiles = content.helmfiles
     }
+    return { state, releases, helmfiles }
+}
+
+function readState(
+    file: WorkspaceFile,
+    context: SourceContext,
+    environment: string,
+    caller?: Caller
+): ReleaseSpec[] {
+    const { state, releases } = statePass(file, context, environment, caller && overridesOf(caller))
+    if (caller !== undefined && caller.inherits.length > 0)
+        state.problems.push(
+            `the reader leaves out what inherits: ${caller.inherits.join(", ")} takes from ${relative(state.dir, caller.state.file.fsPath)}`
+        )
     return releases.flatMap((placed) => {
         if (scalarAt(placed.entry, "installed") === false) return []
-        return [readRelease(state, placed)]
+        const fields = releaseFields(state, placed.entry)
+        if (caller !== undefined && !selected(caller.selectors, fields.Labels)) return []
+        return [readRelease(state, placed, fields)]
     })
 }
 
@@ -305,7 +499,8 @@ function partContent(
             defaults: itemsAt(root, "values"),
             environmentValues: itemsAt(spec, "values"),
             environmentHandler: stringAt(spec, "missingFileHandler"),
-            kubeContext: stringAt(spec, "kubeContext")
+            kubeContext: stringAt(spec, "kubeContext"),
+            helmfiles: itemsAt(root, "helmfiles")
         })
     }
     return content
@@ -318,6 +513,7 @@ function addContent(content: Content, added: Content): void {
     content.environmentValues.push(...added.environmentValues)
     content.environmentHandler = added.environmentHandler ?? content.environmentHandler
     content.kubeContext = added.kubeContext ?? content.kubeContext
+    content.helmfiles.push(...added.helmfiles)
 }
 
 /**
@@ -339,13 +535,15 @@ function baseContent(state: State, base: string): Content {
     const environment = state.environment
     state.environment = { ...environment }
     let releases: Placed[] = []
+    let helmfiles: Node[] = []
     for (const part of partContents(state, { fsPath, text }, false)) {
         loadContent(state, part)
-        addContent(content, { ...part, releases: [] })
+        addContent(content, { ...part, releases: [], helmfiles: [] })
         if (part.releases.length > 0) releases = part.releases
+        if (part.helmfiles.length > 0) helmfiles = part.helmfiles
     }
     state.environment = environment
-    return { ...content, releases }
+    return { ...content, releases, helmfiles }
 }
 
 /** Loads the values of a part into the environment, as `LoadEnvValues` of helmfile does. */
@@ -357,6 +555,7 @@ function loadContent(state: State, content: Content): void {
     const environment = state.environment
     environment.values = merged(environment.values, values)
     environment.defaults = merged(environment.defaults, added)
+    environment.values = merged(environment.values, state.overrides)
     environment.kubeContext = content.kubeContext ?? environment.kubeContext
 }
 
@@ -591,9 +790,8 @@ function releaseFields(state: State, entry: YAMLMap): ReleaseFields {
     return fields
 }
 
-function readRelease(state: State, placed: Placed): ReleaseSpec {
+function readRelease(state: State, placed: Placed, release: ReleaseFields): ReleaseSpec {
     const { entry, file, at } = placed
-    const release = releaseFields(state, entry)
     const name = restored(state, release.Name)
     const appLine = lineOf(nodeAt(entry, "name"), at)
     // Two state files may name one base.
