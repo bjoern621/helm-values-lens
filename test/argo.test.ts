@@ -1,7 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it } from "vitest"
 import { readApplications } from "../src/argo"
 import { valueFileLinks } from "../src/navigation"
+import { helmArgs } from "../src/render"
+import { loadRelease } from "../src/workspace"
 
 const APP = "/repos/gitops/apps/web.yaml"
 
@@ -99,5 +103,51 @@ spec:
             `10:10-21 ${join("/repos/web", "values.yaml")}`,
             `22:10-21 ${join("/repos/api", "values.yaml")}`
         ])
+    })
+})
+
+describe("the helm options of an Application", () => {
+    const chart = mkdtempSync(join(tmpdir(), "argo-test-"))
+    writeFileSync(join(chart, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+    writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
+    mkdirSync(join(chart, "files"))
+    writeFileSync(join(chart, "files", "config.json"), '{"port": 8080}\n')
+    afterAll(() => rmSync(chart, { recursive: true, force: true }))
+
+    const load = (helm: string) => {
+        const text = `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: https://git.example.com/web.git
+    path: ./
+    helm:
+${helm}`
+        const [spec] = readApplications(APP, text, (url) =>
+            url.includes("web") ? chart : undefined
+        )
+        return loadRelease(spec!, join(chart, ".cache"), "helm")
+    }
+
+    it("skips a missing values file under ignoreMissingValueFiles", async () => {
+        const release = await load(
+            "      ignoreMissingValueFiles: true\n      valueFiles: [values-missing.yaml]\n"
+        )
+        expect(release.problems).toEqual([])
+    })
+
+    it("names a missing values file without ignoreMissingValueFiles", async () => {
+        const release = await load("      valueFiles: [values-missing.yaml]\n")
+        expect(release.problems).toEqual(["values-missing.yaml: the file does not exist"])
+    })
+
+    it("sets the text of a file parameter as a string", async () => {
+        const release = await load(
+            "      fileParameters:\n        - name: config\n          path: files/config.json\n"
+        )
+        expect(release.trace.final.config).toBe('{"port": 8080}\n')
+        expect(helmArgs(release, chart)).toContain(`config=${join(chart, "files", "config.json")}`)
     })
 })

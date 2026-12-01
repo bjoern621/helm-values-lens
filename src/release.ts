@@ -71,6 +71,7 @@ function loadLayer(source: LayerSource, problems: string[], readText: ReadText):
     switch (source.kind) {
         case "file": {
             if (source.fsPath === undefined || !existsSync(source.fsPath)) {
+                if (source.optional === true && source.fsPath !== undefined) return undefined
                 problems.push(`${source.raw}: ${source.problem ?? "the file does not exist"}`)
                 return undefined
             }
@@ -107,10 +108,18 @@ function loadLayer(source: LayerSource, problems: string[], readText: ReadText):
                 sites: source.sites
             }
         case "parameters": {
-            const { data, unsupported } = parametersData(source.parameters)
+            const parameters = source.parameters.flatMap((parameter) => {
+                if (parameter.file === undefined) return [parameter]
+                if (!existsSync(parameter.file)) {
+                    problems.push(`${source.label}: ${parameter.name}: the file does not exist`)
+                    return []
+                }
+                return [{ ...parameter, value: readText(parameter.file), forceString: true }]
+            })
+            const { data, unsupported } = parametersData(parameters)
             for (const name of unsupported)
                 problems.push(
-                    `helm.parameters: ${name} sets a list item, which the trace leaves out`
+                    `${source.label}: ${name} sets a list item, which the trace leaves out`
                 )
             return {
                 kind: "parameters",

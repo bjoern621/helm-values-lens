@@ -17,6 +17,15 @@ export type ChartRef =
     | { kind: "directory"; dir: string }
     | { kind: "unresolved"; reason: string }
 
+/** A value that the command line of helm sets, as `--set`, `--set-string` or `--set-file`. */
+export interface Parameter {
+    name: string
+    value: string
+    forceString?: boolean
+    /** The file whose text `--set-file` hands over as the value. */
+    file?: string
+}
+
 /** A layer of a release before its file got read. */
 export type LayerSource =
     | {
@@ -25,6 +34,8 @@ export type LayerSource =
           fsPath: string | undefined
           raw: string
           problem?: string
+          /** True where the release skips the file once it does not exist, as `ignoreMissingValueFiles` asks. */
+          optional?: boolean
           /** Where the file that describes the release names this file, without quotes. */
           span?: { start: Position; end: Position }
       }
@@ -41,7 +52,7 @@ export type LayerSource =
           kind: "parameters"
           label: string
           fsPath: string
-          parameters: { name: string; value: string; forceString?: boolean }[]
+          parameters: Parameter[]
           sites: Map<string, KeySite>
       }
 
@@ -231,12 +242,16 @@ export function readRelease(
     }
 
     const valueFiles = helm?.get("valueFiles", true)
+    const ignoreMissing = scalarAt(helm, "ignoreMissingValueFiles") === true
     if (isSeq(valueFiles)) {
         for (const item of valueFiles.items) {
             if (!isScalar(item)) continue
             const raw = String(item.value)
             const layer = valueFileLayer(raw, refs, chartDir, checkoutOf)
-            if (layer.kind === "file") layer.span = scalarSpan(item, at)
+            if (layer.kind === "file") {
+                layer.span = scalarSpan(item, at)
+                layer.optional = ignoreMissing
+            }
             layers.push(layer)
         }
     }
@@ -274,26 +289,21 @@ export function readRelease(
         })
     }
 
-    const parametersNode = helm?.get("parameters", true)
-    if (isSeq(parametersNode) && parametersNode.items.length > 0) {
-        const parameters: { name: string; value: string; forceString?: boolean }[] = []
-        const sites = new Map<string, KeySite>()
-        for (const item of parametersNode.items) {
-            if (!isMap(item)) continue
-            const name = String(scalarAt(item, "name") ?? "")
-            const nameNode = item.get("name", true) as Node | undefined
-            parameters.push({
-                name,
-                value: String(scalarAt(item, "value") ?? ""),
-                forceString: scalarAt(item, "forceString") === true
-            })
-            if (nameNode?.range) {
-                const path = name.split(/(?<!\\)\./).map((segment) => segment.replace(/\\\./g, "."))
-                sites.set(pathKey(path), { key: at(nameNode.range[0]), valueEnd: undefined })
-            }
-        }
-        layers.push({ kind: "parameters", label: "helm.parameters", fsPath, parameters, sites })
-    }
+    const parameters = parametersLayer(helm, "parameters", fsPath, at, (item) => ({
+        value: String(scalarAt(item, "value") ?? ""),
+        forceString: scalarAt(item, "forceString") === true
+    }))
+    if (parameters !== undefined) layers.push(parameters)
+    // Argo CD hands each file parameter to helm as `--set-file`, with its path inside the source.
+    const sourceDir = chartDir
+    const fileParameters =
+        sourceDir === undefined
+            ? undefined
+            : parametersLayer(helm, "fileParameters", fsPath, at, (item) => ({
+                  value: "",
+                  file: resolve(sourceDir, String(scalarAt(item, "path") ?? ""))
+              }))
+    if (fileParameters !== undefined) layers.push(fileParameters)
 
     const releaseName = scalarAt(helm, "releaseName")
     return {
@@ -301,6 +311,31 @@ export function readRelease(
         chart,
         layers
     }
+}
+
+/** Reads the list under `helm.<key>` into a layer of parameters, each named by `name`, with the rest that `fields` reads. */
+function parametersLayer(
+    helm: YAMLMap | undefined,
+    key: string,
+    fsPath: string,
+    at: (offset: number) => Position,
+    fields: (item: YAMLMap) => Omit<Parameter, "name">
+): LayerSource | undefined {
+    const node = helm?.get(key, true)
+    if (!isSeq(node) || node.items.length === 0) return undefined
+    const parameters: Parameter[] = []
+    const sites = new Map<string, KeySite>()
+    for (const item of node.items) {
+        if (!isMap(item)) continue
+        const name = String(scalarAt(item, "name") ?? "")
+        const nameNode = item.get("name", true) as Node | undefined
+        parameters.push({ name, ...fields(item) })
+        if (nameNode?.range) {
+            const path = name.split(/(?<!\\)\./).map((segment) => segment.replace(/\\\./g, "."))
+            sites.set(pathKey(path), { key: at(nameNode.range[0]), valueEnd: undefined })
+        }
+    }
+    return { kind: "parameters", label: `helm.${key}`, fsPath, parameters, sites }
 }
 
 function valueFileLayer(

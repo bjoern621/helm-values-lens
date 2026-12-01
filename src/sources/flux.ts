@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { basename, dirname, join, normalize } from "node:path"
 import { isMap, isScalar, type Node, type YAMLMap } from "yaml"
-import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
+import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import type { KeySite } from "../yamlPaths"
 import type { SourceContext, SourceReader } from "./types"
 import {
@@ -193,7 +193,7 @@ function valueLayers(
     at: At
 ): LayerSource[] {
     const layers: LayerSource[] = []
-    const parameters: { name: string; value: string; forceString?: boolean }[] = []
+    const parameters: Parameter[] = []
     const sites = new Map<string, KeySite>()
     const pathLayers: LayerSource[] = []
 

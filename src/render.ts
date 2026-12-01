@@ -33,11 +33,16 @@ export function helmArgs(release: Release, scratch: string): string[] {
     })
     for (const source of release.spec.layers) {
         if (source.kind !== "parameters") continue
-        for (const parameter of source.parameters)
+        for (const parameter of source.parameters) {
+            if (parameter.file !== undefined) {
+                args.push("--set-file", `${parameter.name}=${parameter.file}`)
+                continue
+            }
             args.push(
                 parameter.forceString === true ? "--set-string" : "--set",
                 `${parameter.name}=${parameter.value}`
             )
+        }
     }
     return args
 }
