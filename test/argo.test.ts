@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest"
 import { readApplications } from "../src/argo"
 import { valueFileLinks } from "../src/navigation"
 import { helmArgs } from "../src/render"
+import { hasHelm, oursAndHelms } from "./helmValues"
 import { loadRelease } from "../src/workspace"
 
 const APP = "/repos/gitops/apps/web.yaml"
@@ -149,5 +150,35 @@ ${helm}`
         )
         expect(release.trace.final.config).toBe('{"port": 8080}\n')
         expect(helmArgs(release, chart)).toContain(`config=${join(chart, "files", "config.json")}`)
+    })
+
+    const listParameters = [
+        "      parameters:",
+        '        - { name: zones, value: "{a,b}" }',
+        '        - { name: ports, value: "{80,443}" }',
+        '        - { name: labels, value: "{1,2}", forceString: true }',
+        '        - { name: note, value: "a,b" }',
+        '        - { name: escaped, value: "c\\\\,d" }',
+        ""
+    ].join("\n")
+
+    it("reads a value in braces as a list and keeps a comma inside a value", async () => {
+        const release = await load(listParameters)
+        expect(release.trace.final).toMatchObject({
+            zones: ["a", "b"],
+            ports: [80, 443],
+            labels: ["1", "2"],
+            note: "a,b",
+            escaped: "c,d"
+        })
+        const args = helmArgs(release, chart)
+        expect(args).toContain("zones={a,b}")
+        expect(args).toContain("note=a\\,b")
+        expect(args).toContain("escaped=c\\,d")
+    })
+
+    it.skipIf(!hasHelm)("sets the same list and string values as helm", async () => {
+        const { ours, helm } = oursAndHelms(await load(listParameters))
+        expect(ours).toEqual(helm)
     })
 })

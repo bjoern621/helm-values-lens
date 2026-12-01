@@ -35,16 +35,26 @@ export function helmArgs(release: Release, scratch: string): string[] {
         if (source.kind !== "parameters") continue
         for (const parameter of source.parameters) {
             if (parameter.file !== undefined) {
-                args.push("--set-file", `${parameter.name}=${parameter.file}`)
+                args.push("--set-file", setArgument(parameter.name, parameter.file))
                 continue
             }
             args.push(
                 parameter.forceString === true ? "--set-string" : "--set",
-                `${parameter.name}=${parameter.value}`
+                setArgument(parameter.name, parameter.value)
             )
         }
     }
     return args
+}
+
+/**
+ * Writes `name=value` for `--set` the way Argo CD does.
+ * Helm splits a value at each comma into several settings, so a comma without a backslash before it gets one.
+ * A value in braces, such as `{a,b}`, keeps its commas, since Helm reads it as a list.
+ */
+export function setArgument(name: string, value: string): string {
+    if (value.startsWith("{") && value.endsWith("}")) return `${name}=${value}`
+    return `${name}=${value.replace(/(?<!\\),/g, "\\,")}`
 }
 
 /** Renders a release with `helm template`. Throws with the message of helm once the render fails. */

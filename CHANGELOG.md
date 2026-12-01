@@ -17,6 +17,8 @@
 - Typing in a workspace of many Argo CD Applications parses each Application file once per change (parsed all of them on each pause in typing).
 - A Flux `valuesFrom` entry with `optional: true` shows no problem where its ConfigMap or Secret does not exist (warned about it).
 - An ApplicationSet with `goTemplate: true` and without `missingkey=error` writes `<no value>` for a key that a generator element lacks, as Argo CD does (left the Application out).
+- A parameter value in braces, such as `{a,b}`, shows up as a list, as Helm reads it (showed the text).
+- A parameter value with a comma, such as `a,b`, renders as one value, as Argo CD passes it (the render failed with `key "b" has no value`).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).

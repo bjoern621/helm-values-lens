@@ -192,7 +192,7 @@ export function explain(trace: Trace, path: ValuePath): Explanation {
  * `--set` reads `true`, `false`, `null` and integers as such. `forceString` keeps the text.
  */
 export function parametersData(
-    parameters: readonly { name: string; value: string; forceString?: boolean }[]
+    parameters: readonly { name: string; value: string; forceString?: boolean; file?: string }[]
 ): { data: Record<string, unknown>; unsupported: string[] } {
     const data: Record<string, unknown> = {}
     const unsupported: string[] = []
@@ -210,12 +210,32 @@ export function parametersData(
             target = isPlainMap(next) ? next : (target[segment] = {})
         }
         target[path.at(-1)!] =
-            parameter.forceString === true ? parameter.value : setValue(parameter.value)
+            parameter.file !== undefined
+                ? parameter.value
+                : setValue(parameter.value, parameter.forceString === true)
     }
     return { data, unsupported }
 }
 
-function setValue(text: string): unknown {
+/**
+ * Reads a value of `--set` or `--set-string` the way Helm does.
+ * `{a,b}` gives a list. A backslash keeps the next character as written, such as the `\,` that `setArgument` writes for a comma.
+ */
+function setValue(text: string, forceString: boolean): unknown {
+    if (text.startsWith("{") && text.endsWith("}")) {
+        const inner = text.slice(1, -1)
+        if (inner === "") return []
+        return inner.split(/(?<!\\),/).map((item) => typedValue(unescaped(item), forceString))
+    }
+    return typedValue(unescaped(text), forceString)
+}
+
+function unescaped(text: string): string {
+    return text.replace(/\\(.)/g, "$1")
+}
+
+function typedValue(text: string, forceString: boolean): unknown {
+    if (forceString) return text
     if (text === "true") return true
     if (text === "false") return false
     if (text === "null") return null
