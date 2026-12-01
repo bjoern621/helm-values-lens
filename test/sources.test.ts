@@ -816,16 +816,34 @@ describe("readHelmfile", () => {
 })
 
 describe("readFluxHelmReleases", () => {
-    it("notes a HelmRelease without spec at its kind", () => {
+    it("keeps silent about a kustomize patch of a HelmRelease that carries its metadata alone", () => {
         const text = [
             "apiVersion: helm.toolkit.fluxcd.io/v2",
             "kind: HelmRelease",
             "metadata:",
             "  name: web",
+            "  labels:",
+            "    team: web",
             ""
         ].join("\n")
         const notes: SourceNote[] = []
-        const fsPath = join(FIXTURES, "flux", "specless.yaml")
+        const file = { fsPath: join(FIXTURES, "flux", "patch.yaml"), text }
+        expect(readFluxHelmReleases(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes).toEqual([])
+    })
+
+    it("notes a HelmRelease with a spec but without metadata.name at its kind", () => {
+        const text = [
+            "apiVersion: helm.toolkit.fluxcd.io/v2",
+            "kind: HelmRelease",
+            "metadata:",
+            "  namespace: apps",
+            "spec:",
+            "  chart: { spec: { chart: web, sourceRef: { kind: HelmRepository, name: charts } } }",
+            ""
+        ].join("\n")
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "flux", "nameless.yaml")
         const file = { fsPath, text }
         expect(readFluxHelmReleases(file, { ...contextWith(file), notes })).toEqual([])
         expect(notes).toEqual([
@@ -833,7 +851,7 @@ describe("readFluxHelmReleases", () => {
                 fsPath,
                 start: { line: 1, column: 6 },
                 end: { line: 1, column: 17 },
-                message: "HelmRelease web sets no spec"
+                message: "the HelmRelease sets no metadata.name"
             }
         ])
     })

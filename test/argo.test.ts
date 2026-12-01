@@ -86,10 +86,17 @@ describe("an Application that yields no release", () => {
         })
     }
 
-    it("notes an Application without spec at its kind", () => {
-        const text = "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\n"
+    it("keeps silent about a kustomize patch of an Application that carries its metadata alone", () => {
+        const text =
+            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\n  labels:\n    team: web\n"
+        expect(notesOf(text)).toEqual([])
+    })
+
+    it("notes an Application with a spec but without metadata.name at its kind", () => {
+        const text =
+            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  namespace: argocd\nspec:\n  source:\n    repoURL: https://git.example.com/web.git\n    chart: web\n"
         expect(notesOf(text)).toEqual([
-            { line: 1, column: 6, message: "Application web sets no spec" }
+            { line: 1, column: 6, message: "the Application sets no metadata.name" }
         ])
     })
 

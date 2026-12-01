@@ -64,19 +64,19 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         if (!(stringAt(root, "apiVersion") ?? "").startsWith("helm.toolkit.fluxcd.io/")) continue
         const metadata = mapAt(root, "metadata")
         const spec = mapAt(root, "spec")
-        if (metadata === undefined || spec === undefined) {
+        // A kustomize patch of a HelmRelease may carry its metadata alone.
+        if (spec === undefined) continue
+        const name = stringAt(metadata, "name") ?? ""
+        if (metadata === undefined || name === "") {
             addNote(
                 context.notes,
                 file.fsPath,
                 nodeAt(root, "kind"),
                 at,
-                metadata === undefined
-                    ? "the HelmRelease sets no metadata"
-                    : `HelmRelease ${stringAt(metadata, "name") ?? ""} sets no spec`
+                "the HelmRelease sets no metadata.name"
             )
             continue
         }
-        const name = stringAt(metadata, "name") ?? ""
         const namespace = stringAt(metadata, "namespace")
         const targetNamespace = stringAt(spec, "targetNamespace")
         const { chart, valuesFiles, problems } = chartOf(spec, namespace, context)

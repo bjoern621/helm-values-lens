@@ -125,14 +125,12 @@ export function readApplications(
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const metadata = mapAt(root, "metadata")
         const spec = mapAt(root, "spec")
-        const kindNode = root.get("kind", true) as Node | undefined
-        if (metadata === undefined) {
-            addNote(notes, fsPath, kindNode, at, "the Application sets no metadata")
-            continue
-        }
+        // A kustomize patch of an Application may carry its metadata alone.
+        if (spec === undefined) continue
         const name = String(scalarAt(metadata, "name") ?? "")
-        if (spec === undefined) {
-            addNote(notes, fsPath, kindNode, at, `Application ${name} sets no spec`)
+        if (metadata === undefined || name === "") {
+            const kindNode = root.get("kind", true) as Node | undefined
+            addNote(notes, fsPath, kindNode, at, "the Application sets no metadata.name")
             continue
         }
         const nameNode = metadata.get("name", true) as Node | undefined
