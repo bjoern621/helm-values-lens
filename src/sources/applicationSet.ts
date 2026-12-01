@@ -10,7 +10,14 @@ import {
     type Node,
     type YAMLMap
 } from "yaml"
-import { type ReleaseSpec, readRelease, sourcesOf } from "../argo"
+import {
+    helmSourcesOf,
+    type ReleaseSpec,
+    readRelease,
+    sourceLine,
+    sourcesOf,
+    sourceTitle
+} from "../argo"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
 
@@ -106,23 +113,31 @@ export function readApplicationSetsWithSkips(
         const appLine = nameNode.range ? at(nameNode.range[0]).line : 0
         const ids = new Set<string>()
         for (const params of paramSets) {
-            const release = generatedRelease(file, context, template, params, mode, appLine, at)
-            if (release === undefined) continue
-            if (ids.has(release.id)) {
-                reading.skips.push(
-                    `${fsPath}: ApplicationSet ${setName} generates ${release.name} twice, the reader keeps the first`
-                )
-                continue
+            for (const release of generatedReleases(
+                file,
+                context,
+                template,
+                params,
+                mode,
+                appLine,
+                at
+            )) {
+                if (ids.has(release.id)) {
+                    reading.skips.push(
+                        `${fsPath}: ApplicationSet ${setName} generates ${release.name} twice, the reader keeps the first`
+                    )
+                    continue
+                }
+                ids.add(release.id)
+                reading.releases.push(release)
             }
-            ids.add(release.id)
-            reading.releases.push(release)
         }
     }
     return reading
 }
 
-/** Renders the template with one parameter set and reads its Helm source. Undefined for an Application without one. */
-function generatedRelease(
+/** Renders the template with one parameter set and reads each of its Helm sources. Empty for an Application without one. */
+function generatedReleases(
     file: WorkspaceFile,
     context: SourceContext,
     template: YAMLMap,
@@ -130,18 +145,15 @@ function generatedRelease(
     mode: Mode,
     appLine: number,
     at: (offset: number) => Position
-): ReleaseSpec | undefined {
+): ReleaseSpec[] {
     const failures: string[] = []
     const rendered = template.clone() as YAMLMap
     renderNode(rendered, params, mode, [], failures)
     const metadata = mapAt(rendered, "metadata")
     const spec = mapAt(rendered, "spec")
-    if (spec === undefined) return undefined
+    if (spec === undefined) return []
     const name = String(scalarAt(metadata, "name") ?? "")
     const sources = sourcesOf(spec)
-    const helmSource = sources.find(
-        (source) => mapAt(source, "helm") !== undefined || scalarAt(source, "chart") !== undefined
-    )
     const id = `${file.fsPath}:${appLine}:${name}`
     const base = {
         id,
@@ -156,20 +168,33 @@ function generatedRelease(
         DECISIVE_FIELDS.some((field) => failure.startsWith(`template.${field}`))
     )
     if (decisive !== undefined)
+        return [
+            {
+                ...base,
+                releaseName: name,
+                chart: { kind: "unresolved", reason: decisive },
+                layers: []
+            }
+        ]
+    return helmSourcesOf(sources).map((helmSource) => {
+        const release = readRelease(
+            file.fsPath,
+            file.text,
+            helmSource.source,
+            sources,
+            context.checkoutOf,
+            at
+        )
         return {
             ...base,
-            releaseName: name,
-            chart: { kind: "unresolved", reason: decisive },
-            layers: []
+            id: id + helmSource.idSuffix,
+            name: sourceTitle(name, helmSource),
+            appLine: sourceLine(helmSource, appLine, at),
+            releaseName: release.releaseName ?? name,
+            chart: release.chart,
+            layers: release.layers
         }
-    if (helmSource === undefined) return undefined
-    const release = readRelease(file.fsPath, file.text, helmSource, sources, context.checkoutOf, at)
-    return {
-        ...base,
-        releaseName: release.releaseName ?? name,
-        chart: release.chart,
-        layers: release.layers
-    }
+    })
 }
 
 /** Substitutes the parameters into every string scalar under `node`, in place. Keys and ranges stay. */

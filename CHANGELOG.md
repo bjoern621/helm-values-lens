@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- An Argo CD Application with several Helm sources shows a release for each, such as `web/web` and `web/api`, with its code lens on the line of its source (showed the first source alone).
+
 ## v1.14.0 (2026-12-01)
 
 ### Changed

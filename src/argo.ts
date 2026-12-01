@@ -92,29 +92,89 @@ export function readApplications(
         if (metadata === undefined || spec === undefined) continue
         const name = String(scalarAt(metadata, "name") ?? "")
         const nameNode = metadata.get("name", true) as Node | undefined
+        const nameLine = nameNode?.range ? at(nameNode.range[0]).line : 0
         const sources = sourcesOf(spec)
-        const helmSource = sources.find(
-            (source) =>
-                mapAt(source, "helm") !== undefined || scalarAt(source, "chart") !== undefined
-        )
-        if (helmSource === undefined) continue
-        const release = readRelease(fsPath, text, helmSource, sources, checkoutOf, at)
-        const appLine = nameNode?.range ? at(nameNode.range[0]).line : 0
-        releases.push({
-            id: `${fsPath}:${appLine}:${name}`,
-            name,
-            origin: "Argo CD Application",
-            appFile: fsPath,
-            appLine,
-            releaseName: release.releaseName ?? name,
-            namespace:
-                (scalarAt(mapAt(spec, "destination"), "namespace") as string | undefined) ??
-                undefined,
-            chart: release.chart,
-            layers: release.layers
-        })
+        for (const helmSource of helmSourcesOf(sources)) {
+            const release = readRelease(fsPath, text, helmSource.source, sources, checkoutOf, at)
+            releases.push({
+                id: `${fsPath}:${nameLine}:${name}${helmSource.idSuffix}`,
+                name: sourceTitle(name, helmSource),
+                origin: "Argo CD Application",
+                appFile: fsPath,
+                appLine: sourceLine(helmSource, nameLine, at),
+                releaseName: release.releaseName ?? name,
+                namespace:
+                    (scalarAt(mapAt(spec, "destination"), "namespace") as string | undefined) ??
+                    undefined,
+                chart: release.chart,
+                layers: release.layers
+            })
+        }
     }
     return releases
+}
+
+/** A source of an Application that hands Helm a chart. */
+export interface HelmSource {
+    source: YAMLMap
+    /** Tells the source apart from the other Helm sources of its Application, such as `web` for its chart. Undefined for the only one. */
+    label: string | undefined
+    /** Empty for the first Helm source, so that its release keeps the id of an Application with one source. */
+    idSuffix: string
+}
+
+/**
+ * Lists the sources that hand Helm a chart: each source with `helm` or `chart`.
+ * Argo CD renders each of them as a release of its own, all under the name of the Application.
+ */
+export function helmSourcesOf(sources: readonly YAMLMap[]): HelmSource[] {
+    const found = sources.flatMap((source, index) =>
+        mapAt(source, "helm") !== undefined || scalarAt(source, "chart") !== undefined
+            ? [{ source, index }]
+            : []
+    )
+    if (found.length < 2)
+        return found.map(({ source }) => ({ source, label: undefined, idSuffix: "" }))
+    const labels = found.map(({ source }) => sourceLabel(source))
+    return found.map(({ source, index }, at) => ({
+        source,
+        label:
+            labels.indexOf(labels[at]!) === labels.lastIndexOf(labels[at]!)
+                ? labels[at]
+                : `sources[${index}]`,
+        idSuffix: at === 0 ? "" : `#${index}`
+    }))
+}
+
+/** Names a source by its chart, the last folder of its `path` or the name of its repository. */
+function sourceLabel(source: YAMLMap): string {
+    const chart = scalarAt(source, "chart")
+    if (chart !== undefined) return String(chart)
+    const folder = String(scalarAt(source, "path") ?? "")
+        .split("/")
+        .filter((segment) => segment !== "" && segment !== ".")
+        .at(-1)
+    if (folder !== undefined) return folder
+    return (
+        normalizeRepoURL(String(scalarAt(source, "repoURL") ?? ""))
+            .split("/")
+            .at(-1) ?? ""
+    )
+}
+
+/** Names the release of one Helm source: `web/api` for the source `api` of the Application `web`. */
+export function sourceTitle(name: string, helmSource: HelmSource): string {
+    return helmSource.label === undefined ? name : `${name}/${helmSource.label}`
+}
+
+/** Finds the line that shows the summary of the release of a source: the name of the Application, or the source itself where several share that name. */
+export function sourceLine(
+    helmSource: HelmSource,
+    nameLine: number,
+    at: (offset: number) => Position
+): number {
+    const range = helmSource.source.range
+    return helmSource.label === undefined || !range ? nameLine : at(range[0]).line
 }
 
 /**
