@@ -11,51 +11,54 @@ See next to every line of a Helm values file the value that your release ends up
 
 Hover a key to see every layer that sets it, lowest first, each linked to its line.
 
-A value often gets set in several files: the chart's `values.yaml`, a `values-production.yaml`, the Argo CD Application.
-The last layer wins.
-Helm Values Lens reads the layer order from Argo CD, Helmfile, Flux and Kustomize, with no settings.
+Your release often sets one value in several files: the chart's `values.yaml`, a `values-production.yaml`, the Argo CD Application.
+Each file overrides the ones before it.
+Helm Values Lens reads that order from your Argo CD, Helmfile, Flux or Kustomize files.
+You set up nothing.
 
-## Final values in templates
+## See what each template renders
 
 ![A Deployment template with the final value after each .Values read, such as 1.28 after .Values.image.tag](docs/template.png)
 
-Each `.Values` read in a chart template shows the value that the release renders.
+Open a chart template to see the value that your release renders after each `.Values` read.
 
-## Typos fixed in one keystroke
+## Fix a typo in one keystroke
 
-![A key misspelled as resoures gets a warning. Its quick fix renames it to resources](docs/quick-fix.gif)
+![The quick fix renames the misspelled key resoures to resources](docs/quick-fix.gif)
 
-A key that no chart reads gets a warning and a quick fix that renames it to the key a typo away.
+Helm Values Lens warns on each key that no chart reads.
+Its quick fix renames the key to the one a typo away.
 
-## Schema errors before the deploy
+## Catch schema errors before the deploy
 
 ![The value Sometimes under image.pullPolicy gets an error: it must be one of Always, IfNotPresent, Never](docs/schema-error.png)
 
-A value that the chart's `values.schema.json` rejects gets an error where `helm template` would fail.
+Helm Values Lens marks each value that the chart's `values.schema.json` rejects as an error.
+`helm template` would fail on the same value.
 
-## Completion from the chart
+## Complete keys and values from the chart
 
 ![Typing re suggests replicas and resources, with the schema description of replicas](docs/completion-keys.png)
 
 ![After pullPolicy: the suggestions hold Always, IfNotPresent and Never from the schema](docs/completion-values.png)
 
-Keys and values get suggested from the chart defaults, its templates and its schema.
+Type a key or a value to get suggestions from the chart defaults, its templates and its schema.
 
-## Every place a key lives
+## Find every place a key lives
 
 ![Shift+F12 on image.tag lists the template that reads it and each values file that sets it](docs/references.png)
 
-`Shift+F12` lists each layer that sets a key and each template line that reads it.
-`F12` jumps to the line whose value wins.
-`F2` renames the key in all of them.
+Press `Shift+F12` to list each layer that sets a key and each template line that reads it.
+Press `F12` to jump to the line whose value wins.
+Press `F2` to rename the key in all of them.
 
-## Each release at a glance
+## Open a release's values, chart and manifests
 
 ![Above an Argo CD Application, a code lens per release: Final values: 3 layers, Chart web, Rendered 1 resource](docs/code-lens.png)
 
-Above each Application, Helmfile release, HelmRelease or kustomization: its layers, its chart files and its rendered manifests.
+Click the code lens above each Application, Helmfile release, HelmRelease or kustomization to open its final values, its chart files or its rendered manifests.
 
-## One file, many releases
+## Pick the release for a shared file
 
 ![The release picker lists web-production on top, marked current, then All releases and web-staging](docs/release-picker.png)
 
@@ -70,8 +73,7 @@ Search for Helm Values Lens in the Extensions view or run:
 code --install-extension bjoern621.helm-values-lens
 ```
 
-Remote charts and rendered manifests need `helm` on your `PATH`.
-Elsewhere, set its path in `helmValuesLens.helmPath`.
+To download remote charts and render manifests, put `helm` on your `PATH` or set its path in `helmValuesLens.helmPath`.
 The hints of a chart in your workspace work without it.
 
 ## Where it works
@@ -87,9 +89,9 @@ The [reference](docs/reference.md) lists every feature, command and setting, the
 
 ## When nothing shows up
 
-The output channel `Helm Values Lens` lists each release found and each chart that failed to load.
-A values file that no release reads gets no hints.
-To add a release for it, run `Helm Values Lens: Add Release from a Chart and Values Files`.
+Open the output channel `Helm Values Lens` to see each release found and each chart that failed to load.
+Helm Values Lens shows hints only in a values file that a release reads.
+To add a release for a file without hints, run `Helm Values Lens: Add Release from a Chart and Values Files`.
 
 ## License
 
