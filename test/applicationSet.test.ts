@@ -680,6 +680,51 @@ ${template("{{ .name }}", "charts/app")}`)
     })
 })
 
+describe("a targetRevision in the template", () => {
+    const onMain: CheckoutOf = Object.assign((url: string) => fixtureCheckout(url), {
+        headOf: () => ({
+            branch: "main",
+            commit: "a".repeat(40),
+            refs: ["refs/heads/main", "refs/tags/v1.0.0"],
+            commitOf: (ref: string) =>
+                ref === "refs/tags/v1.0.0" ? "b".repeat(40) : "a".repeat(40)
+        })
+    })
+    const problems = (revision: string) =>
+        readApplicationSetsWithSkips(
+            {
+                fsPath: "/inline.yaml",
+                text: `${header}  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - name: web
+            revision: ${revision}
+  template:
+    metadata:
+      name: "{{ .name }}"
+    spec:
+      destination:
+        namespace: demo
+      source:
+        repoURL: https://example.com/fixtures.git
+        targetRevision: "{{ .revision }}"
+        path: charts/app
+        helm:
+          releaseName: web
+`
+            },
+            { files: [], checkoutOf: onMain }
+        ).releases[0]?.problems
+
+    it("names a revision that differs from the checkout as a problem of the Application", () => {
+        expect(problems("v1.0.0")).toEqual([
+            "targetRevision v1.0.0 differs from the branch main checked out in fixtures"
+        ])
+        expect(problems("main")).toBeUndefined()
+    })
+})
+
 describe("a generator selector", () => {
     const elements = `        elements:
           - name: web

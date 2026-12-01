@@ -258,7 +258,8 @@ function generatedReleases(
             appLine: sourceLine(helmSource, appLine, at),
             releaseName: release.releaseName ?? name,
             chart: release.chart,
-            layers: release.layers
+            layers: release.layers,
+            ...(release.problems.length > 0 ? { problems: release.problems } : {})
         }
     })
 }
