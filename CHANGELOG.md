@@ -53,6 +53,7 @@
 - A Helmfile release that merges a template through `<<: *name` shows the chart, the namespace and the values of the template (showed none of them).
 - A Helmfile release with `inherit:`, or a state file with `defaultInherit:`, shows the values, `set` entries and labels of each template that it names, except those that `except:` drops (left the template out).
 - A Helmfile release whose `condition`, `conditionTemplate` or `installedTemplate` turns it off drops out, as `helmfile template` skips it (showed it with its values).
+- A Helmfile release whose `condition` reads values that the extension cannot read, such as a remote values file, stays with a problem that names them.
 - A Helmfile `condition` that Helmfile refuses, such as one that does not end in `.enabled` or names a key that the values lack, shows a problem on its release.
 - A Helmfile release with `valuesPathPrefix` reads each values file from behind that prefix, as Helmfile does (warned that the file does not exist).
 - A Helmfile values path with a glob, such as `values/web*.yaml`, reads the file that it matches (warned that the file does not exist).

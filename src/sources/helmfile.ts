@@ -507,11 +507,12 @@ function skipped(state: State, sources: Source[], fields: ReleaseFields): boolea
     const text =
         condition === undefined ? (stringOf(sources, "condition") ?? "") : String(condition)
     const enabled = conditionEnabled(text, stateValues(state.environment))
-    if (typeof enabled === "boolean") return !enabled
+    if (enabled === true) return false
+    // Values that the reader leaves unread may hold the key that turns the release on.
     const { incomplete } = state.environment
-    return incomplete === undefined
-        ? enabled
-        : `the condition ${text} stays unread, since ${incomplete}`
+    if (incomplete === undefined || /^(true|false)?$/i.test(text))
+        return typeof enabled === "string" ? enabled : true
+    return `the condition ${text} stays unread, since ${incomplete}`
 }
 
 /**

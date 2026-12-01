@@ -651,6 +651,26 @@ describe("readHelmfile", () => {
         expect(names).toEqual(["web", "cache"])
     })
 
+    it("keeps a release whose condition reads values that the reader leaves unread", () => {
+        const text = [
+            "values:",
+            "  - web: { enabled: false }",
+            "  - https://example.com/values.yaml",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    condition: web.enabled",
+            "  - name: api",
+            "    chart: ../../charts/dump",
+            "    condition: 'false'"
+        ].join("\n")
+        const specs = readText(readHelmfile, HELMFILE_CONDITIONS, text)
+        expect(specs.map((spec) => spec.name)).toEqual(["web"])
+        expect(specs[0]!.problems).toContain(
+            "the condition web.enabled stays unread, since the reader leaves the values file https://example.com/values.yaml unread"
+        )
+    })
+
     it("names a condition that helmfile refuses", () => {
         const fsPath = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
         const text = [
