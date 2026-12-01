@@ -31,6 +31,7 @@ export class LensState implements vscode.Disposable {
     private releaseList: readonly Release[] = []
     private failureList: readonly Failure[] = []
     private noteList: readonly SourceNote[] = []
+    private logList: readonly SourceNote[] = []
     private workspaceIndex: WorkspaceIndex | undefined
     private readonly renders = new Map<string, Rendered>()
     private readonly renderErrors = new Map<string, string>()
@@ -66,6 +67,10 @@ export class LensState implements vscode.Disposable {
 
     get notes(): readonly SourceNote[] {
         return this.noteList
+    }
+
+    get logs(): readonly SourceNote[] {
+        return this.logList
     }
 
     get index(): WorkspaceIndex | undefined {
@@ -111,6 +116,7 @@ export class LensState implements vscode.Disposable {
         this.releaseList = discovery.releases
         this.failureList = discovery.failures
         this.noteList = discovery.notes
+        this.logList = discovery.logs
         this.workspaceIndex = discovery.index
         const ids = new Set(this.releaseList.map((release) => release.spec.id))
         for (const id of [...this.renders.keys()]) if (!ids.has(id)) this.renders.delete(id)

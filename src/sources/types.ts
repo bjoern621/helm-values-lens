@@ -24,6 +24,12 @@ export interface SourceContext {
     checkoutOf: CheckoutOf
     /** Collects the notes of every reader, for the editor to show. */
     notes?: SourceNote[]
+    /**
+     * Collects what the output channel shows alone, such as a YAML error.
+     * The YAML support of the editor marks such an error already.
+     * A warning of ours would repeat it, and come and go with each keystroke.
+     */
+    logs?: SourceNote[]
 }
 
 /** Reads the releases that one file describes. A file that describes none yields an empty list. */

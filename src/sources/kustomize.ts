@@ -10,7 +10,7 @@ import {
     mapDocuments,
     missingLayer,
     nodeAt,
-    noteBrokenDocuments,
+    logBrokenDocuments,
     lineOf,
     objectLayer,
     stringAt,
@@ -48,7 +48,7 @@ export const readKustomizeHelmCharts: SourceReader = (file, context) => {
     if (!KUSTOMIZATION_NAMES.has(basename(file.fsPath)) || !file.text.includes("helmCharts"))
         return []
     const dir = dirname(file.fsPath)
-    noteBrokenDocuments(context.notes, file.fsPath, file.text, /helmCharts/, "the kustomization")
+    logBrokenDocuments(context.logs, file.fsPath, file.text, /helmCharts/, "the kustomization")
     const { roots, at } = mapDocuments(file.text, true)
     const releases: ReleaseSpec[] = []
     for (const root of roots) {

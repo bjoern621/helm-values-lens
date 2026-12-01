@@ -91,9 +91,9 @@ function parsedMapDocuments(text: string, yaml11: boolean): MapDocuments {
     return { roots, at, broken }
 }
 
-/** Notes each document of `text` that holds a YAML error and matches `pattern`, at the error. */
-export function noteBrokenDocuments(
-    notes: SourceNote[] | undefined,
+/** Logs each document of `text` that holds a YAML error and matches `pattern`, at the error. */
+export function logBrokenDocuments(
+    logs: SourceNote[] | undefined,
     fsPath: string,
     text: string,
     pattern: RegExp,
@@ -101,7 +101,7 @@ export function noteBrokenDocuments(
 ): void {
     for (const { source, start, end, message } of mapDocuments(text).broken)
         if (pattern.test(source))
-            notes?.push({ fsPath, start, end, message: `${what} holds a YAML error: ${message}` })
+            logs?.push({ fsPath, start, end, message: `${what} holds a YAML error: ${message}` })
 }
 
 export function mapAt(map: YAMLMap | undefined, key: string): YAMLMap | undefined {

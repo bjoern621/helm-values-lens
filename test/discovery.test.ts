@@ -659,4 +659,19 @@ spec:
         const discovery = await discover([dir], join(root, "cache"), "/nonexistent/helm")
         expect(discovery.notes).toEqual([])
     })
+
+    it("hands back a YAML error of a HelmRelease as a log, without a note", async () => {
+        const dir = join(root, "broken")
+        mkdirSync(dir)
+        const fsPath = join(dir, "release.yaml")
+        writeFileSync(
+            fsPath,
+            "apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata:\n  name: web\nspec:\n  values:\n    replicas: 1\n     image: web\n"
+        )
+        const discovery = await discover([dir], join(root, "cache"), "/nonexistent/helm")
+        expect(discovery.notes).toEqual([])
+        expect(discovery.logs.map(({ fsPath, start }) => ({ fsPath, line: start.line }))).toEqual([
+            { fsPath, line: 6 }
+        ])
+    })
 })

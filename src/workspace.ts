@@ -350,7 +350,13 @@ export function findReleases(
 function discoverSpecs(
     roots: readonly string[],
     options: DiscoveryOptions
-): { specs: ReleaseSpec[]; notes: SourceNote[]; index: WorkspaceIndex; context: SourceContext } {
+): {
+    specs: ReleaseSpec[]
+    notes: SourceNote[]
+    logs: SourceNote[]
+    index: WorkspaceIndex
+    context: SourceContext
+} {
     const readText = options.readText ?? readFromDisk
     const index = options.index ?? indexWorkspace(roots, options.exclude)
     const checkoutOf =
@@ -365,7 +371,8 @@ function discoverSpecs(
         }
     }
     const notes: SourceNote[] = []
-    const context: SourceContext = { files, checkoutOf, notes }
+    const logs: SourceNote[] = []
+    const context: SourceContext = { files, checkoutOf, notes, logs }
     const readers = [...DEFAULT_READERS, ...(options.readers ?? [])]
     const specs: ReleaseSpec[] = []
     for (const file of files) {
@@ -378,7 +385,7 @@ function discoverSpecs(
         }
     }
     specs.push(...configuredReleases(options.configured ?? [], roots))
-    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), notes, index, context }
+    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), notes, logs, index, context }
 }
 
 function configuredReleases(
@@ -594,6 +601,8 @@ export interface Discovery {
     renderErrors: Map<string, string>
     /** Why a file yields fewer releases than it describes, such as a generator of an ApplicationSet that reads state outside the workspace. */
     notes: SourceNote[]
+    /** What the output channel shows alone, such as a YAML error that the editor marks already. */
+    logs: SourceNote[]
     index: WorkspaceIndex
     /** Whether a download or a render failed since `helmPath` names no program. */
     helmMissing: boolean
@@ -619,7 +628,7 @@ export async function discover(
 ): Promise<Discovery> {
     const readText = options.readText ?? readFromDisk
     const charts = options.charts ?? new Map<string, LoadedChart>()
-    const { specs, notes, index, context } = discoverSpecs(roots, options)
+    const { specs, notes, logs, index, context } = discoverSpecs(roots, options)
     const { checkoutOf } = context
     // A chart of the same name from another project may hold other templates. A failed download falls back to a chart of the project that publishes the repository alone, as `preferWorkspaceCharts` takes one.
     const standIn: StandIn = (repoURL, name) => {
@@ -634,6 +643,7 @@ export async function discover(
         rendered: new Map(),
         renderErrors: new Map(),
         notes,
+        logs,
         index,
         helmMissing: false
     }

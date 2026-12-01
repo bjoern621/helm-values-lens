@@ -285,16 +285,16 @@ export class Indexer implements vscode.Disposable {
             )
     }
 
-    /** Writes the releases that did not load and the notes of the readers to the output channel, once per change of the result. */
+    /** Writes the releases that did not load and the notes and logs of the readers to the output channel, once per change of the result. */
     private logSummary(root: string): void {
-        const { releases, failures, notes } = this.state
+        const { releases, failures, notes, logs } = this.state
         const head = `${countOf(releases.length, "release")} loaded, ${failures.length} not loaded`
         const lines = [
             ...failures.map(
                 ({ spec, reason }) =>
                     `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${reason}`
             ),
-            ...notes.map(
+            ...[...notes, ...logs].map(
                 ({ fsPath, start, message }) =>
                     `${message} (${relative(root, fsPath)}:${start.line + 1})`
             )
