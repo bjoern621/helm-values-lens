@@ -553,6 +553,56 @@ describe("readHelmfile", () => {
         expect(spec.namespace).toBe("{{ .Values.region }}")
     })
 
+    /** The notes that reading `text` leaves, by line and message. */
+    function helmfileNotes(name: string, text: string): { line: number; message: string }[] {
+        const notes: SourceNote[] = []
+        const file = { fsPath: join(FIXTURES, "helmfile", "nested", name), text }
+        readHelmfile(file, { ...contextWith(file), notes })
+        return notes.map(({ start, message }) => ({ line: start.line, message }))
+    }
+
+    it("notes a releases entry that holds no map and keeps the others", () => {
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "helmfile", "nested", "helmfile.yaml")
+        const file = {
+            fsPath,
+            text: "releases:\n  - name: web\n    chart: ../../charts/app\n  - api\n"
+        }
+        const web = only(readHelmfile(file, { ...contextWith(file), notes }))
+        expect(web.name).toBe("web")
+        expect(notes).toEqual([
+            {
+                fsPath,
+                start: { line: 3, column: 4 },
+                end: { line: 3, column: 7 },
+                message: "releases entry 1 holds no map of release fields"
+            }
+        ])
+    })
+
+    it("notes a releases that holds a map in place of a list", () => {
+        const text = "releases:\n  web:\n    chart: ../../charts/app\n"
+        expect(helmfileNotes("helmfile.yaml", text)).toEqual([
+            { line: 1, message: "releases holds no list of releases" }
+        ])
+    })
+
+    it("notes a missing base once at its entry where the state file yields no release", () => {
+        const text = "environments:\n  default: {}\n  prod: {}\n---\nbases:\n  - absent.yaml\n"
+        expect(helmfileNotes("helmfile.yaml", text)).toEqual([
+            { line: 5, message: "the base absent.yaml does not exist" }
+        ])
+    })
+
+    it("notes a base that a template names at the line of its entry", () => {
+        const text =
+            "environments:\n  default: {}\n  prod: {}\n---\nbases:\n  - {{ .Environment.Name }}.yaml\n"
+        expect(helmfileNotes("helmfile.yaml.gotmpl", text)).toEqual([
+            { line: 5, message: "the base default.yaml does not exist" },
+            { line: 5, message: "the base prod.yaml does not exist" }
+        ])
+    })
+
     it("reads the templates that a release inherits or merges through <<", () => {
         const [web, api, worker] = read(readHelmfile, HELMFILE_TEMPLATES)
         const base = join(FIXTURES, "helmfile", "templates", "common", "templates.yaml")

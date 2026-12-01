@@ -7,8 +7,9 @@ import { sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
-import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
+import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import {
+    addNote,
     type At,
     existsInWorkspace,
     lineOf,
@@ -76,9 +77,19 @@ export const readHelmfile: SourceReader = (file, context) => {
         callers.length === 0
             ? environmentNames(file, context).map((environment) => ({
                   environment,
-                  releases: readState(file, context, environment)
+                  ...readState(file, context, environment)
               }))
             : callerRuns(file, context, callers)
+    const releases = releasesOf(file, runs)
+    // A problem of the state file reaches the editor through its releases, and here where it has none.
+    if (releases.length === 0)
+        for (const { message, site } of runs.flatMap((run) => run.problems))
+            noteOnce(context.notes, site ?? { fsPath: file.fsPath, at: () => START }, message)
+    return releases
+}
+
+/** Merges the runs into one release each where every run renders it alike. */
+function releasesOf(file: WorkspaceFile, runs: Run[]): ReleaseSpec[] {
     const first = runs[0]
     if (first === undefined) return []
     if (runs.every((run) => signature(run.releases) === signature(first.releases)))
@@ -101,6 +112,37 @@ interface Run {
     environment: string
     caller?: Caller
     releases: ReleaseSpec[]
+    problems: Problem[]
+}
+
+/** A problem of a state file, with the node that it names where the reader has one. */
+interface Problem {
+    message: string
+    site: Site | undefined
+}
+
+/** A place in a state file or a base, for a note. */
+interface Site {
+    fsPath: string
+    node?: Node
+    at: At
+}
+
+const START = { line: 0, column: 0 }
+
+/** Adds a note unless an earlier run added it, since the reader reads a state file once per environment and caller. */
+function noteOnce(notes: SourceNote[] | undefined, site: Site, message: string): void {
+    const added: SourceNote[] = []
+    addNote(added, site.fsPath, site.node, site.at, message)
+    const note = added[0]!
+    const known = notes?.some(
+        (each) =>
+            each.message === note.message &&
+            sameFile(each.fsPath, note.fsPath) &&
+            each.start.line === note.start.line &&
+            each.start.column === note.start.column
+    )
+    if (!known) notes?.push(note)
 }
 
 /**
@@ -116,7 +158,7 @@ function callerRuns(file: WorkspaceFile, context: SourceContext, callers: Caller
             declared.includes(environment) ||
             (declared.length === 0 && caller.values.length > 0)
         if (!runs) return []
-        return [{ environment, caller, releases: readState(file, context, environment, caller) }]
+        return [{ environment, caller, ...readState(file, context, environment, caller) }]
     })
 }
 
@@ -380,6 +422,8 @@ interface State {
     defaultInherit: string[]
     /** What keeps helmfile from reading the state file as the reader does, for each of its releases. */
     problems: string[]
+    /** The node that each problem names, for a note where the state file yields no release. */
+    problemSites: Map<string, Site>
 }
 
 /** A release entry with the file and the positions of the part that holds it. */
@@ -450,7 +494,8 @@ function statePass(
         commonLabels: {},
         templates: new Map(),
         defaultInherit: [],
-        problems: []
+        problems: [],
+        problemSites: new Map()
     }
     let releases: Placed[] = []
     let helmfiles: Node[] = []
@@ -467,12 +512,24 @@ function readState(
     context: SourceContext,
     environment: string,
     caller?: Caller
-): ReleaseSpec[] {
+): { releases: ReleaseSpec[]; problems: Problem[] } {
     const { state, releases } = statePass(file, context, environment, caller && overridesOf(caller))
     if (caller !== undefined && caller.inherits.length > 0)
         state.problems.push(
             `the reader leaves out what inherits: ${caller.inherits.join(", ")} takes from ${relative(state.dir, caller.state.file.fsPath)}`
         )
+    const problems = state.problems.map((message) => ({
+        message,
+        site: state.problemSites.get(message)
+    }))
+    return { releases: stateReleases(state, releases, caller), problems }
+}
+
+function stateReleases(
+    state: State,
+    releases: Placed[],
+    caller: Caller | undefined
+): ReleaseSpec[] {
     return releases.flatMap((placed) => {
         const inherited = inheritedSources(state, placed)
         const fields = releaseFields(state, inherited.sources)
@@ -728,8 +785,9 @@ function partContent(
     for (const root of resolvedRoots) {
         for (const node of itemsAt(root, "bases")) {
             const base = isScalar(node) ? restored(state, String(node.value)) : "a base"
-            if (withBases) addContent(content, baseContent(state, base))
-            else state.problems.push(`helmfile refuses the base ${base} inside a base`)
+            const site = { fsPath: file.fsPath, node, at }
+            if (withBases) addContent(content, baseContent(state, base, site))
+            else addProblem(state, `helmfile refuses the base ${base} inside a base`, site)
         }
     }
     for (const root of resolvedRoots) {
@@ -756,7 +814,7 @@ function partContent(
         for (const secret of itemsAt(spec, "secrets"))
             state.environment.incomplete ??= `helm-secrets decrypts ${textOf(secret)}`
         addContent(content, {
-            releases: (mapsAt(root, "releases") ?? []).map((entry) => ({ entry, file, at })),
+            releases: releaseEntries(state, root, file, at).map((entry) => ({ entry, file, at })),
             defaults: itemsAt(root, "values"),
             environmentValues: itemsAt(spec, "values"),
             environmentHandler: stringAt(spec, "missingFileHandler"),
@@ -782,7 +840,7 @@ function addContent(content: Content, added: Content): void {
  * Its paths start from the folder of the state file that names it.
  * The environment of the state file stays as it was, since helmfile loads the values of the base again with those of the part.
  */
-function baseContent(state: State, base: string): Content {
+function baseContent(state: State, base: string, site: Site): Content {
     const content = emptyContent()
     const fsPath = normalize(isAbsolute(base) ? base : join(state.dir, base))
     const text =
@@ -790,7 +848,7 @@ function baseContent(state: State, base: string): Content {
             ? readWorkspaceText(fsPath, state.context)
             : undefined
     if (text === undefined) {
-        state.problems.push(`the base ${base} does not exist`)
+        addProblem(state, `the base ${base} does not exist`, site)
         return content
     }
     const environment = state.environment
@@ -818,6 +876,32 @@ function loadContent(state: State, content: Content): void {
     environment.defaults = merged(environment.defaults, added)
     environment.values = merged(environment.values, state.overrides)
     environment.kubeContext = content.kubeContext ?? environment.kubeContext
+}
+
+function addProblem(state: State, message: string, site: Site): void {
+    state.problems.push(message)
+    if (!state.problemSites.has(message)) state.problemSites.set(message, site)
+}
+
+/** The entries of `releases:`, with a note on a value that helmfile refuses to read as a list of releases. */
+function releaseEntries(state: State, root: YAMLMap, file: WorkspaceFile, at: At): YAMLMap[] {
+    const notes = state.context.notes
+    const entries = nodeAt(root, "releases")
+    if (entries === undefined || (isScalar(entries) && entries.value === null)) return []
+    if (!isSeq(entries)) {
+        noteOnce(
+            notes,
+            { fsPath: file.fsPath, node: entries, at },
+            "releases holds no list of releases"
+        )
+        return []
+    }
+    return entries.items.flatMap((entry, index) => {
+        if (isMap(entry)) return [entry]
+        const site = { fsPath: file.fsPath, node: entry as Node, at }
+        noteOnce(notes, site, `releases entry ${index} holds no map of release fields`)
+        return []
+    })
 }
 
 function itemsAt(map: YAMLMap | undefined, key: string): Node[] {
