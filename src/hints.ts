@@ -1,4 +1,4 @@
-import { basename, relative, sep } from "node:path"
+import { basename, join, relative, sep } from "node:path"
 import type { ReleaseSpec } from "./argo"
 import { isPlainMap, type Layer, sameValue, settingOf, valueAt } from "./coalesce"
 import { chartDefault, isUnknownKey, type Release, VALUES_READ } from "./release"
@@ -116,7 +116,10 @@ export function valueHints(fsPath: string, releases: readonly Release[]): Hint[]
                 ? ""
                 : layerName(release, setting.byLayerIndex, fsPath)
         const final = valueAt(release.trace.final, path)
-        const at = site.valueEnd ?? { line: site.key.line, column: Number.MAX_SAFE_INTEGER }
+        const at = site.valueEnd ?? {
+            line: site.key.line,
+            column: Number.MAX_SAFE_INTEGER
+        }
         const add = (kind: HintKind, label: string) =>
             hints.push({
                 start: site.key,
@@ -253,12 +256,15 @@ function keyEnd(lineText: string, column: number): number | undefined {
 
 /** The key that the values of the chart holding `fsPath` sit under, or undefined for a file outside the templates of the release. */
 export function templatePrefix(fsPath: string, release: Release): string[] | undefined {
-    if (fsPath.startsWith(release.chart.dir + "/templates/")) return []
+    if (inTemplates(fsPath, release.chart.dir)) return []
     const dependency = release.chart.dependencies.find(
-        (candidate) =>
-            !release.disabled.has(candidate.key) && fsPath.startsWith(candidate.dir + "/templates/")
+        (candidate) => !release.disabled.has(candidate.key) && inTemplates(fsPath, candidate.dir)
     )
     return dependency === undefined ? undefined : [dependency.key]
+}
+
+function inTemplates(fsPath: string, chartDir: string): boolean {
+    return fsPath.startsWith(join(chartDir, "templates") + sep)
 }
 
 /** The end of a setting on its key line: the end of a scalar value, or the end of the line for a map or a list. */
