@@ -1,7 +1,7 @@
 import { stringify } from "yaml"
 import { isPlainMap } from "./coalesce"
 import { preview, releaseTitle } from "./hints"
-import { schemaMarkdown } from "./markdown"
+import { codeSpan, markdownText, schemaMarkdown } from "./markdown"
 import { valuesRegion } from "./quickFixes"
 import { type KnownKey, knownKeys, type Release } from "./release"
 import { schemaField } from "./schema"
@@ -83,7 +83,7 @@ export function completionsAt(
         ...completion,
         documentation:
             completion.documentation +
-            (contributing.size > 1 ? `\n\n$(layers) ${titles.join(", ")}` : "")
+            (contributing.size > 1 ? `\n\n$(layers) ${markdownText(titles.join(", "))}` : "")
     }))
 }
 
@@ -148,9 +148,12 @@ function valueCompletions(release: Release, parent: ValuePath, key: KnownKey): R
 
 /** Describes a key in the documentation beside a suggestion: its schema, its default and whether a template reads it. */
 function keyMarkdown(release: Release, parent: ValuePath, key: KnownKey): string {
-    const lines = [`**${release.chart.name}** \`${dottedPath([...parent, key.name])}\``]
+    const lines = [
+        `**${markdownText(release.chart.name)}** ${codeSpan(dottedPath([...parent, key.name]))}`
+    ]
     if (key.schema !== undefined) lines.push(...schemaMarkdown(key.schema))
-    if (key.default !== undefined) lines.push(`$(package) Default: \`${preview(key.default, 80)}\``)
+    if (key.default !== undefined)
+        lines.push(`$(package) Default: ${codeSpan(preview(key.default, 80))}`)
     if (key.read) lines.push("$(file-code) Read by a template")
     return lines.join("\n\n")
 }

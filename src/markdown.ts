@@ -9,6 +9,22 @@ import { countOf } from "./text"
 import { dottedPath, pathKey, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
 
+/**
+ * Writes `text` so that Markdown shows it as written: no link, no HTML, no emphasis and no theme icon.
+ * A schema description, a file name or a release name comes from a chart or a repository that the user may not control.
+ */
+export function markdownText(text: string): string {
+    return text.replace(/[\\`*_[\]<>~$&]/g, "\\$&").replace(/^(\s*)([#+=-]|\d+\.)/gm, "$1\\$2")
+}
+
+/** Wraps `text` in a code span whose fence of backticks outlasts each run of backticks inside it. */
+export function codeSpan(text: string): string {
+    const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((run) => run[0].length))
+    const fence = "`".repeat(longest + 1)
+    const pad = text.startsWith("`") || text.endsWith("`") ? " " : ""
+    return `${fence}${pad}${text}${pad}${fence}`
+}
+
 export interface PathDetails {
     /** Lists every layer from the chart's own defaults up, the ones that leave the path alone included. */
     allLayers: boolean
@@ -31,7 +47,7 @@ export function pathMarkdown(
     ]
     if (isUnknownKey(release, path))
         sections.push(
-            `$(circle-slash) The chart ${release.chart.name} does not read \`${dottedPath(path)}\`.`
+            `$(circle-slash) The chart ${markdownText(release.chart.name)} does not read ${codeSpan(dottedPath(path))}.`
         )
     const field = schemaField(release.chart.schemas, path)
     if (field !== undefined) sections.push(...schemaMarkdown(field))
@@ -40,13 +56,13 @@ export function pathMarkdown(
 
 /** What a `values.schema.json` says about one key: its description, then its type and the values that it allows. */
 export function schemaMarkdown(field: SchemaField): string[] {
-    const allowed = field.enum?.map((value) => `\`${JSON.stringify(value)}\``).join(", ")
+    const allowed = field.enum?.map((value) => codeSpan(JSON.stringify(value))).join(", ")
     const facts = [
-        field.type === undefined ? undefined : `\`${field.type}\``,
+        field.type === undefined ? undefined : codeSpan(field.type),
         allowed === undefined ? undefined : `one of ${allowed}`
     ].filter((fact) => fact !== undefined)
     return [
-        ...(field.description === undefined ? [] : [field.description]),
+        ...(field.description === undefined ? [] : [markdownText(field.description)]),
         ...(facts.length === 0 ? [] : [`$(symbol-ruler) Schema: ${facts.join(" · ")}`])
     ]
 }
@@ -66,7 +82,7 @@ export function chainMarkdown(
     const settings = release.trace.settings.get(pathKey(path)) ?? []
     const final = valueAt(release.trace.final, path)
     const lines = [
-        `**${releaseTitle(release.spec)}** \`${dottedPath(path)}\` = \`${preview(final, 80)}\``,
+        `**${markdownText(releaseTitle(release.spec))}** ${codeSpan(dottedPath(path))} = ${codeSpan(preview(final, 80))}`,
         ""
     ]
     const chartDefaults = release.firstUserLayer - 1
@@ -88,15 +104,18 @@ export function chainMarkdown(
             siteLink(release, layerIndex, path),
             isOpenLayer(release, layerIndex, fromFile)
         )
-        lines.push(`${settingMark(setting, final)} · ${link}: \`${preview(setting.value, 60)}\``)
+        lines.push(
+            `${settingMark(setting, final)} · ${link}: ${codeSpan(preview(setting.value, 60))}`
+        )
     })
     return lines.join("\n\n")
 }
 
 /** Links the name of a layer, or shows it in green without a link for the layer of the open file. */
 function layerLink(name: string, href: string | undefined, open: boolean): string {
-    if (open) return `<span style="color:var(--vscode-charts-green);">${name}</span>`
-    return href === undefined ? name : `[${name}](${href})`
+    const text = markdownText(name)
+    if (open) return `<span style="color:var(--vscode-charts-green);">${text}</span>`
+    return href === undefined ? text : `[${text}](${href})`
 }
 
 /**
@@ -149,8 +168,8 @@ export function releaseMarkdown(
 ): string {
     const { chart } = release
     const lines = [
-        `**${releaseTitle(release.spec)}** · ${release.spec.origin}`,
-        `$(package) Chart [${chart.name} ${chart.version}](${fileLink(join(chart.dir, "Chart.yaml"))})`
+        `**${markdownText(releaseTitle(release.spec))}** · ${release.spec.origin}`,
+        `$(package) Chart [${markdownText(`${chart.name} ${chart.version}`)}](${fileLink(join(chart.dir, "Chart.yaml"))})`
     ]
     release.trace.layers.forEach((layer, layerIndex) => {
         if (layerIndex < release.firstUserLayer - 1) return

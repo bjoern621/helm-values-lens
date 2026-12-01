@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { agreeing, countOf, listed } from "../src/text"
+import { codeSpan, markdownText, schemaMarkdown } from "../src/markdown"
 
 describe("a list of names", () => {
     it("joins the last two names with and", () => {
@@ -22,5 +23,29 @@ describe("a count", () => {
     it("takes the verb form that agrees with it", () => {
         expect(`${countOf(1, "release")} ${agreeing(1, "reads", "read")}`).toBe("1 release reads")
         expect(`${countOf(2, "release")} ${agreeing(2, "reads", "read")}`).toBe("2 releases read")
+    })
+})
+
+describe("text from a chart in a hover", () => {
+    it("shows a schema description as written, without a link, HTML or a theme icon", () => {
+        const [description] = schemaMarkdown({
+            description:
+                '<img src="https://example.com/a.png"> [click](https://example.com) $(trash) *x*',
+            type: undefined,
+            enum: undefined
+        })
+        expect(description).toBe(
+            '\\<img src="https://example.com/a.png"\\> \\[click\\](https://example.com) \\$(trash) \\*x\\*'
+        )
+    })
+
+    it("keeps a line of a description from turning into a heading or a list", () => {
+        expect(markdownText("first\n# second\n- third")).toBe("first\n\\# second\n\\- third")
+    })
+
+    it("fences a value that holds backticks with a longer run of them", () => {
+        expect(codeSpan("a`b")).toBe("``a`b``")
+        expect(codeSpan("`x`")).toBe("`` `x` ``")
+        expect(codeSpan("plain")).toBe("`plain`")
     })
 })
