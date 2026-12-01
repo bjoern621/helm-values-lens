@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.11.0 (2026-12-01)
+
 ### Changed
 
 - The status bar shows "Finding releases" while the extension searches the workspace folders.
