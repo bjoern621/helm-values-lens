@@ -28,6 +28,7 @@
 - An Argo CD Application or a Flux HelmRelease with a `spec` but without `metadata.name` shows a warning on its `kind`, such as `the HelmRelease sets no metadata.name` (showed nothing, or a release without a name).
 - A Flux HelmRelease or a kustomization with `helmCharts` that holds a YAML error names the error and its line in the output, such as `the HelmRelease holds a YAML error: Nested mappings are not allowed in compact mappings (apps/web.yaml:8)` (showed nothing).
 - A file that a reader of Argo CD, Flux, Helmfile or kustomize fails on names the reader and its error in the output, such as `readFluxHelmReleases failed: ... (apps/web.yaml:1)` (dropped the error in silence).
+- An Application or ApplicationSet that a chart renders from a template that does not parse as YAML, even with its actions blanked out, takes the code lens and the links of the release that renders it (took the first line of the template).
 - A kustomize `helmCharts` entry that holds no map, or a `helmCharts` that holds no list, shows a warning on it (showed nothing).
 - A plain `off`, `on`, `yes`, `no`, `y` or `n` in a values file shows as a boolean in the hints and the trace, the way Helm reads it (showed the text).
 - A quick fix that moves or renames a key, and a value completion, quote a string such as `"off"` that Helm would read as a boolean (wrote it bare).

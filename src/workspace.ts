@@ -783,14 +783,14 @@ export function renderedApplications(
             )
             const where = source === undefined ? "" : ` (${source})`
             problems.push(...reading.skips.map((skip) => skip.message + where))
+            const nameLine = lines.length === 1 ? lines[0] : lines[count]
             for (const spec of reading.releases)
                 specs.push({
                     ...spec,
                     id: `${parent.spec.id}>${spec.name}`,
                     parent: parent.spec,
                     origin: "Argo CD ApplicationSet rendered by a chart",
-                    appFile: templateFile,
-                    appLine: (lines.length === 1 ? lines[0] : lines[count]) ?? 0,
+                    ...placeIn(templateFile, nameLine, parent.spec),
                     layers: spec.layers.map((layer) =>
                         adoptPositions(layer, undefined, templateFile)
                     )
@@ -812,13 +812,22 @@ export function renderedApplications(
                 id: `${parent.spec.id}>${spec.name}`,
                 parent: parent.spec,
                 origin: "Argo CD Application rendered by a chart",
-                appFile: templateFile,
-                appLine: twin?.appLine ?? 0,
+                ...placeIn(templateFile, twin?.appLine, parent.spec),
                 layers: spec.layers.map((layer) => adoptPositions(layer, twin, templateFile))
             })
         }
     }
     return { specs, problems }
+}
+
+/** The line of a rendered Application in its template file, or the place of the parent where the template yields no line, such as a template that does not parse. */
+function placeIn(
+    templateFile: string,
+    line: number | undefined,
+    parent: ReleaseSpec
+): Pick<ReleaseSpec, "appFile" | "appLine"> {
+    if (line === undefined) return { appFile: parent.appFile, appLine: parent.appLine }
+    return { appFile: templateFile, appLine: line }
 }
 
 function templateSetLines(templateFile: string, readText: ReadText): number[] {

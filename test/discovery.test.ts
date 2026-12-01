@@ -169,6 +169,16 @@ describe.skipIf(!hasHelm)("discover", () => {
         ).toEqual({ line: 18, column: 10 })
     })
 
+    it("places an Application in the output at the release that renders it where the template does not parse", async () => {
+        const template = join(GITOPS, "charts", "platform", "templates", "web.yaml")
+        const readText = (fsPath: string) =>
+            fsPath === template ? "spec: [\n" : readFromDisk(fsPath)
+        const discovery = await discover([GITOPS], CACHE, "helm", { readText })
+        const staging = discovery.releases.find((release) => release.spec.name === "web-staging")!
+        expect(staging.spec.appFile).toBe(staging.spec.parent?.appFile)
+        expect(staging.spec.appLine).toBe(staging.spec.parent?.appLine)
+    })
+
     it("says that a later layer sets the same value again", () => {
         const values = join(GITOPS, "charts", "web", "values.yaml")
         const labels = valueHints(values, [named("web-production")]).map((hint) => hint.label)
@@ -604,6 +614,16 @@ describe.skipIf(!hasHelm)("discover with a chart that renders ApplicationSets", 
         expect(platform.problems).toEqual([
             "ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace (templates/sets.yaml)"
         ])
+    })
+
+    it("places the Applications of a rendered ApplicationSet at the release that renders it where the template does not parse", async () => {
+        const readText = (fsPath: string) =>
+            fsPath === template ? "spec: [\n" : readFromDisk(fsPath)
+        const discovery = await discover([RENDERED_SETS], CACHE, "helm", { readText })
+        const platform = discovery.releases.find((release) => release.spec.name === "platform")!
+        const prod = discovery.releases.find((release) => release.spec.name === "web-prod")!
+        expect(prod.spec.appFile).toBe(platform.spec.appFile)
+        expect(prod.spec.appLine).toBe(platform.spec.appLine)
     })
 })
 
