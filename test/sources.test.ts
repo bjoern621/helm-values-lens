@@ -839,6 +839,19 @@ describe("readHelmfile", () => {
         )
     })
 
+    it("names a values file of the state that leads to a folder", () => {
+        const text = (path: string) =>
+            `values:\n  - ${path}\nreleases:\n  - name: web\n    chart: ../../charts/dump\n    condition: web.enabled\n`
+        const [plain] = readText(readHelmfile, HELMFILE_CONDITIONS, text("../nested/workers"))
+        expect(plain!.problems).toContain(
+            "the condition web.enabled stays unread, since the values file ../nested/workers leads to a folder"
+        )
+        const [glob] = readText(readHelmfile, HELMFILE_CONDITIONS, text("../nested/work*"))
+        expect(glob!.problems).toContain(
+            "the condition web.enabled stays unread, since the values file ../nested/work* matches the folder ../nested/workers"
+        )
+    })
+
     it("names a condition that helmfile refuses", () => {
         const fsPath = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
         const text = [

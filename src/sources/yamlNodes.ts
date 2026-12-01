@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import {
     isAlias,
     isMap,
@@ -289,11 +289,13 @@ export function blockOffset(text: string, node: Node, at: At): Offset | undefine
     return undefined
 }
 
-/** Reads a file of the workspace, from the editor where it holds unsaved changes. Undefined if it does not exist. */
+/** Reads a file of the workspace, from the editor where it holds unsaved changes. Undefined if it does not exist or leads to a folder. */
 export function readWorkspaceText(fsPath: string, context: SourceContext): string | undefined {
     const open = context.files.find((file) => sameFile(file.fsPath, fsPath))
     if (open !== undefined) return open.text
-    return existsSync(fsPath) ? readFileSync(fsPath, "utf8") : undefined
+    return statSync(fsPath, { throwIfNoEntry: false })?.isFile() === true
+        ? readFileSync(fsPath, "utf8")
+        : undefined
 }
 
 export function existsInWorkspace(fsPath: string, context: SourceContext): boolean {

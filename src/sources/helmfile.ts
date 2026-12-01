@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import { isMap, isScalar, isSeq, LineCounter, type Node, parse, type YAMLMap } from "yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
@@ -361,6 +361,10 @@ function names(path: string, fsPath: string): boolean {
     }
     if (sameFile(path, fsPath)) return true
     return inFolder && sameFile(path, dirname(fsPath))
+}
+
+function isFolder(fsPath: string): boolean {
+    return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
 /** Lists the files and folders that an absolute glob names, sorted, as `ExpandPaths` of helmfile does. */
@@ -1098,6 +1102,15 @@ function loadValues(
         }
         const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
         const matches = /[*?[]/.test(raw) ? globMatches(path) : [path]
+        // Helmfile fails on a folder with `is a directory`, whatever `missingFileHandler` says.
+        const folder = matches.find(isFolder)
+        if (folder !== undefined) {
+            environment.incomplete ??=
+                folder === path
+                    ? `the values file ${raw} leads to a folder`
+                    : `the values file ${raw} matches the folder ${relative(state.dir, folder)}`
+            continue
+        }
         const texts = matches.map((fsPath) => readWorkspaceText(fsPath, state.context))
         if (texts.length === 0 || texts.includes(undefined)) {
             // Helmfile fails on a missing file under `Error` and skips it under `Warn`, `Info` or `Debug`.
