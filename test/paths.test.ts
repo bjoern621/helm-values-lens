@@ -39,6 +39,12 @@ describe("a path named from its workspace folder", () => {
         expect(workspacePath("/repos/web", ["/repos/web"])).toBe(".")
     })
 
+    it("puts / between the names on Windows", () => {
+        expect(
+            workspacePath("C:\\git\\api\\chart", ["c:\\git\\web", "c:\\git\\api"], "win32")
+        ).toBe("api/chart")
+    })
+
     it("stays absolute outside every workspace folder", () => {
         expect(workspacePath("/elsewhere/chart", ["/repos/web"])).toBe("/elsewhere/chart")
     })
