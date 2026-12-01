@@ -40,6 +40,16 @@ const PART_SEPARATOR = /\r?\n---\r?\n/g
 const PLACEHOLDER = /§(\d+)§+/g
 const PLACEHOLDER_MARK = "§"
 const DEFAULT_ENVIRONMENT = "default"
+/** The keys that `inherits:` of a `helmfiles:` entry takes, as `allowedInherits` of helmfile lists them. */
+const INHERITS = [
+    "repositories",
+    "helmDefaults",
+    "commonLabels",
+    "apiVersions",
+    "kubeVersion",
+    "templates",
+    "environments"
+]
 /** How often helmfile renders the fields of a release before it gives up on a field that keeps changing. */
 const RELEASE_PASSES_MAX_COUNT = 6
 const LEFT_OUT = "which the trace leaves out"
@@ -258,7 +268,7 @@ function entriesOf(holder: WorkspaceFile, context: SourceContext, visiting: Set<
     if (visiting.has(holder.fsPath)) return []
     visiting.add(holder.fsPath)
     const callers = invocationsOf(holder, context, visiting).flatMap(({ environment, caller }) => {
-        const pass = statePass(holder, context, environment, caller && overridesOf(caller))
+        const pass = statePass(holder, context, environment, caller)
         return pass.helmfiles.flatMap(({ entry }) => callerOf(pass.state, entry, caller) ?? [])
     })
     visiting.delete(holder.fsPath)
@@ -310,6 +320,14 @@ function entryProblem(entry: Node): { node: Node; message: string } | undefined 
             node: inherited.key as Node,
             message: "helmfile refuses selectorsInherited: true beside selectors of the entry"
         }
+    for (const node of itemsAt(entry, "inherits")) {
+        const key = isScalar(node) ? String(node.value) : undefined
+        if (key?.includes(PLACEHOLDER_MARK) || INHERITS.includes(key ?? "")) continue
+        return {
+            node,
+            message: `helmfile refuses ${key ?? "an entry"} under inherits:, which takes ${INHERITS.join(", ")}`
+        }
+    }
     for (const node of selectors) {
         if (!isScalar(node)) continue
         const text = String(node.value)
@@ -626,8 +644,10 @@ function statePass(
     file: WorkspaceFile,
     context: SourceContext,
     environment: string,
-    overrides: Overrides = { values: {}, incomplete: undefined }
+    caller?: Caller
 ): StatePass {
+    const overrides =
+        caller === undefined ? { values: {}, incomplete: undefined } : overridesOf(caller)
     const state: State = {
         file,
         context,
@@ -657,7 +677,32 @@ function statePass(
         if (content.releases.length > 0) releases = content.releases
         if (content.helmfiles.length > 0) helmfiles = content.helmfiles
     }
+    if (caller !== undefined) mergeInherited(state, caller)
     return { state, releases, helmfiles }
+}
+
+/**
+ * Fills what the state file lacks from the state file of its caller, as `MergeInherited` of helmfile does for each key of `inherits:`.
+ * The reader leaves out `apiVersions` and `kubeVersion`, which it reads from no state file.
+ */
+function mergeInherited(state: State, caller: Caller): void {
+    const parent = caller.state
+    const inherits = new Set(caller.inherits)
+    if (inherits.has("repositories"))
+        state.repositories = new Map([...parent.repositories, ...state.repositories])
+    if (inherits.has("helmDefaults")) state.kubeContext ||= parent.kubeContext
+    if (inherits.has("commonLabels"))
+        state.commonLabels = { ...parent.commonLabels, ...state.commonLabels }
+    if (!inherits.has("templates")) return
+    for (const [name, template] of parent.templates) {
+        if (state.templates.has(name)) continue
+        // A placeholder names an expression by its index in the state file that holds it.
+        if (JSON.stringify(template.entry.toJSON()).includes(PLACEHOLDER_MARK))
+            state.problems.push(
+                `the reader leaves out the template ${name} of ${relative(state.dir, parent.file.fsPath)}, which holds a template expression`
+            )
+        else state.templates.set(name, template)
+    }
 }
 
 function readState(
@@ -666,7 +711,7 @@ function readState(
     environment: string,
     caller?: Caller
 ): { releases: ReleaseSpec[]; problems: Problem[] } {
-    const pass = statePass(file, context, environment, caller && overridesOf(caller))
+    const pass = statePass(file, context, environment, caller)
     const { state, releases } = pass
     for (const { entry, file: holder, at } of pass.helmfiles) {
         const problem = entryProblem(entry) ?? missingEntry(state, entry)
@@ -677,9 +722,9 @@ function readState(
                 problem.message
             )
     }
-    if (caller !== undefined && caller.inherits.length > 0)
+    if (caller?.inherits.includes("environments"))
         state.problems.push(
-            `the reader leaves out what inherits: ${caller.inherits.join(", ")} takes from ${relative(state.dir, caller.state.file.fsPath)}`
+            `the reader leaves out what inherits: environments takes from ${relative(state.dir, caller.state.file.fsPath)}`
         )
     const problems = state.problems.map((message) => ({
         message,

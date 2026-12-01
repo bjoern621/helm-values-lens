@@ -538,16 +538,83 @@ describe("readHelmfile", () => {
         expect(alike.map((spec) => spec.name)).toEqual(["web"])
     })
 
-    it("names what inherits: would take from the caller", () => {
+    it("takes what inherits: names from the caller, its own keys winning", () => {
         const dir = join(FIXTURES, "helmfile", "callers")
         const caller = {
             fsPath: join(dir, "helmfile.yaml"),
-            text: "helmfiles:\n  - path: web.yaml\n    inherits:\n      - repositories\n"
+            text: [
+                "repositories:",
+                "  - { name: example, url: https://charts.example.com }",
+                "  - { name: other, url: https://other.example.com }",
+                "helmDefaults: { kubeContext: staging }",
+                "commonLabels: { team: web, tier: front }",
+                "templates:",
+                "  base:",
+                "    valuesTemplate:",
+                "      - context: '{{ .Release.KubeContext }}'",
+                "        team: '{{ .Release.Labels.team }}'",
+                "        tier: '{{ .Release.Labels.tier }}'",
+                "  own: { values: [{ from: caller }] }",
+                "helmfiles:",
+                "  - path: web.yaml",
+                "    inherits: [repositories, helmDefaults, commonLabels, templates]"
+            ].join("\n")
         }
-        const text = "releases:\n  - name: web\n    chart: ../../charts/app\n"
+        const text = [
+            "repositories:",
+            "  - { name: other, url: https://own.example.com }",
+            "commonLabels: { tier: back }",
+            "templates:",
+            "  own: { values: [{ from: callee }] }",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    inherit: [{ template: base }, { template: own }]",
+            "  - { name: api, chart: example/app }",
+            "  - { name: jobs, chart: other/app }"
+        ].join("\n")
+        const specs = readText(readHelmfile, join(dir, "web.yaml"), text, caller)
+        expect(specs.flatMap((spec) => spec.problems ?? [])).toEqual([])
+        expect(specs[0]!.layers).toMatchObject([
+            { data: { context: "staging", team: "web", tier: "back" } },
+            { data: { from: "callee" } }
+        ])
+        expect(specs.slice(1).map((spec) => spec.chart)).toMatchObject([
+            { repoURL: "https://charts.example.com" },
+            { repoURL: "https://own.example.com" }
+        ])
+    })
+
+    it("leaves out an inherited template that holds an expression of the caller", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const caller = {
+            fsPath: join(dir, "helmfile.yaml.gotmpl"),
+            text: [
+                "templates:",
+                "  base:",
+                '    namespace: {{ requiredEnv "NAMESPACE" }}',
+                "helmfiles:",
+                "  - path: web.yaml",
+                "    inherits: [templates]"
+            ].join("\n")
+        }
+        const text =
+            "releases:\n  - name: web\n    chart: ../../charts/dump\n    inherit: [{ template: base }]\n"
         const spec = only(readText(readHelmfile, join(dir, "web.yaml"), text, caller))
         expect(spec.problems).toEqual([
-            "the reader leaves out what inherits: repositories takes from helmfile.yaml"
+            "the reader leaves out the template base of helmfile.yaml.gotmpl, which holds a template expression",
+            "helmfile refuses to inherit the template base, which templates: lacks"
+        ])
+    })
+
+    it("notes a key under inherits: that helmfile refuses", () => {
+        const text = "helmfiles:\n  - path: apps/helmfile.yaml.gotmpl\n    inherits: [repos]\n"
+        expect(helmfileNotes("helmfile.yaml", text)).toEqual([
+            {
+                line: 2,
+                message:
+                    "helmfile refuses repos under inherits:, which takes repositories, helmDefaults, commonLabels, apiVersions, kubeVersion, templates, environments"
+            }
         ])
     })
 

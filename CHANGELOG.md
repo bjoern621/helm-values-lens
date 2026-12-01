@@ -21,6 +21,8 @@
 
 ### Fixed
 
+- A state file run from a `helmfiles:` entry with `inherits:` takes the repositories, `helmDefaults.kubeContext`, common labels and templates of its caller where it lacks its own (named each as left out).
+- A helmfile `helmfiles:` entry with a key under `inherits:` that helmfile refuses, such as `repos`, runs no state file and shows a warning on it that lists the keys helmfile takes (ran the state file).
 - A helmfile values glob such as `values/*.yaml` matches a file that the editor holds unsaved (named the file missing until it got saved).
 - A helmfile values file whose path or glob leads to a folder names the folder in the problems of each release (stopped the reader with `EISDIR`).
 - A values file or a file parameter whose path leads to a folder shows the problem `the path leads to a folder` on its release (dropped the release with `EISDIR`).
