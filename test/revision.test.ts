@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { readApplications } from "../src/argo"
+import { readFluxHelmReleases } from "../src/sources/flux"
 import { checkoutsOf, loadRelease } from "../src/workspace"
 
 const URL = "https://git.example.com/team/web.git"
@@ -56,6 +57,55 @@ spec:
         - values.yaml
 `
 }
+
+/** A Flux GitRepository `web` of the checkout, with `ref` as its `spec.ref` where given. */
+function gitRepository(ref: string | undefined): string {
+    return `apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: web
+  namespace: flux-system
+spec:
+  url: ${URL}
+${ref === undefined ? "" : `  ref: ${ref}\n`}`
+}
+
+const helmRelease = `apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: web
+  namespace: flux-system
+spec:
+  chart:
+    spec:
+      chart: ./chart
+      sourceRef:
+        kind: GitRepository
+        name: web
+`
+
+const helmChart = `apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmChart
+metadata:
+  name: web
+  namespace: flux-system
+spec:
+  chart: ./chart
+  sourceRef:
+    kind: GitRepository
+    name: web
+`
+
+const chartRefRelease = `apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: web
+  namespace: flux-system
+spec:
+  chartRef:
+    kind: HelmChart
+    name: web
+`
 
 describe("targetRevision against the checkout", () => {
     const root = mkdtempSync(join(tmpdir(), "revision-test-"))
@@ -165,6 +215,76 @@ spec:
         expect(problems(text)).toEqual([
             "$values: targetRevision v1.0.0 differs from the branch main checked out in web"
         ])
+    })
+
+    /** The problems of a Flux HelmRelease whose chart comes from the GitRepository `web` with `ref` as its `spec.ref`. */
+    const fluxProblems = (ref: string | undefined, release = helmRelease, checkRevisions = true) =>
+        readFluxHelmReleases(
+            { fsPath: join(root, "release.yaml"), text: release },
+            {
+                files: [
+                    { fsPath: join(root, "repository.yaml"), text: gitRepository(ref) },
+                    { fsPath: join(root, "chart.yaml"), text: helmChart }
+                ],
+                checkoutOf: checkoutsOf(index, { [URL]: web }, [], checkRevisions)
+            }
+        )[0]!.problems ?? []
+
+    it("compares spec.ref of a Flux GitRepository, the strongest field first", () => {
+        expect(fluxProblems("{ branch: main }")).toEqual([])
+        expect(fluxProblems("{ name: refs/heads/main }")).toEqual([])
+        expect(fluxProblems(`{ branch: release-2, commit: ${second} }`)).toEqual([])
+        expect(fluxProblems("{ tag: v1.0.0 }")).toEqual([
+            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+        ])
+        expect(fluxProblems("{ name: refs/tags/v1.0.0 }")).toEqual([
+            "spec.ref.name refs/tags/v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+        ])
+        expect(fluxProblems(`{ branch: main, commit: ${first} }`)).toEqual([
+            `spec.ref.commit ${first} of the GitRepository web differs from the branch main checked out in web`
+        ])
+        expect(fluxProblems("{ branch: main, tag: v1.0.0, semver: 1.0.x }")).toEqual([
+            "spec.ref.semver 1.0.x (v1.0.1) of the GitRepository web differs from the branch main checked out in web"
+        ])
+    })
+
+    it("takes a Flux tag from the tags alone and a version from the tags of three parts", () => {
+        git(web, "branch", "v2", first)
+        git(web, "tag", "v1.1", second)
+        try {
+            expect(fluxProblems("{ tag: v2 }")).toEqual([])
+            expect(fluxProblems("{ branch: v2 }")).toEqual([
+                "spec.ref.branch v2 of the GitRepository web differs from the branch main checked out in web"
+            ])
+            expect(fluxProblems('{ semver: ">=1.0.0" }')).toEqual([
+                "spec.ref.semver >=1.0.0 (v1.0.1) of the GitRepository web differs from the branch main checked out in web"
+            ])
+        } finally {
+            git(web, "branch", "-D", "v2")
+            git(web, "tag", "-d", "v1.1")
+        }
+    })
+
+    it("compares a GitRepository without spec.ref with the branch master", () => {
+        expect(fluxProblems(undefined)).toEqual([])
+        git(web, "branch", "master", first)
+        try {
+            expect(fluxProblems(undefined)).toEqual([
+                "the default branch master of the GitRepository web differs from the branch main checked out in web"
+            ])
+        } finally {
+            git(web, "branch", "-D", "master")
+        }
+    })
+
+    it("compares the GitRepository of a HelmChart that chartRef names", () => {
+        expect(fluxProblems("{ tag: v1.0.0 }", chartRefRelease)).toEqual([
+            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+        ])
+    })
+
+    it("names no Flux problem with the revision check turned off", () => {
+        expect(fluxProblems("{ tag: v1.0.0 }", helmRelease, false)).toEqual([])
     })
 
     it("puts the problem into the release", async () => {

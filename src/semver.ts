@@ -223,3 +223,22 @@ export function maxVersion(
     }
     return best === undefined ? undefined : tagPrefix + best.original
 }
+
+/**
+ * The tag that Flux checks out for `spec.ref.semver` of a GitRepository, as `cloneSemVer` of `fluxcd/pkg` picks it:
+ * the highest tag that meets the constraint, among the tags of three parts such as `v1.2.3`.
+ * Undefined for a constraint that Masterminds refuses or that no tag meets.
+ */
+export function fluxSemverTag(constraint: string, tags: readonly string[]): string | undefined {
+    const constraints = parseConstraints(constraint)
+    if (constraints === undefined) return undefined
+    let best: Version | undefined
+    for (const tag of tags) {
+        // `ParseVersion` of `fluxcd/pkg/version` refuses a tag of fewer parts, such as `v1.2`.
+        if (tag.split(".").length < 3) continue
+        const version = parseVersion(tag)
+        if (version === undefined || !satisfies(version, constraints)) continue
+        if (best === undefined || compareVersions(version, best) > 0) best = version
+    }
+    return best?.original
+}

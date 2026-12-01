@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { basename, dirname, join, normalize } from "node:path"
 import { isMap, isScalar, type Node, type YAMLMap } from "yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
+import { GIT_REPOSITORY_REF_FIELDS, gitRepositoryRefProblem } from "../revision"
 import type { KeySite } from "../yamlPaths"
 import type { SourceContext, SourceReader } from "./types"
 import {
@@ -58,7 +59,7 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         const name = stringAt(metadata, "name") ?? ""
         const namespace = stringAt(metadata, "namespace")
         const targetNamespace = stringAt(spec, "targetNamespace")
-        const { chart, valuesFiles } = chartOf(spec, namespace, context)
+        const { chart, valuesFiles, problems } = chartOf(spec, namespace, context)
         const appLine = lineOf(nodeAt(metadata, "name"), at)
         releases.push({
             id: `${file.fsPath}:${appLine}:${name}`,
@@ -71,7 +72,8 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
                 shortenedName(targetNamespace === undefined ? name : `${targetNamespace}-${name}`),
             namespace: targetNamespace ?? namespace,
             chart,
-            layers: [...valuesFiles, ...valueLayers(file.fsPath, spec, namespace, context, at)]
+            layers: [...valuesFiles, ...valueLayers(file.fsPath, spec, namespace, context, at)],
+            ...(problems === undefined ? {} : { problems })
         })
     }
     return releases
@@ -87,6 +89,8 @@ function shortenedName(name: string): string {
 interface ResolvedChart {
     chart: ChartRef
     valuesFiles: LayerSource[]
+    /** Where the GitRepository of the chart names another revision than its checkout holds. */
+    problems?: string[]
 }
 
 function unresolved(reason: string): ResolvedChart {
@@ -188,9 +192,20 @@ function helmChart(
         if (ignoreMissing && !existsInWorkspace(fsPath, context)) return []
         return [{ kind: "file", label: raw, fsPath, raw }]
     })
+    const head = context.checkoutOf.headOf?.(checkout)
+    const ref = mapAt(mapAt(source.root, "spec"), "ref")
+    const fields = Object.fromEntries(
+        GIT_REPOSITORY_REF_FIELDS.map((field) => [field, String(scalarAt(ref, field) ?? "")])
+    )
+    // Source-controller packages the chart from the revision that `spec.ref` names. A checkout on another revision holds other values.
+    const problem =
+        head === undefined
+            ? undefined
+            : gitRepositoryRefProblem(fields, head, name, basename(checkout))
     return {
         chart: { kind: "directory", dir: normalize(join(checkout, chartName)) },
-        valuesFiles: layers
+        valuesFiles: layers,
+        ...(problem === undefined ? {} : { problems: [problem] })
     }
 }
 

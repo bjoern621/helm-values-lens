@@ -7,7 +7,8 @@
 - An ApplicationSet with a `clusters` generator shows a release for each cluster Secret in the workspace that its selector matches, plus `in-cluster` where Argo CD adds it (showed none).
 - An ApplicationSet with a `templatePatch` shows the value files and values that the patch sets for each element (showed no release).
 - An Argo CD Application, or one that an ApplicationSet generates, whose `targetRevision` names another branch, tag or commit than its checkout holds shows a problem, such as `targetRevision v1.2.0 differs from the branch main checked out in web` (showed the values of the checkout as those of the release).
-- The setting `helmValuesLens.diagnostics.revision` turns off the problem for a `targetRevision` that differs from the checkout.
+- A Flux HelmRelease whose chart comes from a GitRepository with a `spec.ref` that names another branch, tag or commit than the checkout holds shows a problem, such as `spec.ref.tag v1.2.0 of the GitRepository web differs from the branch main checked out in web` (showed the values of the checkout as those of the release).
+- The setting `helmValuesLens.diagnostics.revision` turns off the problem for a `targetRevision` or `spec.ref` that differs from the checkout.
 - A path in `helmValuesLens.releases` or `helmValuesLens.repositories` may start with `${workspaceFolder}` or `${workspaceFolder:api}`.
 
 ### Changed
