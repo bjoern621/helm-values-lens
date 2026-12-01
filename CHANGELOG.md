@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- A packaged dependency of a packaged dependency in a folder with a long path loads (stopped the release with `ENAMETOOLONG`).
 - A chart version range such as `0.*`, or no version, downloads the newest matching version once a day and on `Reload Releases` (stayed at the version of its first download).
 - A chart from a Helm repository that `helm repo add` lists downloads with the credentials and TLS files of that entry (downloaded without them, which a private repository refused with `401 Unauthorized`).
 - A helmfile release whose chart comes from a repository with a template expression in its URL, such as `{{ requiredEnv "REPO" }}`, names that expression as the reason its chart stays unresolved (looked the chart up at a broken URL).

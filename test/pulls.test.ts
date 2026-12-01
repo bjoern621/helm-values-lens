@@ -336,3 +336,17 @@ describe("helm 3, whose repo update exits with 0 where the index did not downloa
         )
     })
 })
+
+describe("a chart whose cache folder name would run past the limit of the file system", () => {
+    it("downloads into a shortened folder", async () => {
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const long: ChartRef = {
+            ...ref,
+            repoURL: `registry.example.com/${"team/".repeat(60)}charts`
+        }
+        await expect(chart.chartDir(long, cacheDir, FAILING_HELM)).rejects.toThrow(
+            "web 1.0.0 did not download"
+        )
+    })
+})

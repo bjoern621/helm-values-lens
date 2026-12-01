@@ -650,6 +650,16 @@ function unpackedDependency(archive: string, cacheDir: string): string | undefin
     return target
 }
 
+/**
+ * The longest folder name in the cache, below the 255 bytes that common file systems take.
+ * The name of a dependency of a dependency holds the path of its parent's folder in the cache.
+ */
+const MAX_NAME_LENGTH = 200
+
+/** A folder name for `text`. A longer one keeps its start and ends on a hash of the whole text. */
 function safeName(text: string): string {
-    return text.replace(/^[a-z]+:\/\//, "").replace(/[^\w.-]+/g, "_")
+    const name = text.replace(/^[a-z]+:\/\//, "").replace(/[^\w.-]+/g, "_")
+    if (name.length <= MAX_NAME_LENGTH) return name
+    const hash = createHash("sha256").update(text).digest("hex").slice(0, 16)
+    return `${name.slice(0, MAX_NAME_LENGTH - hash.length - 1)}_${hash}`
 }
