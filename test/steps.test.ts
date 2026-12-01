@@ -102,6 +102,16 @@ describe("the step that the status bar names", () => {
         expect(steps.tooltip()).toEqual(["api: rendering for 1 s"])
     })
 
+    it("names a range that resolves and counts it as a downloaded chart", () => {
+        const range: Activity = { kind: "resolve", name: "web ^1.2.0" }
+        steps.start(range)
+        vi.advanceTimersByTime(STEP_SHOW_DELAY_MS)
+        expect(steps.label()).toBe("Resolving web ^1.2.0")
+        expect(steps.tooltip()).toEqual(["web ^1.2.0: resolving for 1 s"])
+        steps.end(range)
+        expect(steps.tooltip()).toEqual(["Downloaded 1 chart and rendered 0 releases so far."])
+    })
+
     it("moves the times in the tooltip on while a step runs", () => {
         steps.start(web)
         const before = changes

@@ -571,10 +571,10 @@ export async function loadRelease(
     return release
 }
 
-/** A step of discovery that calls helm and can take seconds: a chart that downloads or a release that renders. */
+/** A step of discovery that calls helm and can take seconds: a chart that downloads, a version range that resolves or a release that renders. */
 export interface Activity {
-    kind: "download" | "render"
-    /** The chart and its version for a download, such as `web 1.2.0`. The title of the release for a render. */
+    kind: "download" | "resolve" | "render"
+    /** The chart and its version for a download or a range, such as `web 1.2.0` or `web ^1.2.0`. The title of the release for a render. */
     name: string
 }
 
@@ -661,7 +661,8 @@ export async function discover(
                 readText,
                 charts,
                 options.log,
-                (name, download) => track({ kind: "download", name }, download)
+                (name, download, resolving) =>
+                    track({ kind: resolving ? "resolve" : "download", name }, download)
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true

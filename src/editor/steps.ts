@@ -63,8 +63,8 @@ export class Steps {
         if (index === -1) return
         const now = Date.now()
         const [step] = this.running.splice(index, 1)
-        if (activity.kind === "download") this.downloaded++
-        else this.rendered++
+        if (activity.kind === "render") this.rendered++
+        else this.downloaded++
         if (now - step!.started >= STEP_SHOW_DELAY_MS) {
             this.held = { label: stepLabel(activity), ended: now }
             this.later(STEP_HOLD_MS)
@@ -106,7 +106,7 @@ export class Steps {
         const now = Date.now()
         const lines = this.running.map(
             ({ activity, started }) =>
-                `${activity.name}: ${activity.kind === "download" ? "downloading" : "rendering"} for ${seconds(now - started)}`
+                `${activity.name}: ${STEP_VERBS[activity.kind].toLowerCase()} for ${seconds(now - started)}`
         )
         if (this.downloaded + this.rendered > 0)
             lines.push(
@@ -147,10 +147,16 @@ export function progressTooltip({ kind, done, total }: Progress): string {
         : `Rendered ${done} of ${total} Helm releases with helm template.`
 }
 
+const STEP_VERBS: Record<Activity["kind"], string> = {
+    download: "Downloading",
+    resolve: "Resolving",
+    render: "Rendering"
+}
+
 function stepLabel({ kind, name }: Activity): string {
     const short =
         name.length > STEP_NAME_MAX_CHARS ? `${name.slice(0, STEP_NAME_MAX_CHARS - 1)}…` : name
-    return `${kind === "download" ? "Downloading" : "Rendering"} ${short}`
+    return `${STEP_VERBS[kind]} ${short}`
 }
 
 function seconds(ms: number): string {

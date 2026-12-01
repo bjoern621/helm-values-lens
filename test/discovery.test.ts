@@ -620,6 +620,35 @@ spec:
             ])
             expect(await reported(dir, "false")).toEqual([])
         })
+
+        it("reports a range as resolving under the range as written, since helm names the version once the pull ends", async () => {
+            const { dir } = workspace(
+                "range-reported",
+                "registry.example.com/charts",
+                "https://git.example.com/team/web.git",
+                "",
+                "^1.0.0"
+            )
+            expect(await reported(dir, pullingHelm)).toEqual([
+                "start resolve web ^1.0.0",
+                "end resolve web ^1.0.0"
+            ])
+            expect(await reported(dir, pullingHelm)).toEqual([])
+        })
+
+        it("reports a chart without a version as resolving its latest version", async () => {
+            const { dir } = workspace(
+                "latest-reported",
+                "registry.example.com/charts",
+                "https://git.example.com/team/web.git",
+                "",
+                '""'
+            )
+            expect(await reported(dir, pullingHelm)).toEqual([
+                "start resolve web (latest)",
+                "end resolve web (latest)"
+            ])
+        })
     })
 })
 

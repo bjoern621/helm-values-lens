@@ -125,9 +125,9 @@ export async function chartDir(
         )
     let pull = pulls.get(target)
     if (pull === undefined) {
-        pull = loggedPull(ref, target, helmPath, log, onDownload).finally(() =>
-            pulls.delete(target)
-        )
+        pull = loggedPull(ref, target, helmPath, log, (download) =>
+            onDownload?.(`${ref.chart} ${ref.version}`, download, false)
+        ).finally(() => pulls.delete(target))
         pulls.set(target, pull)
     }
     await pull
@@ -136,8 +136,11 @@ export async function chartDir(
 
 type RepositoryChart = { repoURL: string; chart: string; version: string }
 
-/** Gets each call of `helm pull` with the chart and its version, such as `web 1.2.0`. A chart in the cache or a remembered failure calls none. */
-export type OnDownload = (chart: string, download: Promise<unknown>) => void
+/**
+ * Gets each call of `helm pull` with the chart and its version, such as `web 1.2.0`. A chart in the cache or a remembered failure calls none.
+ * A range gets `resolving` and its name as written, such as `web ^1.2.0` or `web (latest)`, since helm resolves it and downloads in one call.
+ */
+export type OnDownload = (chart: string, download: Promise<unknown>, resolving: boolean) => void
 
 /** The folder that holds the download of one version of a chart, or of a range in the cache from before ranges resolved. */
 function versionFolder(cacheDir: string, ref: RepositoryChart): string {
@@ -211,7 +214,13 @@ async function resolveRange(
     log: Log,
     onDownload: OnDownload | undefined
 ): Promise<string> {
-    await loggedPull(ref, target, helmPath, log, onDownload)
+    await loggedPull(ref, target, helmPath, log, (download) =>
+        onDownload?.(
+            `${ref.chart} ${ref.version === "" ? "(latest)" : ref.version}`,
+            download,
+            true
+        )
+    )
     const cacheDir = dirname(target)
     const version = String(chartMeta(join(target, ref.chart)).version ?? "")
     moveToVersionFolder(target, cacheDir, { ...ref, version })
@@ -280,7 +289,7 @@ async function loggedPull(
     target: string,
     helmPath: string,
     log: Log,
-    onDownload: OnDownload | undefined
+    onPull: (pull: Promise<string>) => void
 ): Promise<string> {
     const cacheDir = dirname(target)
     const name = `${ref.chart} ${ref.version}`
@@ -288,7 +297,7 @@ async function loggedPull(
     log.info(`Pulling ${name} from ${ref.repoURL}`)
     try {
         const pull = pullChart(ref, target, helmPath)
-        onDownload?.(name.trim(), pull)
+        onPull(pull)
         const dir = await pull
         log.info(`Pulled ${name} in ${durationSince(started)}`)
         if (failedPulls.delete(target)) writeFailures(cacheDir)
