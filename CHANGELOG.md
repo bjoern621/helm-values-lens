@@ -31,6 +31,7 @@
 - A `repoURL` ending in `.git/` finds its checkout (found none).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).
 - A Kustomize chart without `releaseName` renders as `release-name`, as `kustomize build` names it, or as its `nameTemplate` (rendered as the name of the chart).
+- An Argo CD Application that a dependency packaged under `charts/` renders shows up as a release, with its hints on the lines of its template (showed no release).
 
 ## v1.14.0 (2026-12-01)
 

@@ -198,8 +198,8 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
     }
 }
 
-/** Whether a template of the chart at `dir` holds an Argo CD Application. */
-export function rendersApplications(dir: string): boolean {
+/** Whether a template of the chart or of one of its dependencies holds an Argo CD Application. */
+export function rendersApplications(chart: LoadedChart): boolean {
     const walk = (folder: string): boolean => {
         if (!existsSync(folder)) return false
         for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -209,7 +209,9 @@ export function rendersApplications(dir: string): boolean {
         }
         return false
     }
-    return walk(join(dir, "templates"))
+    return [chart.dir, ...chart.dependencies.map((dependency) => dependency.dir)].some((dir) =>
+        walk(join(dir, "templates"))
+    )
 }
 
 function holdsApplication(text: string): boolean {
@@ -602,7 +604,7 @@ export async function discover(
         discovery.releases.push(release)
         if (depth >= MAX_APPLICATION_DEPTH) return []
         const dir = release.chart.dir
-        if (!rendersApps.has(dir)) rendersApps.set(dir, rendersApplications(dir))
+        if (!rendersApps.has(dir)) rendersApps.set(dir, rendersApplications(release.chart))
         if (rendersApps.get(dir) !== true) return []
         let rendered = options.renders?.get(spec.id)
         try {
@@ -677,7 +679,7 @@ export function renderedApplications(
         if (!holdsApplication(body)) continue
         const source = /^# Source: [^/\n]+\/(.+)$/m.exec(body)?.[1]
         const templateFile =
-            source === undefined ? parent.spec.appFile : join(parent.chart.dir, source)
+            source === undefined ? parent.spec.appFile : sourceFile(parent.chart, source)
         const rendered = readApplications(templateFile, body, checkoutOf)
         let shape = shapes.get(templateFile)
         if (shape === undefined) {
@@ -700,6 +702,19 @@ export function renderedApplications(
         }
     }
     return specs
+}
+
+/**
+ * Finds the template file that a `# Source:` line names, by its path below the chart, such as `charts/argo/templates/web.yaml`.
+ * Helm names a dependency by its alias or its name.
+ * The folder of a dependency may sit in the cache, unpacked from `charts/*.tgz`, or in `charts/` under another name.
+ */
+function sourceFile(chart: LoadedChart, source: string): string {
+    const [, key, rest] = /^charts\/([^/]+)\/(.+)$/.exec(source) ?? []
+    const dependency = chart.dependencies.find((each) => each.key === key)
+    return dependency === undefined || rest === undefined
+        ? join(chart.dir, source)
+        : join(dependency.dir, rest)
 }
 
 function templateApplications(templateFile: string, readText: ReadText): ReleaseSpec[] {

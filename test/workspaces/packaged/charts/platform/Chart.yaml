@@ -1,0 +1,7 @@
+apiVersion: v2
+name: platform
+version: 1.0.0
+dependencies:
+  - name: apps
+    version: 0.1.0
+    alias: argo

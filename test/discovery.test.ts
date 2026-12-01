@@ -18,6 +18,8 @@ import { hasHelm, oursAndHelms } from "./helmValues"
 
 /** A GitOps repository whose remote the workspace does not know: two clusters render a platform chart, which renders one Application per cluster. */
 const GITOPS = join(__dirname, "workspaces", "gitops")
+/** A chart whose dependency, packaged as `charts/apps-0.1.0.tgz` under the alias `argo`, renders an Application. */
+const PACKAGED = join(__dirname, "workspaces", "packaged")
 const CACHE = join(homedir(), ".cache", "helm-values-lens")
 
 describe("templateSkeleton", () => {
@@ -178,6 +180,24 @@ describe.skipIf(!hasHelm)("discover", () => {
             const { ours, helm } = oursAndHelms(release)
             expect(ours, release.spec.id).toEqual(helm)
         }
+    })
+})
+
+describe.skipIf(!hasHelm)("discover with a packaged dependency", () => {
+    it("points the keys of an Application from charts/*.tgz at the lines of its unpacked template", async () => {
+        const discovery = await discover([PACKAGED], CACHE, "helm")
+        expect(discovery.failures).toEqual([])
+        const platform = discovery.releases.find((release) => release.spec.name === "platform")!
+        const web = discovery.releases.find((release) => release.spec.name === "web-staging")
+        expect(web?.spec.parent?.name).toBe("platform")
+        const template = join(platform.chart.dependencies[0]!.dir, "templates", "web.yaml")
+        expect(web!.spec.appFile).toBe(template)
+        expect(web!.spec.appLine).toBe(3)
+        const layer = web!.spec.layers.find((source) => source.label === "helm.valuesObject")!
+        expect(layer.kind === "object" && layer.sites.get(pathKey(["replicas"]))?.key).toEqual({
+            line: 13,
+            column: 8
+        })
     })
 })
 
