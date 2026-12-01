@@ -1,0 +1,6 @@
+environments:
+  default:
+    values:
+      - region: eu
+        tier: frontend
+      - values/zone.yaml

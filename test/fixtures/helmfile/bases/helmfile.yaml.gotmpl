@@ -1,0 +1,14 @@
+environments:
+  default:
+    values:
+      - tier: backend
+        owner: team-a
+---
+bases:
+  - common/environments.yaml
+  - common/web.yaml.gotmpl
+releases:
+  - name: api
+    chart: ../../charts/dump
+    values:
+      - values/release.yaml.gotmpl

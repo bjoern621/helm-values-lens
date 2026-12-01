@@ -18,6 +18,7 @@ import { oursAndHelms } from "./helmValues"
 const HELMFILE = join(FIXTURES, "helmfile", "helmfile.yaml")
 const HELMFILE_ENVIRONMENTS = join(FIXTURES, "helmfile", "envs", "helmfile.yaml.gotmpl")
 const HELMFILE_STATE = join(FIXTURES, "helmfile", "state", "helmfile.yaml.gotmpl")
+const HELMFILE_BASES = join(FIXTURES, "helmfile", "bases", "helmfile.yaml.gotmpl")
 const FLUX_RELEASE = join(FIXTURES, "flux", "release.yaml")
 const KUSTOMIZATION = join(FIXTURES, "kustomize", "kustomization.yaml")
 
@@ -411,6 +412,48 @@ describe("readHelmfile", () => {
         }
         expect(value("helmfile.yaml.gotmpl")).toBe("default")
         expect(value("helmfile.yaml")).toBe("{{ .Environment.Name }}")
+    })
+
+    it("reads the releases and environment values of each base before those of the part", () => {
+        const [web, api] = read(readHelmfile, HELMFILE_BASES)
+        const base = join(FIXTURES, "helmfile", "bases", "common", "web.yaml.gotmpl")
+        expect(web).toMatchObject({ id: `${base}:1:web`, appFile: base, namespace: "team-a" })
+        expect(api).toMatchObject({ appFile: HELMFILE_BASES })
+        const release = layer(web!, "values/release.yaml.gotmpl")
+        expect(release).toMatchObject({
+            fsPath: join(FIXTURES, "helmfile", "bases", "values", "release.yaml.gotmpl"),
+            text: "release: web\nregion: eu\ntier: frontend\nzone: eu-1\nowner: team-a\n"
+        })
+    })
+
+    it("turns a release into one per environment that a base names", () => {
+        const dir = join(FIXTURES, "helmfile", "environments-base")
+        const base: WorkspaceFile = {
+            fsPath: join(dir, "environments.yaml"),
+            text: "environments:\n  dev:\n    values:\n      - region: eu\n  prod:\n    values:\n      - region: us\n"
+        }
+        const text =
+            "bases:\n  - environments.yaml\n---\nreleases:\n  - name: web\n    namespace: {{ .Values.region }}\n    chart: ../../charts/app\n"
+        const specs = readText(readHelmfile, join(dir, "helmfile.yaml.gotmpl"), text, base)
+        expect(specs.map((spec) => [spec.name, spec.namespace])).toEqual([
+            ["web (dev)", "eu"],
+            ["web (prod)", "us"]
+        ])
+    })
+
+    it("names a base that helmfile cannot read", () => {
+        const dir = join(FIXTURES, "helmfile", "nested")
+        const base: WorkspaceFile = {
+            fsPath: join(dir, "base.yaml.gotmpl"),
+            text: "bases:\n  - other.yaml\n---\nreleases:\n  - name: web\n    namespace: {{ .Values.region }}\n    chart: ../../charts/app\n"
+        }
+        const text = "bases:\n  - base.yaml.gotmpl\n  - absent.yaml\n"
+        const spec = only(readText(readHelmfile, join(dir, "helmfile.yaml"), text, base))
+        expect(spec.problems).toEqual([
+            "helmfile refuses the base other.yaml inside a base",
+            "the base absent.yaml does not exist"
+        ])
+        expect(spec.namespace).toBe("{{ .Values.region }}")
     })
 
     it("renders the release fields in valuesTemplate and setTemplate", () => {
@@ -855,6 +898,13 @@ describe("the layers render as the tool renders them", () => {
             )
         }
     )
+
+    it.skipIf(!hasHelmfile)("for helmfile template with bases", async () => {
+        const args = ["-f", HELMFILE_BASES, "template", "--skip-deps"]
+        expect(await renderedByHelm(read(readHelmfile, HELMFILE_BASES))).toEqual(
+            renderedByTool("helmfile", args)
+        )
+    })
 
     it.skipIf(!hasKustomize)("for kustomize build --enable-helm", async () => {
         const args = [

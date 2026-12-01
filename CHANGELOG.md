@@ -42,6 +42,8 @@
 - A Helmfile template reads `.StateValues`, `.Environment.Values`, `default`, `quote`, `get` and `toJson` (left the layer unread).
 - A Helmfile values file ending in `.gotmpl` reads `.Release.Labels`, `.Release.Chart` and the values of the state file (left the layer unread).
 - A Helmfile state file split by `---` takes the releases of the last part that lists any, as Helmfile does (showed the releases of every part).
+- A Helmfile state file with `bases:` shows the releases, environments and values of each base, as Helmfile merges them (left the bases out).
+- A Helmfile base that does not exist, or that names a base of its own, shows a problem on each release (left the base out without a word).
 - A Helmfile `set` entry in a state file without `.gotmpl` passes `{{ }}` as written, as Helmfile does (rendered it).
 - The problem of a Helmfile layer that the trace leaves out names why, such as "which reads the environment variable REGION" or "which fails, since nothing sets .Values.region".
 - A Flux `targetPath` value with a bare comma, such as `a,replicas=2`, sets both values, as Flux hands them to Helm (showed the text).

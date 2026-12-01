@@ -1,0 +1,6 @@
+releases:
+  - name: web
+    namespace: {{ .Values.owner }}
+    chart: ../../charts/dump
+    values:
+      - values/release.yaml.gotmpl

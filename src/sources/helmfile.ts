@@ -60,7 +60,7 @@ const LEFT_OUT = "which the trace leaves out"
  */
 export const readHelmfile: SourceReader = (file, context) => {
     if (!isHelmfile(file.fsPath)) return []
-    const rendered = environmentNames(file).map((environment) => ({
+    const rendered = environmentNames(file, context).map((environment) => ({
         environment,
         releases: readState(file, context, environment)
     }))
@@ -109,19 +109,29 @@ function partsOf(text: string): Part[] {
     return parts
 }
 
-/** The keys of `environments:` across every part of the state file, or `default` if it names none. */
-function environmentNames(file: WorkspaceFile): string[] {
+/** The keys of `environments:` across every part of the state file and of its bases, or `default` if they name none. */
+function environmentNames(file: WorkspaceFile, context: SourceContext): string[] {
     const names = new Set<string>()
-    for (const part of partsOf(file.text)) {
-        const text = isTemplated(file.fsPath)
-            ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
-            : part.text
-        for (const root of mapDocuments(text).roots) {
-            const environments = mapAt(root, "environments")
-            for (const pair of environments?.items ?? [])
-                if (isScalar(pair.key)) names.add(String(pair.key.value))
+    const add = (text: string, fsPath: string, withBases: boolean) => {
+        for (const part of partsOf(text)) {
+            const rendered = isTemplated(fsPath)
+                ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
+                : part.text
+            for (const root of mapDocuments(rendered).roots) {
+                const environments = mapAt(root, "environments")
+                for (const pair of environments?.items ?? [])
+                    if (isScalar(pair.key)) names.add(String(pair.key.value))
+                if (!withBases) continue
+                for (const base of itemsAt(root, "bases")) {
+                    if (!isScalar(base) || typeof base.value !== "string") continue
+                    const path = join(dirname(file.fsPath), base.value)
+                    const baseText = readWorkspaceText(path, context)
+                    if (baseText !== undefined) add(baseText, path, false)
+                }
+            }
         }
     }
+    add(file.text, file.fsPath, true)
     return names.size === 0 ? [DEFAULT_ENVIRONMENT] : [...names]
 }
 
@@ -163,6 +173,7 @@ interface Environment {
 interface State {
     file: WorkspaceFile
     context: SourceContext
+    /** The folder of the state file, which every path of the state file and of its bases starts from. */
     dir: string
     environment: Environment
     /** The expressions that stayed unrendered, by the index in their placeholder, shared by every text of the state file. */
@@ -170,12 +181,36 @@ interface State {
     repositories: Map<string, Repository>
     missingFileHandler: string | undefined
     commonLabels: Record<string, string>
+    /** What keeps helmfile from reading the state file as the reader does, for each of its releases. */
+    problems: string[]
 }
 
-/** A release entry with the positions of the part that holds it. */
+/** A release entry with the file and the positions of the part that holds it. */
 interface Placed {
     entry: YAMLMap
+    file: WorkspaceFile
     at: At
+}
+
+/** What one part of a state file adds, before its values get loaded. */
+interface Content {
+    releases: Placed[]
+    /** The entries of `values:`. */
+    defaults: Node[]
+    /** The entries of `environments.<name>.values`. */
+    environmentValues: Node[]
+    environmentHandler: string | undefined
+    kubeContext: string | undefined
+}
+
+function emptyContent(): Content {
+    return {
+        releases: [],
+        defaults: [],
+        environmentValues: [],
+        environmentHandler: undefined,
+        kubeContext: undefined
+    }
 }
 
 /**
@@ -202,17 +237,13 @@ function readState(
         unread: [],
         repositories: new Map(),
         missingFileHandler: undefined,
-        commonLabels: {}
+        commonLabels: {},
+        problems: []
     }
-    const positions = positionsOf(file.text)
     let releases: Placed[] = []
-    for (const part of partsOf(file.text)) {
-        const rendered = isTemplated(file.fsPath)
-            ? render(state, part.text, stateData(state))
-            : { text: part.text, sourceOffset: (offset: number) => offset }
-        const at: At = (offset) => positions(part.start + rendered.sourceOffset(offset))
-        const own = readPart(state, mapDocuments(rendered.text).roots, at)
-        if (own.length > 0) releases = own
+    for (const content of partContents(state, file, true)) {
+        loadContent(state, content)
+        if (content.releases.length > 0) releases = content.releases
     }
     return releases.flatMap((placed) => {
         if (scalarAt(placed.entry, "installed") === false) return []
@@ -220,13 +251,40 @@ function readState(
     })
 }
 
-/** Reads the repositories, the values and the environment of one part and returns its releases. */
-function readPart(state: State, roots: YAMLMap[], at: At): Placed[] {
-    const releases: Placed[] = []
-    const defaults: Node[] = []
-    const environmentValues: Node[] = []
-    let environmentHandler: string | undefined
-    let kubeContext: string | undefined
+/**
+ * Renders each part of `file` and reads what it adds.
+ * Each part yields its content before the next part renders, to let `readState` load its values first.
+ */
+function* partContents(state: State, file: WorkspaceFile, withBases: boolean): Generator<Content> {
+    const positions = positionsOf(file.text)
+    for (const part of partsOf(file.text)) {
+        const rendered = isTemplated(file.fsPath)
+            ? render(state, part.text, stateData(state))
+            : { text: part.text, sourceOffset: (offset: number) => offset }
+        const at: At = (offset) => positions(part.start + rendered.sourceOffset(offset))
+        yield partContent(state, mapDocuments(rendered.text).roots, file, at, withBases)
+    }
+}
+
+/**
+ * Reads the repositories, the values, the environment and the releases of one part.
+ * The bases that the part names come first, as `loadBases` of helmfile merges them.
+ */
+function partContent(
+    state: State,
+    roots: YAMLMap[],
+    file: WorkspaceFile,
+    at: At,
+    withBases: boolean
+): Content {
+    const content = emptyContent()
+    for (const root of roots) {
+        for (const node of itemsAt(root, "bases")) {
+            const base = isScalar(node) ? restored(state, String(node.value)) : "a base"
+            if (withBases) addContent(content, baseContent(state, base))
+            else state.problems.push(`helmfile refuses the base ${base} inside a base`)
+        }
+    }
     for (const root of roots) {
         for (const repository of mapsAt(root, "repositories") ?? []) {
             const name = stringAt(repository, "name")
@@ -239,24 +297,67 @@ function readPart(state: State, roots: YAMLMap[], at: At): Placed[] {
         state.missingFileHandler = stringAt(root, "missingFileHandler") ?? state.missingFileHandler
         const labels = nodeAt(root, "commonLabels")
         if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels.toJSON()))
-        defaults.push(...itemsAt(root, "values"))
         const spec = mapAt(mapAt(root, "environments"), state.environment.name)
-        environmentValues.push(...itemsAt(spec, "values"))
         for (const secret of itemsAt(spec, "secrets"))
             state.environment.incomplete ??= `helm-secrets decrypts ${textOf(secret)}`
-        environmentHandler = stringAt(spec, "missingFileHandler") ?? environmentHandler
-        kubeContext = stringAt(spec, "kubeContext") ?? kubeContext
-        for (const entry of mapsAt(root, "releases") ?? []) releases.push({ entry, at })
+        addContent(content, {
+            releases: (mapsAt(root, "releases") ?? []).map((entry) => ({ entry, file, at })),
+            defaults: itemsAt(root, "values"),
+            environmentValues: itemsAt(spec, "values"),
+            environmentHandler: stringAt(spec, "missingFileHandler"),
+            kubeContext: stringAt(spec, "kubeContext")
+        })
     }
+    return content
+}
+
+/** Appends the lists of `added` to `content`, and lets each field that `added` sets win. */
+function addContent(content: Content, added: Content): void {
+    content.releases.push(...added.releases)
+    content.defaults.push(...added.defaults)
+    content.environmentValues.push(...added.environmentValues)
+    content.environmentHandler = added.environmentHandler ?? content.environmentHandler
+    content.kubeContext = added.kubeContext ?? content.kubeContext
+}
+
+/**
+ * Reads a base as helmfile does: each part renders with the environment of the parts of its own before it.
+ * Its paths start from the folder of the state file that names it.
+ * The environment of the state file stays as it was, since helmfile loads the values of the base again with those of the part.
+ */
+function baseContent(state: State, base: string): Content {
+    const content = emptyContent()
+    const fsPath = normalize(isAbsolute(base) ? base : join(state.dir, base))
+    const text =
+        unrenderedIn(state, base) === undefined
+            ? readWorkspaceText(fsPath, state.context)
+            : undefined
+    if (text === undefined) {
+        state.problems.push(`the base ${base} does not exist`)
+        return content
+    }
+    const environment = state.environment
+    state.environment = { ...environment }
+    let releases: Placed[] = []
+    for (const part of partContents(state, { fsPath, text }, false)) {
+        loadContent(state, part)
+        addContent(content, { ...part, releases: [] })
+        if (part.releases.length > 0) releases = part.releases
+    }
+    state.environment = environment
+    return { ...content, releases }
+}
+
+/** Loads the values of a part into the environment, as `LoadEnvValues` of helmfile does. */
+function loadContent(state: State, content: Content): void {
     // Both lists render with the environment of the parts before this one.
     const data = stateData(state)
-    const values = loadValues(state, environmentValues, environmentHandler, data)
-    const added = loadValues(state, defaults, "Error", data)
+    const values = loadValues(state, content.environmentValues, content.environmentHandler, data)
+    const added = loadValues(state, content.defaults, "Error", data)
     const environment = state.environment
     environment.values = merged(environment.values, values)
     environment.defaults = merged(environment.defaults, added)
-    environment.kubeContext = kubeContext ?? environment.kubeContext
-    return releases
+    environment.kubeContext = content.kubeContext ?? environment.kubeContext
 }
 
 function itemsAt(map: YAMLMap | undefined, key: string): Node[] {
@@ -490,8 +591,8 @@ function releaseFields(state: State, entry: YAMLMap): ReleaseFields {
     return fields
 }
 
-function readRelease(state: State, { entry, at }: Placed): ReleaseSpec {
-    const { file } = state
+function readRelease(state: State, placed: Placed): ReleaseSpec {
+    const { entry, file, at } = placed
     const release = releaseFields(state, entry)
     const name = restored(state, release.Name)
     const appLine = lineOf(nodeAt(entry, "name"), at)
@@ -504,7 +605,8 @@ function readRelease(state: State, { entry, at }: Placed): ReleaseSpec {
         releaseName: name,
         namespace: release.Namespace === "" ? undefined : restored(state, release.Namespace),
         chart: chartOf(state, release.Chart, release.ChartVersion),
-        layers: valueLayers(state, entry, at, releaseData(state, release))
+        layers: valueLayers(state, placed, releaseData(state, release)),
+        ...(state.problems.length > 0 && { problems: [...state.problems] })
     }
 }
 
@@ -534,10 +636,11 @@ function chartOf(state: State, chart: string, version: string): ChartRef {
     return { kind: "unresolved", reason: `no repository ${parts[0]} under repositories:` }
 }
 
-function valueLayers(state: State, entry: YAMLMap, at: At, data: TemplateData): LayerSource[] {
+function valueLayers(state: State, placed: Placed, data: TemplateData): LayerSource[] {
+    const { entry, file, at } = placed
     const handler = stringAt(entry, "missingFileHandler") ?? state.missingFileHandler ?? "Error"
     const layers: LayerSource[] = []
-    const reading: Reading = { state, at, data, handler }
+    const reading: Reading = { state, file, at, data, handler }
     itemsAt(entry, "valuesTemplate").forEach((node, index) =>
         layers.push(...valuesEntry(reading, node, `valuesTemplate[${index}]`, true))
     )
@@ -576,6 +679,8 @@ function valueLayers(state: State, entry: YAMLMap, at: At, data: TemplateData): 
 /** What reading the layers of one release needs. */
 interface Reading {
     state: State
+    /** The file that holds the release, which a base may hold in place of the state file. */
+    file: WorkspaceFile
     at: At
     /** The fields that the release pass renders with. */
     data: TemplateData
@@ -591,7 +696,7 @@ function valuesEntry(
 ): LayerSource[] {
     const { state, at, data } = reading
     if (isMap(node)) {
-        const layer = objectLayer(label, state.file.fsPath, node, at)
+        const layer = objectLayer(label, reading.file.fsPath, node, at)
         if (layer.kind !== "object") return [layer]
         // Helmfile renders a map under `valuesTemplate`. It passes a map under `values` as it stands.
         if (template) layer.data = renderedData(state, layer.data, data)
@@ -731,7 +836,7 @@ function parametersLayer(reading: Reading, label: string, settings: Setting[]): 
         {
             kind: "parameters",
             label,
-            fsPath: reading.state.file.fsPath,
+            fsPath: reading.file.fsPath,
             parameters: settings.map(({ parameter }) => parameter),
             sites
         }
