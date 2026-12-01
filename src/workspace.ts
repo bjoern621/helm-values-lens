@@ -16,7 +16,7 @@ import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
-import { isInside, sameFile } from "./paths"
+import { isInside, sameFile, workspacePath } from "./paths"
 import { publishedBy } from "./publisher"
 import { firstLine } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
@@ -522,8 +522,14 @@ function publishes(
     return projects.some((project) => publishedBy(repoURL, project))
 }
 
-/** Finds the chart of the workspace that takes the place of a chart from a chart repository whose download failed. */
-export type StandIn = (repoURL: string, chart: string) => WorkspaceChart | undefined
+/**
+ * Finds the chart of the workspace that takes the place of a chart from a chart repository whose download failed.
+ * `folder` names the folder of that chart in a problem.
+ */
+export type StandIn = (
+    repoURL: string,
+    chart: string
+) => { chart: WorkspaceChart; folder: string } | undefined
 
 /**
  * Loads the chart of a release and merges its layers. `charts` keeps each chart that got loaded, by folder.
@@ -545,10 +551,11 @@ export async function loadRelease(
     } catch (error) {
         const ref = spec.chart
         if (ref.kind !== "repository") throw error
-        const local = standIn(ref.repoURL, ref.chart)
-        if (local === undefined) throw error
+        const found = standIn(ref.repoURL, ref.chart)
+        if (found === undefined) throw error
+        const { chart: local, folder } = found
         dir = local.dir
-        fallback = `${firstLine(error)}. The trace uses the chart ${local.name} ${local.version} from ${local.dir} in its place.`
+        fallback = `${firstLine(error)}. The trace uses the chart ${local.name} ${local.version} from ${folder} in its place.`
     }
     let chart = charts.get(dir)
     if (chart === undefined) {
@@ -606,10 +613,12 @@ export async function discover(
     const charts = options.charts ?? new Map<string, LoadedChart>()
     const { specs, index, checkoutOf } = discoverSpecs(roots, options)
     // A chart of the same name from another project may hold other templates. A failed download falls back to a chart of the project that publishes the repository alone, as `preferWorkspaceCharts` takes one.
-    const standIn: StandIn = (repoURL, name) =>
-        index.charts.find(
-            (chart) => chart.name === name && publishes(chart, repoURL, index, checkoutOf)
+    const standIn: StandIn = (repoURL, name) => {
+        const chart = index.charts.find(
+            (each) => each.name === name && publishes(each, repoURL, index, checkoutOf)
         )
+        return chart === undefined ? undefined : { chart, folder: workspacePath(chart.dir, roots) }
+    }
     const discovery: Discovery = {
         releases: [],
         failures: [],

@@ -1,4 +1,4 @@
-import { posix, win32 } from "node:path"
+import { basename, join, posix, relative, win32 } from "node:path"
 
 /**
  * True if `a` and `b` name the same file. False where either is undefined.
@@ -20,4 +20,18 @@ export function isInside(child: string, dir: string, platform: string = process.
     const fold = (each: string) => (platform === "win32" ? each.toLowerCase() : each)
     const rel = path.relative(fold(dir), fold(child))
     return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
+}
+
+/**
+ * Names a path from the workspace folder that holds it, as `asRelativePath` of VS Code does.
+ * In a workspace of several folders the name starts with the name of that folder.
+ * A path outside every workspace folder stays absolute.
+ */
+export function workspacePath(fsPath: string, roots: readonly string[]): string {
+    const root = roots
+        .filter((each) => sameFile(fsPath, each) || isInside(fsPath, each))
+        .sort((a, b) => b.length - a.length)[0]
+    if (root === undefined) return fsPath
+    const rest = relative(root, fsPath) || "."
+    return roots.length > 1 ? join(basename(root), rest) : rest
 }

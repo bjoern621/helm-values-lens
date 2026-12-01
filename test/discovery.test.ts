@@ -530,7 +530,7 @@ spec:
         )
         const { release } = await loaded(home.dir)
         expect(release?.problems.at(0)).toMatch(
-            `The trace uses the chart web 1.0.0 from ${home.chart} in its place.`
+            `The trace uses the chart web 1.0.0 from ${join("web", "chart")} in its place.`
         )
     })
 })

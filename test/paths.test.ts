@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { isInside, sameFile } from "../src/paths"
+import { isInside, sameFile, workspacePath } from "../src/paths"
 
 describe("two paths of one file", () => {
     it("match on Windows whatever the case of the drive letter and the names", () => {
@@ -29,5 +29,17 @@ describe("a file inside a folder", () => {
         expect(isInside("/repos/web", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web-api/a.yaml", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web/a/b.yaml", "/repos/web", "linux")).toBe(true)
+    })
+})
+
+describe("a path named from its workspace folder", () => {
+    it("starts at the folder that holds it, with its name among several folders", () => {
+        expect(workspacePath("/repos/web/chart", ["/repos/web"])).toBe("chart")
+        expect(workspacePath("/repos/api/chart", ["/repos/web", "/repos/api"])).toBe("api/chart")
+        expect(workspacePath("/repos/web", ["/repos/web"])).toBe(".")
+    })
+
+    it("stays absolute outside every workspace folder", () => {
+        expect(workspacePath("/elsewhere/chart", ["/repos/web"])).toBe("/elsewhere/chart")
     })
 })
