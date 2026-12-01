@@ -7,7 +7,7 @@ See next to every line of a Helm values file the value that your release ends up
 [![CI](https://github.com/bjoern621/helm-values-lens/actions/workflows/ci.yml/badge.svg)](https://github.com/bjoern621/helm-values-lens/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0f5fb0)](LICENSE)
 
-![Hovering image.tag and ingress.host in a chart's values.yaml: each hover lists the chart default, values-production.yaml and the Argo CD valuesObject and marks the final value](docs/hero.gif)
+![A chart's values.yaml with a hint such as "overridden to 1.28 by values-production.yaml" after each key that a later layer sets. Hovering ingress.host and then image.tag lists the chart default, values-production.yaml and the Argo CD valuesObject and marks the final value](docs/hero.gif)
 
 Hover a key to see every layer that sets it, lowest first, each linked to its line.
 
