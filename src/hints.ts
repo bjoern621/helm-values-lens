@@ -288,8 +288,18 @@ export function siteLink(
     return `${fileLink(layer.fsPath)}#L${key.line + 1}`
 }
 
-export function fileLink(fsPath: string): string {
-    return `file://${encodeURI(fsPath)}`
+/**
+ * Builds the `file:` URI of a path, the way `vscode.Uri.file` writes it, for a link in a hover.
+ * `separator` names the separator of the platform: `\` turns `c:\a b#.yaml` into `file:///c:/a%20b%23.yaml`.
+ */
+export function fileLink(fsPath: string, separator: string = sep): string {
+    const segments = (separator === "\\" ? fsPath.replaceAll("\\", "/") : fsPath).split("/")
+    const path = segments
+        .map((segment, index) =>
+            index === 0 && /^[a-z]:$/i.test(segment) ? segment : encodeURIComponent(segment)
+        )
+        .join("/")
+    return `file://${path.startsWith("/") ? "" : "/"}${path}`
 }
 
 function equalsDefault(release: Release, path: ValuePath, value: unknown): boolean {

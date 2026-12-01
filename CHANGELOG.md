@@ -6,6 +6,7 @@
 
 - An Argo CD Application with several Helm sources shows a release for each, such as `web/web` and `web/api`, with its code lens on the line of its source (showed the first source alone).
 - Ctrl+Click on a values file of an Argo CD Application opens the file of that Application's chart (opened the file of another chart where two named the same path, such as `./values.yaml`).
+- On Windows, a click on a file in a hover opens that file (did nothing). A file with `#` or `?` in its name opens on every platform.
 
 ## v1.14.0 (2026-12-01)
 

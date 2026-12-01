@@ -4,7 +4,7 @@ import { join, relative } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
 import { explain } from "../src/coalesce"
 import { annotatedFinalValues } from "../src/finalValues"
-import { layerName, targetsAt, templateHints, valueHints } from "../src/hints"
+import { fileLink, layerName, targetsAt, templateHints, valueHints } from "../src/hints"
 import { chainMarkdown } from "../src/markdown"
 import type { Release } from "../src/release"
 import { findReleases, loadRelease } from "../src/workspace"
@@ -251,5 +251,21 @@ describe("the target under the cursor", () => {
         const line = lineOf(APP, "replicas: 3")
         const text = readFileSync(APP, "utf8").split("\n")[line]!
         expect(targetAt(APP, line, text.indexOf("replicas"))).toEqual(["replicas"])
+    })
+})
+
+describe("the link to a file in a hover", () => {
+    it("writes a Windows path with three slashes and forward slashes", () => {
+        expect(fileLink("c:\\git\\web\\values.yaml", "\\")).toBe("file:///c:/git/web/values.yaml")
+    })
+
+    it("encodes a blank, a hash and a question mark in a name", () => {
+        const link = fileLink("c:\\git\\a b#c?.yaml", "\\")
+        expect(`${link}#L3`).toBe("file:///c:/git/a%20b%23c%3F.yaml#L3")
+        expect(new URL(`${link}#L3`).hash).toBe("#L3")
+    })
+
+    it("keeps a POSIX path absolute", () => {
+        expect(fileLink("/repos/web/a b#c.yaml", "/")).toBe("file:///repos/web/a%20b%23c.yaml")
     })
 })
