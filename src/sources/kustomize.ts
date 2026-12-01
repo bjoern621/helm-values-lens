@@ -24,6 +24,12 @@ const DEFAULT_CHART_HOME = "charts"
 const VALUES_MERGE_OPTIONS = ["merge", "override", "replace"]
 
 /**
+ * The release name of a chart without `releaseName` or `nameTemplate`.
+ * Kustomize then passes `--generate-name`, which `helm template` ignores (helm/helm#6019).
+ */
+const HELM_TEMPLATE_NAME = "release-name"
+
+/**
  * Finds the `helmCharts` of a kustomization and the layers that kustomize hands Helm for each.
  * The order follows `HelmChartInflationGenerator.go` and `HelmChart.AsHelmArgs` of kustomize v5.8.3:
  * - `valuesFile` defaults to `values.yaml` of the chart.
@@ -78,17 +84,30 @@ function readHelmChart(
 
     const appLine = lineOf(nodeAt(entry, "name"), at)
     const releaseName = stringAt(entry, "releaseName")
+    const nameTemplate = stringAt(entry, "nameTemplate")
+    const templated = nameTemplate?.includes("{{") === true
+    const layers = valueLayers(fsPath, dir, entry, local ? localDir : undefined, at)
+    if (nameTemplate !== undefined && (releaseName !== undefined || templated))
+        layers.unshift(
+            missingLayer(
+                "nameTemplate",
+                releaseName !== undefined
+                    ? "helm refuses a nameTemplate beside a releaseName"
+                    : `holds a template, which the trace leaves out. The manifests name the release ${HELM_TEMPLATE_NAME}.`
+            )
+        )
     return {
         id: `${fsPath}:${appLine}:${releaseName ?? name}`,
         name: releaseName ?? name,
         origin: "Kustomize helmCharts",
         appFile: fsPath,
         appLine,
-        // Without `releaseName`, kustomize passes `--generate-name`, which picks a name per render.
-        releaseName: releaseName ?? name,
+        releaseName:
+            releaseName ??
+            (nameTemplate === undefined || templated ? HELM_TEMPLATE_NAME : nameTemplate),
         namespace: stringAt(entry, "namespace"),
         chart,
-        layers: valueLayers(fsPath, dir, entry, local ? localDir : undefined, at)
+        layers
     }
 }
 

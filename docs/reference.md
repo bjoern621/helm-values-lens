@@ -104,6 +104,7 @@ For Argo CD:
 Helmfile puts `values` before `set` and `setString`.
 Flux puts `valuesFrom` without a `targetPath` before `values` and the ones with a `targetPath` after.
 Kustomize merges `valuesInline` into `valuesFile` as `valuesMerge` says, then adds each of `additionalValuesFiles`.
+A Kustomize chart without `releaseName` or `nameTemplate` renders as `release-name`, the name that `helm template` gives it.
 
 A map merges into the map below it key by key.
 A scalar or a list replaces whatever sat at its path.

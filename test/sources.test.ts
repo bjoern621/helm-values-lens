@@ -478,6 +478,32 @@ describe("readKustomizeHelmCharts", () => {
         })
     })
 
+    it("names a release without releaseName release-name, as helm template does", () => {
+        const unnamed = read(readKustomizeHelmCharts, KUSTOMIZATION).at(-1)!
+        expect(unnamed).toMatchObject({ name: "dump", releaseName: "release-name" })
+    })
+
+    it("names a release after a nameTemplate without a template", () => {
+        const fsPath = join(FIXTURES, "kustomize", "named", "kustomization.yaml")
+        const text = [
+            "helmGlobals: { chartHome: ../../charts }",
+            "helmCharts:",
+            "  - { name: dump, nameTemplate: web }",
+            "  - { name: dump, nameTemplate: 'web-{{ randAlpha 5 }}' }",
+            "  - { name: dump, releaseName: api, nameTemplate: web }",
+            ""
+        ].join("\n")
+        const specs = readText(readKustomizeHelmCharts, fsPath, text)
+        expect(specs.map((spec) => spec.releaseName)).toEqual(["web", "release-name", "api"])
+        expect(specs.map((spec) => spec.layers.map(problemOf))).toEqual([
+            [],
+            [
+                "holds a template, which the trace leaves out. The manifests name the release release-name."
+            ],
+            ["helm refuses a nameTemplate beside a releaseName"]
+        ])
+    })
+
     it("pulls a chart with a repo and lets a local chart under chartHome win", () => {
         const fsPath = join(FIXTURES, "kustomize", "remote", "kustomization.yaml")
         const text = [

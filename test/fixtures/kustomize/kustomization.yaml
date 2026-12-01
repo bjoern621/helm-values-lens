@@ -29,3 +29,4 @@ helmCharts:
     valuesInline:
       feature:
         enabled: true
+  - name: dump
