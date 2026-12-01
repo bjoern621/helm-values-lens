@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A helmfile release whose chart comes from a repository with a template expression in its URL, such as `{{ requiredEnv "REPO" }}`, names that expression as the reason its chart stays unresolved (looked the chart up at a broken URL).
 - A state file run from a `helmfiles:` entry with `inherits: [environments]` starts from the environment values, the top-level values and the kube context of its caller and runs in an environment that it does not declare itself (named the environments as left out).
 - A helmfile state file whose parts each set `kubeContext` for the environment takes the one of the first part, as helmfile does (took the last).
 - A state file run from a `helmfiles:` entry with `inherits:` takes the repositories, `helmDefaults.kubeContext`, common labels and templates of its caller where it lacks its own (named each as left out).

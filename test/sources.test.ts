@@ -634,6 +634,35 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("leaves a chart unresolved whose repository URL holds an expression", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const repositories = [
+            "repositories:",
+            '  - { name: example, url: {{ requiredEnv "REPO" }} }'
+        ]
+        const releases = [
+            "releases:",
+            '  - { name: {{ requiredEnv "NAME" }}, chart: example/app }'
+        ].join("\n")
+        const reason =
+            'the URL of the repository example holds the template expression {{ requiredEnv "REPO" }}, which reads the environment variable REPO'
+        const own = [...repositories, "---", releases].join("\n")
+        expect(only(readText(readHelmfile, join(dir, "helmfile.yaml.gotmpl"), own)).chart).toEqual({
+            kind: "unresolved",
+            reason
+        })
+        const caller = {
+            fsPath: join(dir, "helmfile.yaml.gotmpl"),
+            text: [
+                ...repositories,
+                "helmfiles:",
+                "  - { path: web.yaml.gotmpl, inherits: [repositories] }"
+            ].join("\n")
+        }
+        const inherited = readText(readHelmfile, join(dir, "web.yaml.gotmpl"), releases, caller)
+        expect(only(inherited).chart).toEqual({ kind: "unresolved", reason })
+    })
+
     it("notes a key under inherits: that helmfile refuses", () => {
         const text = "helmfiles:\n  - path: apps/helmfile.yaml.gotmpl\n    inherits: [repos]\n"
         expect(helmfileNotes("helmfile.yaml", text)).toEqual([

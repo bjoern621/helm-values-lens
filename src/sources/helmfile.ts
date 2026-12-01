@@ -562,6 +562,8 @@ function positionsOf(text: string): At {
 interface Repository {
     url: string
     oci: boolean
+    /** Why the reader cannot read the URL, named in the state file that writes it. */
+    unread: string | undefined
 }
 
 /** The environment of a state file, as `environment.Environment` of helmfile holds it. */
@@ -1011,9 +1013,12 @@ function partContent(
         for (const repository of mapsAt(root, "repositories") ?? []) {
             const name = stringAt(repository, "name")
             if (name === undefined) continue
+            const url = stringAt(repository, "url") ?? ""
+            const unread = unrenderedIn(state, url)
             state.repositories.set(name, {
-                url: stringAt(repository, "url") ?? "",
-                oci: scalarAt(repository, "oci") === true
+                url,
+                oci: scalarAt(repository, "oci") === true,
+                unread: unread === undefined ? undefined : described(unread)
             })
         }
         state.missingFileHandler = stringAt(root, "missingFileHandler") ?? state.missingFileHandler
@@ -1407,6 +1412,11 @@ function chartOf(state: State, chart: string, version: string): ChartRef {
     if (existsSync(dir)) return { kind: "directory", dir }
     const parts = chart.split("/")
     const repository = parts.length === 2 ? state.repositories.get(parts[0]!) : undefined
+    if (repository?.unread !== undefined)
+        return {
+            kind: "unresolved",
+            reason: `the URL of the repository ${parts[0]} holds ${repository.unread}`
+        }
     if (repository !== undefined)
         return {
             kind: "repository",
