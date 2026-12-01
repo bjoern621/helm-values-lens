@@ -8,7 +8,7 @@ import type { Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import { countOf, firstLine } from "../text"
-import { discover, inBatches } from "../workspace"
+import { discover, inBatches, indexWorkspaceInBackground, type WorkspaceIndex } from "../workspace"
 import {
     CHANGE_MESSAGE_DURATION_MS,
     readSettings,
@@ -34,6 +34,8 @@ export class Indexer implements vscode.Disposable {
     private lastSummary = ""
     /** The charts read so far by folder, which each discovery reuses. */
     private readonly charts = new Map<string, LoadedChart>()
+    /** The last walk over the workspace folders, which a reindex while typing reuses. A created or deleted file drops it. */
+    private walk: { key: string; index: WorkspaceIndex } | undefined
 
     constructor(
         private readonly state: LensState,
@@ -50,6 +52,7 @@ export class Indexer implements vscode.Disposable {
     /** Reads every release again and downloads each chart whose download failed before. */
     reload(): void {
         this.charts.clear()
+        this.walk = undefined
         forgetFailedPulls(join(this.cacheDir, "charts"))
         this.output.info("Reload Releases: downloads that failed before get tried again")
         this.requestReindex(true)
@@ -60,6 +63,11 @@ export class Indexer implements vscode.Disposable {
         const held = [...this.charts.keys()].filter((dir) => fsPath.startsWith(dir + sep))
         for (const dir of held) this.charts.delete(dir)
         return held.length > 0
+    }
+
+    /** Makes the next reindex walk the workspace folders again, after a file got created or deleted. */
+    forgetWalk(): void {
+        this.walk = undefined
     }
 
     scheduleReindex(render: boolean): void {
@@ -126,11 +134,10 @@ export class Indexer implements vscode.Disposable {
         note(`Reading the releases of ${countOf(folders.length, "folder")}`)
         this.state.setProgress("reading", { done: 0, total: 0 })
         try {
-            // The walk of the folders blocks the extension host.
-            // VS Code sends a status bar change on a timer of its own, which fires before this one.
-            await new Promise((resolve) => setTimeout(resolve, 0))
+            const index = await this.walked(folders, render)
             if (!current()) return
             const discovery = await discover(folders, this.cacheDir, settings.helmPath, {
+                index,
                 readText: editorText,
                 charts: this.charts,
                 configured: settings.releases,
@@ -164,6 +171,15 @@ export class Indexer implements vscode.Disposable {
         } finally {
             if (current()) this.state.setProgress("reading", undefined)
         }
+    }
+
+    /** Walks the workspace folders, or takes the last walk while typing changes no file name. */
+    private async walked(folders: readonly string[], render: boolean): Promise<WorkspaceIndex> {
+        const key = JSON.stringify(folders)
+        if (!render && this.walk?.key === key) return this.walk.index
+        const index = await indexWorkspaceInBackground(folders)
+        this.walk = { key, index }
+        return index
     }
 
     private renderedSoFar(): Map<string, Rendered> {

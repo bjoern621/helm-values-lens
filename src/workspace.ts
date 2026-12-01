@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { readdir } from "node:fs/promises"
 import { basename, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import { parseDocument } from "yaml"
 import {
@@ -23,9 +24,9 @@ import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
 import type { SourceContext, SourceReader, WorkspaceFile } from "./sources/types"
 
-/** Folders that hold no release: build output and dependencies. Hidden folders get skipped as well. */
 /** The files that may describe a release: YAML, Helmfile templates and a kustomization without extension. */
 export const RELEASE_FILE = /(\.ya?ml|\.gotmpl|^Kustomization)$/
+/** Folders that hold no release: build output and dependencies. Hidden folders get skipped as well. */
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "out", "target", "vendor"])
 
 /** How deep Applications that a chart renders may nest, counting the release that renders the first ones. */
@@ -79,19 +80,23 @@ export interface DiscoveryOptions {
     readers?: readonly SourceReader[]
     /** Takes the charts read and pulled and the renders run while discovering. */
     log?: Log
+    /** A walk over the same folders to take in place of walking them again. */
+    index?: WorkspaceIndex
 }
 
-/** Walks the workspace once and lists its YAML files, charts and Git checkouts. */
-export function indexWorkspace(roots: readonly string[]): WorkspaceIndex {
+/** Folder entries as `readdir` lists them, or `undefined` for a folder that could not be listed. */
+type Listing = Dirent[] | undefined
+
+/**
+ * The walk over the workspace, one folder at a time.
+ * It yields each folder to list and takes back its entries, which lets a caller list them with or without blocking.
+ */
+function* walkSteps(roots: readonly string[]): Generator<string, WorkspaceIndex, Listing> {
     const index: WorkspaceIndex = { files: [], charts: [], dirs: [], checkouts: [] }
-    const walk = (dir: string) => {
+    function* walk(dir: string): Generator<string, void, Listing> {
         index.dirs.push(dir)
-        let entries
-        try {
-            entries = readdirSync(dir, { withFileTypes: true })
-        } catch {
-            return
-        }
+        const entries = yield dir
+        if (entries === undefined) return
         const isChart = entries.some((entry) => entry.isFile() && entry.name === "Chart.yaml")
         if (isChart)
             index.charts.push(
@@ -109,14 +114,51 @@ export function indexWorkspace(roots: readonly string[]): WorkspaceIndex {
                 if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue
                 // Helm renders the templates of a chart. Its `charts/` folder holds its dependencies.
                 if (isChart && (entry.name === "templates" || entry.name === "charts")) continue
-                walk(join(dir, entry.name))
+                yield* walk(join(dir, entry.name))
             } else if (RELEASE_FILE.test(entry.name)) {
                 index.files.push(join(dir, entry.name))
             }
         }
     }
-    for (const root of roots) walk(root)
+    for (const root of roots) yield* walk(root)
     return index
+}
+
+/** Walks the workspace once and lists its YAML files, charts and Git checkouts. */
+export function indexWorkspace(roots: readonly string[]): WorkspaceIndex {
+    const steps = walkSteps(roots)
+    let step = steps.next()
+    while (!step.done) {
+        let entries: Listing
+        try {
+            entries = readdirSync(step.value, { withFileTypes: true })
+        } catch {
+            entries = undefined
+        }
+        step = steps.next(entries)
+    }
+    return step.value
+}
+
+/**
+ * Like `indexWorkspace`, with each folder listed in the background.
+ * A blocking walk over many workspace folders would freeze every extension of the window.
+ */
+export async function indexWorkspaceInBackground(
+    roots: readonly string[]
+): Promise<WorkspaceIndex> {
+    const steps = walkSteps(roots)
+    let step = steps.next()
+    while (!step.done) {
+        let entries: Listing
+        try {
+            entries = await readdir(step.value, { withFileTypes: true })
+        } catch {
+            entries = undefined
+        }
+        step = steps.next(entries)
+    }
+    return step.value
 }
 
 function workspaceChart(dir: string, names: string[]): WorkspaceChart {
@@ -254,7 +296,7 @@ function discoverSpecs(
     options: DiscoveryOptions
 ): { specs: ReleaseSpec[]; index: WorkspaceIndex; checkoutOf: CheckoutOf } {
     const readText = options.readText ?? readFromDisk
-    const index = indexWorkspace(roots)
+    const index = options.index ?? indexWorkspace(roots)
     const checkoutOf = options.checkoutOf ?? checkoutsOf(index, options.repositories, roots)
     const files: WorkspaceFile[] = []
     for (const fsPath of index.files) {

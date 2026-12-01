@@ -50,8 +50,14 @@ export function activate(context: vscode.ExtensionContext): void {
         registerRename(state),
         ...registerCommands(state, indexer, docs, workingFile),
         watcher,
-        watcher.onDidCreate(() => indexer.scheduleReindex(false)),
-        watcher.onDidDelete(() => indexer.scheduleReindex(false)),
+        watcher.onDidCreate(() => {
+            indexer.forgetWalk()
+            indexer.scheduleReindex(false)
+        }),
+        watcher.onDidDelete(() => {
+            indexer.forgetWalk()
+            indexer.scheduleReindex(false)
+        }),
         vscode.workspace.onDidChangeTextDocument((event) => {
             if (event.contentChanges.length > 0 && isWatched(event.document))
                 indexer.scheduleReindex(false)

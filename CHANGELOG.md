@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The search for releases runs in the background (froze the window in a workspace of many folders).
+- Typing reuses the last search for releases until a file gets created or deleted (searched every folder again on each pause).
 - The release pickers say why they hold no release and offer to add one (opened empty).
 - On Windows, adding a release lists the values files near the chart first.
 - On Windows, a refused rename names the chart that holds the key.

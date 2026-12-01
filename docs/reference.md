@@ -55,7 +55,8 @@ After a restart or a save, helm renders the releases whose values files or chart
 Every other release takes its render from disk.
 Hints update while you type.
 The status bar names the resources that a save changed.
-While the extension reads or renders, the status bar counts the releases done, such as `Reading releases 12/40`.
+While the extension searches the workspace folders, the status bar shows `Finding releases`.
+While it reads or renders, the status bar counts the releases done, such as `Reading releases 12/40`.
 The output channel `Helm Values Lens` logs each step with its time: the releases read, each chart download and the renders, with how long each took.
 To see each chart read and each render as well, run `Developer: Set Log Level` and pick `Debug` for `Helm Values Lens`.
 
