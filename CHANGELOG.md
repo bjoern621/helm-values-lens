@@ -21,6 +21,8 @@
 - An Argo CD parameter or a Flux `targetPath` value in braces, such as `{a,b}`, shows up as a list, as Helm reads it (showed the text).
 - An Argo CD parameter with a comma, such as `a,b`, renders as one value, as Argo CD passes it (the render failed with `key "b" has no value`).
 - A Helmfile `set` value keeps its braces, commas and backslashes, as Helmfile passes it (the render read `{a,b}` as a list and failed on `a,b`).
+- A Helmfile `set` or `setString` entry with `values:` sets its key to that list, as Helmfile passes it (left the key out with a problem).
+- A Helmfile `set` entry with `file:` sets its key to the text of the file, as `--set-file` does (left the key out with a problem).
 - A Flux `targetPath` value with a bare comma, such as `a,replicas=2`, sets both values, as Flux hands them to Helm (showed the text).
 - A parameter with a list index, such as `hosts[1]`, sets that item of the list from the values files, as Helm does (left the parameter out).
 - An Argo CD parameter with `forceString: true` wins over a plain parameter of the same name, since Helm applies every `--set-string` after every `--set` (the lower parameter won).

@@ -28,3 +28,17 @@ releases:
     set:
       - name: feature.mode
         value: advanced
+      - name: hosts
+        values:
+          - web.example.com
+          - "api.example.com,internal"
+          - 3
+      - name: motd
+        file: values/motd.txt
+      - name: ignored
+        value: ""
+    setString:
+      - name: ports
+        values: [80, "{443}"]
+      - name: banner
+        file: values/motd.txt

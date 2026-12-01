@@ -13,6 +13,7 @@ import type { SourceContext, SourceReader, WorkspaceFile } from "../src/sources/
 import { indexWorkspace, loadRelease } from "../src/workspace"
 import { pathKey, type Position } from "../src/yamlPaths"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
+import { oursAndHelms } from "./helmValues"
 
 const HELMFILE = join(FIXTURES, "helmfile", "helmfile.yaml")
 const HELMFILE_ENVIRONMENTS = join(FIXTURES, "helmfile", "envs", "helmfile.yaml.gotmpl")
@@ -124,6 +125,64 @@ describe("readHelmfile", () => {
         expect(setString.kind === "parameters" && setString.parameters).toEqual([
             { name: "podAnnotations.note", value: "true", forceString: true, syntax: "verbatim" }
         ])
+    })
+
+    it("passes values: as a list and file: of set as --set-file after setString", () => {
+        const [, dump] = read(readHelmfile, HELMFILE)
+        expect(layerLabels(dump!)).toEqual([
+            "file values/dump.yaml",
+            "parameters set",
+            "parameters setString",
+            "parameters set file"
+        ])
+        const parameters = (label: string) => {
+            const found = layer(dump!, label)
+            return found.kind === "parameters" ? found.parameters : []
+        }
+        expect(parameters("set")).toEqual([
+            { name: "feature.mode", value: "advanced", forceString: false, syntax: "verbatim" },
+            {
+                name: "hosts",
+                value: "{web.example.com,api.example.com\\,internal,3}",
+                forceString: false,
+                syntax: "raw"
+            }
+        ])
+        expect(parameters("setString")).toEqual([
+            { name: "ports", value: "{80,\\{443\\}}", forceString: true, syntax: "raw" }
+        ])
+        expect(parameters("set file")).toEqual([
+            {
+                name: "motd",
+                value: "",
+                file: join(FIXTURES, "helmfile", "values", "motd.txt"),
+                syntax: "verbatim"
+            }
+        ])
+        expect(siteOf(layer(dump!, "set"), "hosts")).toEqual({ line: 30, column: 14 })
+        expect(siteOf(layer(dump!, "set file"), "motd")).toEqual({ line: 35, column: 14 })
+    })
+
+    it.skipIf(!hasHelm)("reads a backslash in a list item as helmfile escapes it", async () => {
+        const text = [
+            "releases:",
+            "  - name: dump",
+            "    chart: ../../charts/dump",
+            "    set:",
+            "      - name: paths",
+            "        values: ['C:\\temp', 'a\\,b', 'end\\', '{x}']",
+            ""
+        ].join("\n")
+        const fsPath = join(FIXTURES, "helmfile", "lists", "helmfile.yaml")
+        const release = await loadRelease(
+            only(readText(readHelmfile, fsPath, text)),
+            CACHE_DIR,
+            "helm"
+        )
+        expect(release.problems).toEqual([])
+        expect(release.trace.final).toMatchObject({ paths: ["C:\\temp", "a\\,b", "end\\", "{x}"] })
+        const { ours, helm } = oursAndHelms(release)
+        expect(ours).toEqual(helm)
     })
 
     it("skips a missing values file under missingFileHandler Warn and keeps it under the default", () => {

@@ -55,7 +55,8 @@ interface Rendered {
  * - `valuesTemplate`, which helmfile puts in front of `values`.
  * - `values` in their order. A string names a file relative to the helmfile and a map holds the values.
  * - `secrets`, which helm-secrets decrypts and the trace leaves out.
- * - `setTemplate` and `set` as `--set`, then `setString` as `--set-string`. Helm applies every `--set` first.
+ * - `setTemplate` and `set` as `--set`, then `setString` as `--set-string`, then each `set` entry with a `file` as `--set-file`.
+ *   Helm applies the flags in that order, whatever their order on the command line.
  *
  * Helmfile v1 renders a state file ending in `.gotmpl` as a Go template. It renders every `.gotmpl` values file as well.
  * The reader renders `{{ .Environment.Name }}` for each entry under `environments:`.
@@ -262,9 +263,21 @@ function valueLayers(state: State, entry: YAMLMap, fields: TemplateFields): Laye
         const raw = isScalar(node) ? String(node.value) : "secrets"
         layers.push(missingLayer(raw, "helm-secrets decrypts it, which the trace leaves out"))
     }
-    const set = setLayer(state, "set", [...entries("setTemplate"), ...entries("set")], fields)
-    const setString = setLayer(state, "setString", entries("setString"), fields)
-    for (const layer of [...set, ...setString]) layers.push(layer)
+    const set = setEntries(state, "set", [...entries("setTemplate"), ...entries("set")], fields)
+    const setString = setEntries(state, "setString", entries("setString"), fields)
+    const files = set.settings.filter(({ parameter }) => parameter.file !== undefined)
+    // Helm reads every --set-file after every --set and --set-string.
+    layers.push(
+        ...parametersLayer(
+            state,
+            "set",
+            set.settings.filter((each) => !files.includes(each))
+        ),
+        ...parametersLayer(state, "setString", setString.settings),
+        ...parametersLayer(state, "set file", files),
+        ...set.problems,
+        ...setString.problems
+    )
     return layers
 }
 
@@ -342,49 +355,104 @@ function renderedData(data: unknown, fields: TemplateFields): unknown {
     return data
 }
 
-/** Builds the `--set` or `--set-string` layer. An entry with `values` or `file` stays out with a problem. */
-function setLayer(
+interface Setting {
+    parameter: Parameter
+    name: Node | undefined
+}
+
+/**
+ * Reads the entries of `set` or `setString` as `setFlags` and `setStringFlags` of helmfile do.
+ * An entry passes its `value`. Without one, a `set` entry passes its `file` through `--set-file`.
+ * Otherwise it passes its `values` as a list. An entry with none of them passes nothing.
+ */
+function setEntries(
     state: State,
     key: "set" | "setString",
     nodes: Node[],
     fields: TemplateFields
-): LayerSource[] {
-    const { file, expressions, at } = state
-    const parameters: Parameter[] = []
-    const sites = new Map<string, KeySite>()
+): { settings: Setting[]; problems: LayerSource[] } {
+    const { expressions } = state
+    const settings: Setting[] = []
     const problems: LayerSource[] = []
     for (const node of nodes) {
         if (!isMap(node)) continue
         const rawName = stringAt(node, "name") ?? ""
         const name = render(rawName, true, fields)
         const label = `${key} ${restored(rawName, expressions)}`
-        if (nodeAt(node, "file") !== undefined) {
-            problems.push(missingLayer(label, "--set-file gets no lookup"))
-            continue
-        }
-        if (nodeAt(node, "values") !== undefined) {
-            problems.push(missingLayer(label, "a list from values: gets no trace"))
-            continue
-        }
-        const value = render(stringAt(node, "value") ?? "", true, fields)
+        const read = setValue(state, key, node, fields)
+        const texts = [name, ...read.texts]
         const expression =
-            unrenderedIn(name.text + value.text, expressions) ??
-            name.expressions[0] ??
-            value.expressions[0]
+            unrenderedIn(texts.map((each) => each.text).join(""), expressions) ??
+            texts.flatMap((each) => each.expressions)[0]
         if (expression !== undefined) {
             problems.push(missingLayer(label, `holds the template expression ${expression}`))
             continue
         }
-        // Helmfile passes no flag for an entry with an empty value.
-        if (value.text === "") continue
-        parameters.push({
-            name: name.text,
-            value: value.text,
-            forceString: key === "setString",
-            syntax: "verbatim"
+        if (read.parameter === undefined) continue
+        settings.push({
+            parameter: { name: name.text, ...read.parameter },
+            name: nodeAt(node, "name")
         })
-        parameterSite(sites, name.text, nodeAt(node, "name"), at)
     }
-    if (parameters.length === 0) return problems
-    return [{ kind: "parameters", label: key, fsPath: file.fsPath, parameters, sites }, ...problems]
+    return { settings, problems }
+}
+
+/** The value of one entry of `set` or `setString`, with each text that the reader rendered for it. */
+function setValue(
+    state: State,
+    key: "set" | "setString",
+    node: YAMLMap,
+    fields: TemplateFields
+): { parameter: Omit<Parameter, "name"> | undefined; texts: Rendered[] } {
+    const forceString = key === "setString"
+    const value = render(stringAt(node, "value") ?? "", true, fields)
+    if (value.text !== "")
+        return { parameter: { value: value.text, forceString, syntax: "verbatim" }, texts: [value] }
+    // `setStringFlags` of helmfile has no branch for `file`.
+    const file = render(key === "set" ? (stringAt(node, "file") ?? "") : "", true, fields)
+    if (file.text !== "") {
+        const fsPath = normalize(isAbsolute(file.text) ? file.text : join(state.dir, file.text))
+        return { parameter: { value: "", file: fsPath, syntax: "verbatim" }, texts: [file] }
+    }
+    const items = listItems(nodeAt(node, "values"), fields)
+    if (items.length === 0) return { parameter: undefined, texts: items }
+    const list = `{${items.map((item) => escapedItem(item.text)).join(",")}}`
+    return { parameter: { value: list, forceString, syntax: "raw" }, texts: items }
+}
+
+/**
+ * The items under `values:` of a `set` entry.
+ * Helmfile renders a string item in templates and passes any other item as JSON, as `renderValsSecretsAny` does.
+ */
+function listItems(node: Node | undefined, fields: TemplateFields): Rendered[] {
+    if (!isSeq(node)) return []
+    return node.items.map((item) =>
+        isScalar(item) && typeof item.value === "string"
+            ? render(item.value, true, fields)
+            : { text: JSON.stringify((item as Node).toJSON()), expressions: [] }
+    )
+}
+
+/**
+ * Escapes one item of a list as `escapeValue` of helmfile does, for Helm to read it back as written.
+ * Helmfile 1.8.0 leaves a backslash as it stands, which Helm then reads as an escape.
+ */
+function escapedItem(item: string): string {
+    return item.replace(/[\\{},]/g, "\\$&")
+}
+
+/** Builds a parameters layer out of `settings`. Yields nothing for no settings. */
+function parametersLayer(state: State, label: string, settings: Setting[]): LayerSource[] {
+    if (settings.length === 0) return []
+    const sites = new Map<string, KeySite>()
+    for (const { parameter, name } of settings) parameterSite(sites, parameter.name, name, state.at)
+    return [
+        {
+            kind: "parameters",
+            label,
+            fsPath: state.file.fsPath,
+            parameters: settings.map(({ parameter }) => parameter),
+            sites
+        }
+    ]
 }
