@@ -115,15 +115,15 @@ Where `helmfile` and `kustomize` sit on the `PATH`, it compares with their outpu
 
 ## Where it works
 
-| Setup                        | What gets read                                                                                                                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Argo CD Application          | One source or `sources`. A chart from a Helm repository, an OCI registry or a folder. `$<ref>/<path>` values files.                                           |
-| App of apps                  | The Applications in the `helm template` output of a chart, nested a few levels deep.                                                                          |
-| Argo CD ApplicationSet       | The `list`, `git`, `matrix` and `merge` generators. Generators that read state outside the repository, such as `clusters` or `pullRequest`, yield no release. |
-| Helmfile                     | `helmfile.yaml` and `helmfile.yaml.gotmpl`. One release per environment where the environments render it apart.                                               |
-| Flux HelmRelease             | A chart from a HelmRepository, GitRepository, OCIRepository or HelmChart. `valuesFrom` ConfigMaps and Secrets from the repository or a kustomize generator.   |
-| Kustomize                    | `helmCharts` with `valuesFile`, `valuesInline`, `valuesMerge` and `additionalValuesFiles`.                                                                    |
-| A chart that nothing deploys | One release with the chart defaults. One more per `values-<name>.yaml` beside its `values.yaml`.                                                              |
+| Setup                        | What gets read                                                                                                                                                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Argo CD Application          | One source or `sources`. A chart from a Helm repository, an OCI registry or a folder. `$<ref>/<path>` values files.                                                                                                                 |
+| App of apps                  | The Applications in the `helm template` output of a chart, nested a few levels deep.                                                                                                                                                |
+| Argo CD ApplicationSet       | The `list`, `git`, `clusters`, `matrix` and `merge` generators. `clusters` reads the cluster Secrets in the workspace. Generators that read state outside the repository, such as `pullRequest` or `scmProvider`, yield no release. |
+| Helmfile                     | `helmfile.yaml` and `helmfile.yaml.gotmpl`. One release per environment where the environments render it apart.                                                                                                                     |
+| Flux HelmRelease             | A chart from a HelmRepository, GitRepository, OCIRepository or HelmChart. `valuesFrom` ConfigMaps and Secrets from the repository or a kustomize generator.                                                                         |
+| Kustomize                    | `helmCharts` with `valuesFile`, `valuesInline`, `valuesMerge` and `additionalValuesFiles`.                                                                                                                                          |
+| A chart that nothing deploys | One release with the chart defaults. One more per `values-<name>.yaml` beside its `values.yaml`.                                                                                                                                    |
 
 For any other order, add a release to the `helmValuesLens.releases` setting.
 

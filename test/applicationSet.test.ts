@@ -197,20 +197,164 @@ const template = (name: string, path: string, labels = "") => `  template:
           values: "a: 1"
 `
 
-describe("what the reader leaves out", () => {
-    it("skips a generator that reads clusters and keeps the others", () => {
+const CLUSTERS = join(import.meta.dirname, "workspaces/clusters")
+
+/** The cluster Secrets of the `clusters` workspace: `staging` from `stringData`, `prod` from base64 `data`. */
+const clusterFiles = [
+    {
+        fsPath: join(CLUSTERS, "clusters.yaml"),
+        text: readFileSync(join(CLUSTERS, "clusters.yaml"), "utf8")
+    }
+]
+
+function readClusters(text: string): ReturnType<typeof readApplicationSetsWithSkips> {
+    return readApplicationSetsWithSkips(
+        { fsPath: "/inline.yaml", text },
+        { files: clusterFiles, checkoutOf: fixtureCheckout }
+    )
+}
+
+const parameterValues = (release: ReleaseSpec) =>
+    Object.fromEntries(
+        layer(release, "parameters").parameters.map((parameter) => [
+            parameter.name,
+            parameter.value
+        ])
+    )
+
+describe("a clusters generator", () => {
+    const fsPath = join(CLUSTERS, "applicationsets.yaml")
+    const reading = readApplicationSetsWithSkips(
+        { fsPath, text: readFileSync(fsPath, "utf8") },
+        { files: clusterFiles, checkoutOf: fixtureCheckout }
+    )
+    const byName = new Map(reading.releases.map((release) => [release.name, release]))
+
+    it("generates one Application per cluster Secret that the selector matches, ordered by cluster name", () => {
+        expect(reading.releases.map((release) => release.name)).toEqual([
+            "web-prod",
+            "web-staging",
+            "api-prod",
+            "api-staging"
+        ])
+        expect(reading.skips).toEqual([])
+        expect(byName.get("web-prod")!.chart).toEqual({ kind: "directory", dir: CHART })
+    })
+
+    it("fills name, nameNormalized, server, the labels and the values under goTemplate", () => {
+        expect(parameterValues(byName.get("web-prod")!)).toEqual({ tier: "prod-web", env: "prod" })
+        expect(parameterValues(byName.get("web-staging")!)).toEqual({
+            tier: "staging-web",
+            env: "staging"
+        })
+    })
+
+    it("fills project and the annotations as dotted keys under fasttemplate and leaves out the annotations that Argo CD keeps for itself", () => {
+        expect(parameterValues(byName.get("api-prod")!)).toEqual({
+            project: "api",
+            team: "{{metadata.annotations.team}}",
+            refresh: "{{metadata.annotations.argocd.argoproj.io/refresh}}"
+        })
+        expect(parameterValues(byName.get("api-staging")!)).toEqual({
+            project: "",
+            team: "web",
+            refresh: "{{metadata.annotations.argocd.argoproj.io/refresh}}"
+        })
+    })
+
+    it("adds in-cluster where the selector is empty and no Secret names its server", () => {
+        const reading = readClusters(`${header}  generators:
+    - clusters: {}
+${template("{{name}}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual([
+            "prod",
+            "staging",
+            "in-cluster"
+        ])
+        expect(reading.skips).toEqual([])
+    })
+
+    it("generates in-cluster alone where the workspace holds no cluster Secret and says so", () => {
         const reading = readText(`${header}  generators:
     - clusters: {}
     - list:
         elements:
           - name: one
 ${template("{{name}}", "charts/app")}`)
-        expect(reading.releases.map((release) => release.name)).toEqual(["one"])
+        expect(reading.releases.map((release) => release.name)).toEqual(["in-cluster", "one"])
         expect(reading.skips).toEqual([
-            "/inline.yaml: ApplicationSet inline, generator 0: the clusters generator reads state outside the workspace"
+            "/inline.yaml: ApplicationSet inline, generator 0: no cluster Secret in the workspace: the generator yields in-cluster alone"
         ])
     })
 
+    it("names the selector where no cluster Secret matches it", () => {
+        const reading = readClusters(`${header}  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            env: dev
+          matchExpressions:
+            - key: region
+              operator: NotIn
+              values: [eu, us]
+            - key: team
+              operator: Exists
+${template("{{name}}", "charts/app")}`)
+        expect(reading.releases).toEqual([])
+        expect(reading.skips).toEqual([
+            "/inline.yaml: ApplicationSet inline, generator 0: no cluster Secret in the workspace matches the selector env=dev,region notin (eu,us),team"
+        ])
+    })
+
+    it("hands every cluster to one Application with flatList", () => {
+        const reading = readClusters(`${header}  goTemplate: true
+  generators:
+    - clusters:
+        flatList: true
+${template('{{ index .clusters 0 \\"name\\" }}-{{ index .clusters 2 \\"name\\" }}', "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["prod-in-cluster"])
+    })
+
+    it("renders a values entry inside a matrix with the cluster's own parameters where it names one", () => {
+        const reading = readClusters(`${header}  goTemplate: true
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - env: prod
+          - clusters:
+              selector:
+                matchLabels:
+                  env: "{{ .env }}"
+              values:
+                region: "{{ .env }}-eu"
+                url: "{{ .server }}"
+  template:
+    metadata:
+      name: "{{ .name }}"
+    spec:
+      destination:
+        namespace: demo
+      source:
+        repoURL: https://example.com/fixtures.git
+        path: charts/app
+        helm:
+          parameters:
+            - name: region
+              value: "{{ .values.region }}"
+            - name: url
+              value: "{{ .values.url }}"
+`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["prod"])
+        expect(parameterValues(reading.releases[0]!)).toEqual({
+            region: "prod-eu",
+            url: "https://prod.example.com"
+        })
+    })
+})
+
+describe("what the reader leaves out", () => {
     it("gives a release with an unresolved chart where a decisive expression fails", () => {
         const reading = readText(`${header}  goTemplate: true
   generators:

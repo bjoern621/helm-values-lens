@@ -22,6 +22,7 @@ import {
 } from "../argo"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
+import { mapDocuments } from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -49,13 +50,13 @@ class Skip extends Error {}
 /** Thrown where a template expression holds something that the reader cannot evaluate. */
 class Unevaluable extends Error {}
 
-const OUTSIDE_GENERATORS = [
-    "clusters",
-    "scmProvider",
-    "pullRequest",
-    "plugin",
-    "clusterDecisionResource"
-]
+/** What a generator reads beyond the file. */
+interface GeneratorContext extends SourceContext {
+    /** Log lines on what a generator leaves out while it still yields parameters. */
+    notes: Set<string>
+}
+
+const OUTSIDE_GENERATORS = ["scmProvider", "pullRequest", "plugin", "clusterDecisionResource"]
 
 /** Fields of a rendered template that decide the chart and the layers. An expression that fails elsewhere, such as in a label, changes no value. */
 const DECISIVE_FIELDS = ["metadata.name", "spec.source", "spec.sources", "spec.destination"]
@@ -66,7 +67,8 @@ export const readApplicationSets: SourceReader = (file, context) =>
 
 /**
  * Like `readApplicationSets`. Also returns why a generator or an ApplicationSet yields no release.
- * Generators that read state outside the workspace (`clusters`, `scmProvider`, ...) yield no release.
+ * Generators that read state outside the workspace (`scmProvider`, `pullRequest`, ...) yield no release.
+ * The `clusters` generator reads the cluster Secrets of the workspace files.
  * Each generated Application keeps the positions of the ApplicationSet's `template:` block.
  * An expression that the reader cannot evaluate in a decisive field gives a release with an unresolved chart that names it.
  */
@@ -111,14 +113,17 @@ export function readApplicationSetsWithSkips(
         const generators = spec.get("generators", true)
         const paramSets: Params[] = []
         for (const [index, generator] of (isSeq(generators) ? generators.items : []).entries()) {
+            const prefix = `${fsPath}: ApplicationSet ${setName}, generator ${index}: `
+            const notes = new Set<string>()
             try {
-                paramSets.push(...generate((generator as Node).toJSON(), mode, context))
+                paramSets.push(
+                    ...generate((generator as Node).toJSON(), mode, { ...context, notes })
+                )
             } catch (error) {
                 if (!(error instanceof Skip)) throw error
-                reading.skips.push(
-                    `${fsPath}: ApplicationSet ${setName}, generator ${index}: ${error.message}`
-                )
+                notes.add(error.message)
             }
+            for (const note of notes) reading.skips.push(prefix + note)
         }
         const appLine = nameNode.range ? at(nameNode.range[0]).line : 0
         const ids = new Set<string>()
@@ -294,11 +299,11 @@ function render(text: string, params: Params, mode: Mode): string {
         : renderFasttemplate(text, params)
 }
 
-/** Replaces each `{{name}}` with its parameter. Argo CD leaves a tag without a parameter as written. */
+/** Replaces each `{{name}}` with its parameter. Argo CD leaves a tag without a parameter, or with one that holds no text, as written. */
 function renderFasttemplate(text: string, params: Params): string {
     return text.replace(/\{\{([\s\S]*?)\}\}/g, (tag, inner: string) => {
-        const name = inner.trim()
-        return name !== "" && Object.hasOwn(params, name) ? String(params[name]) : tag
+        const value = params[inner.trim()]
+        return Object.hasOwn(params, inner.trim()) && typeof value === "string" ? value : tag
     })
 }
 
@@ -321,9 +326,33 @@ function renderData(data: unknown, params: Params, mode: Mode): unknown {
     return data
 }
 
+/**
+ * Renders a child generator of a matrix with the parameters of the child before it.
+ * Argo CD renders the `values` of a generator under `missingkey=error` and keeps a value that names a missing key as written.
+ * The generator then renders that value with its own parameters, such as the `server` of a cluster.
+ */
+function renderChild(generator: unknown, params: Params, mode: Mode): unknown {
+    if (!isObject(generator)) return generator
+    return Object.fromEntries(
+        Object.entries(generator).map(([kind, spec]) => {
+            if (!isObject(spec) || !isObject(spec.values))
+                return [kind, renderData(spec, params, mode)]
+            const { values, ...rest } = spec
+            const strict = { ...mode, missingKeyError: true }
+            return [
+                kind,
+                {
+                    ...(renderData(rest, params, mode) as object),
+                    values: renderData(values, params, strict)
+                }
+            ]
+        })
+    )
+}
+
 // Generators
 
-function generate(generator: unknown, mode: Mode, context: SourceContext): Params[] {
+function generate(generator: unknown, mode: Mode, context: GeneratorContext): Params[] {
     if (!isObject(generator)) throw new Skip("the generator holds no map")
     if (isObject(generator.selector))
         throw new Skip("the reader does not apply a generator selector")
@@ -334,11 +363,15 @@ function generate(generator: unknown, mode: Mode, context: SourceContext): Param
     if (kind === undefined || !isObject(spec)) throw new Skip("the generator names no kind")
     if (OUTSIDE_GENERATORS.includes(kind))
         throw new Skip(`the ${kind} generator reads state outside the workspace`)
+    if (isObject(spec.template) && !isEmptyTemplate(spec.template))
+        throw new Skip(`the reader does not apply ${kind}.template`)
     switch (kind) {
         case "list":
             return listParams(spec, mode)
         case "git":
             return gitParams(spec, mode, context)
+        case "clusters":
+            return clusterParams(spec, mode, context)
         case "matrix":
             return matrixParams(spec, mode, context)
         case "merge":
@@ -464,20 +497,229 @@ function fileContents(checkout: string, file: string): Record<string, unknown>[]
     })
 }
 
+/** The label that marks a Secret as a cluster of Argo CD. */
+const SECRET_TYPE_LABEL = "argocd.argoproj.io/secret-type"
+
+/** The cluster that Argo CD runs in, which the `clusters` generator adds where no Secret names its server. */
+const IN_CLUSTER = { name: "in-cluster", server: "https://kubernetes.default.svc" }
+
+/** Annotations of a cluster Secret that Argo CD keeps out of the parameters (`excludedClusterAnnotations` in `cluster.go`). */
+const EXCLUDED_CLUSTER_ANNOTATIONS = new Set([
+    "argocd.argoproj.io/refresh",
+    "argocd.argoproj.io/refresh-timestamp",
+    "argocd.argoproj.io/hydrate",
+    "argocd.argoproj.io/hydrate-timestamp",
+    "argocd.argoproj.io/tracking-id",
+    "argocd.argoproj.io/installation-id",
+    "kubectl.kubernetes.io/last-applied-configuration"
+])
+
+interface ClusterSecret {
+    /** The Secret's own `metadata.name`, which orders Secrets that name one cluster. */
+    secretName: string
+    data: Record<string, string>
+    labels: Record<string, string>
+    annotations: Record<string, string>
+}
+
+/**
+ * The parameters of each cluster Secret in the workspace files that the selector matches, the way Argo CD's `clusters` generator sets them.
+ * The in-cluster cluster comes last, unless the selector names a label or a Secret names its server.
+ * A cluster that only the cluster knows, such as one added with `argocd cluster add`, stays out.
+ */
+function clusterParams(
+    spec: Record<string, unknown>,
+    mode: Mode,
+    context: GeneratorContext
+): Params[] {
+    const selector = isObject(spec.selector) ? spec.selector : {}
+    const matches = labelMatcher(selector)
+    const byName = new Map<string, ClusterSecret>()
+    for (const secret of clusterSecrets(context.files))
+        if (matches(secret.labels)) byName.set(secret.data.name ?? "", secret)
+    const clusters = [...byName.values()].sort((a, b) =>
+        compareText(a.data.name ?? "", b.data.name ?? "")
+    )
+    const values = isObject(spec.values) ? spec.values : {}
+    const paramSets = clusters.map((secret) =>
+        appendValues(secretParams(secret, mode), values, mode)
+    )
+    const selects =
+        Object.keys(isObject(selector.matchLabels) ? selector.matchLabels : {}).length > 0 ||
+        (Array.isArray(selector.matchExpressions) && selector.matchExpressions.length > 0)
+    if (clusters.length === 0 && selects)
+        throw new Skip(
+            `no cluster Secret in the workspace matches the selector ${selectorText(selector)}`
+        )
+    if (clusters.length === 0)
+        context.notes.add(
+            "no cluster Secret in the workspace: the generator yields in-cluster alone"
+        )
+    if (!selects && !clusters.some((secret) => secret.data.server === IN_CLUSTER.server))
+        paramSets.push(
+            appendValues(
+                { ...IN_CLUSTER, nameNormalized: IN_CLUSTER.name, project: "" },
+                values,
+                mode
+            )
+        )
+    return spec.flatList === true ? [{ clusters: paramSets }] : paramSets
+}
+
+function secretParams(secret: ClusterSecret, mode: Mode): Params {
+    const name = secret.data.name ?? ""
+    const params: Params = {
+        name,
+        nameNormalized: sanitizeName(name),
+        server: secret.data.server ?? "",
+        project: secret.data.project ?? ""
+    }
+    const annotations = Object.fromEntries(
+        Object.entries(secret.annotations).filter(([key]) => !EXCLUDED_CLUSTER_ANNOTATIONS.has(key))
+    )
+    if (mode.goTemplate) {
+        const metadata: Params = {}
+        if (Object.keys(secret.annotations).length > 0) metadata.annotations = annotations
+        if (Object.keys(secret.labels).length > 0) metadata.labels = secret.labels
+        return { ...params, metadata }
+    }
+    for (const [key, value] of Object.entries(annotations))
+        params[`metadata.annotations.${key}`] = value
+    for (const [key, value] of Object.entries(secret.labels))
+        params[`metadata.labels.${key}`] = value
+    return params
+}
+
+/** The Secrets of the workspace files that carry the cluster label, ordered by their own name. Their `stringData` wins over their `data`, as in Kubernetes. */
+function clusterSecrets(files: readonly WorkspaceFile[]): ClusterSecret[] {
+    const secrets: ClusterSecret[] = []
+    for (const file of files) {
+        if (!file.text.includes(SECRET_TYPE_LABEL)) continue
+        for (const root of mapDocuments(file.text).roots) {
+            if (scalarAt(root, "kind") !== "Secret") continue
+            const metadata = mapAt(root, "metadata")
+            const labels = textMap(metadata?.get("labels"))
+            if (!Object.hasOwn(labels, SECRET_TYPE_LABEL)) continue
+            const encoded = textMap(root.get("data"))
+            const data: Record<string, string> = {}
+            for (const [key, value] of Object.entries(encoded))
+                data[key] = Buffer.from(value, "base64").toString("utf8")
+            Object.assign(data, textMap(root.get("stringData")))
+            secrets.push({
+                secretName: String(scalarAt(metadata, "name") ?? ""),
+                data,
+                labels,
+                annotations: textMap(metadata?.get("annotations"))
+            })
+        }
+    }
+    return secrets.sort((a, b) => compareText(a.secretName, b.secretName))
+}
+
+/** The entries of a YAML map with a text value each, as Kubernetes reads labels and Secret data. */
+function textMap(node: unknown): Record<string, string> {
+    if (!isMap(node)) return {}
+    const entries: Record<string, string> = {}
+    for (const pair of node.items) {
+        if (!isScalar(pair.key) || !isScalar(pair.value)) continue
+        const value = pair.value.value
+        if (value === null || value === undefined) continue
+        entries[String(pair.key.value)] = String(value)
+    }
+    return entries
+}
+
+/**
+ * Turns a Kubernetes label selector into a test on the labels of a Secret.
+ * Argo CD adds the cluster label to every selector.
+ * An operator other than `In`, `NotIn`, `Exists` and `DoesNotExist` fails, as Kubernetes fails it.
+ */
+function labelMatcher(
+    selector: Record<string, unknown>
+): (labels: Record<string, string>) => boolean {
+    const tests: ((labels: Record<string, string>) => boolean)[] = [
+        (labels) => labels[SECRET_TYPE_LABEL] === "cluster"
+    ]
+    const matchLabels = isObject(selector.matchLabels) ? selector.matchLabels : {}
+    for (const [key, value] of Object.entries(matchLabels))
+        tests.push((labels) => labels[key] === String(value))
+    const expressions = Array.isArray(selector.matchExpressions) ? selector.matchExpressions : []
+    for (const expression of expressions) {
+        if (!isObject(expression) || typeof expression.key !== "string")
+            throw new Skip("a matchExpressions entry names no key")
+        const key = expression.key
+        const values = Array.isArray(expression.values) ? expression.values.map(String) : []
+        switch (expression.operator) {
+            case "In":
+                tests.push((labels) => Object.hasOwn(labels, key) && values.includes(labels[key]!))
+                break
+            case "NotIn":
+                tests.push(
+                    (labels) => !Object.hasOwn(labels, key) || !values.includes(labels[key]!)
+                )
+                break
+            case "Exists":
+                tests.push((labels) => Object.hasOwn(labels, key))
+                break
+            case "DoesNotExist":
+                tests.push((labels) => !Object.hasOwn(labels, key))
+                break
+            default:
+                throw new Skip(
+                    `the selector operator ${JSON.stringify(expression.operator)} is not a Kubernetes operator`
+                )
+        }
+    }
+    return (labels) => tests.every((test) => test(labels))
+}
+
+/** Writes a label selector the way `kubectl get -l` takes it: `env=prod,tier in (api,web)`. */
+function selectorText(selector: Record<string, unknown>): string {
+    const parts = Object.entries(isObject(selector.matchLabels) ? selector.matchLabels : {}).map(
+        ([key, value]) => `${key}=${String(value)}`
+    )
+    for (const expression of Array.isArray(selector.matchExpressions)
+        ? selector.matchExpressions
+        : []) {
+        if (!isObject(expression)) continue
+        const key = String(expression.key)
+        const values = Array.isArray(expression.values)
+            ? expression.values.map(String).join(",")
+            : ""
+        if (expression.operator === "In") parts.push(`${key} in (${values})`)
+        else if (expression.operator === "NotIn") parts.push(`${key} notin (${values})`)
+        else if (expression.operator === "Exists") parts.push(key)
+        else parts.push(`!${key}`)
+    }
+    return parts.join(",")
+}
+
+function compareText(a: string, b: string): number {
+    return a < b ? -1 : a > b ? 1 : 0
+}
+
 /** Takes the first child's parameters into the second child, the way Argo CD does, and joins each pair. */
-function matrixParams(spec: Record<string, unknown>, mode: Mode, context: SourceContext): Params[] {
+function matrixParams(
+    spec: Record<string, unknown>,
+    mode: Mode,
+    context: GeneratorContext
+): Params[] {
     const children = Array.isArray(spec.generators) ? spec.generators : []
     if (children.length !== 2) throw new Skip("a matrix generator must hold exactly two generators")
     const result: Params[] = []
     for (const first of generate(children[0], mode, context)) {
-        for (const second of generate(renderData(children[1], first, mode), mode, context))
+        for (const second of generate(renderChild(children[1], first, mode), mode, context))
             result.push(mode.goTemplate ? deepMerge(first, second) : { ...first, ...second })
     }
     return result
 }
 
 /** Overrides each parameter set of the first child with the sets of later children that share its `mergeKeys` values. */
-function mergeParams(spec: Record<string, unknown>, mode: Mode, context: SourceContext): Params[] {
+function mergeParams(
+    spec: Record<string, unknown>,
+    mode: Mode,
+    context: GeneratorContext
+): Params[] {
     const children = Array.isArray(spec.generators) ? spec.generators : []
     const mergeKeys = Array.isArray(spec.mergeKeys) ? spec.mergeKeys.map(String) : []
     if (children.length < 2) throw new Skip("a merge generator must hold at least two generators")

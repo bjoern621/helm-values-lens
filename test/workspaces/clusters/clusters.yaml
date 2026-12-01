@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-staging
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    env: staging
+  annotations:
+    team: web
+    argocd.argoproj.io/refresh: hard
+type: Opaque
+stringData:
+  name: staging
+  server: https://staging.example.com
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-prod
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    env: prod
+type: Opaque
+data:
+  # prod, https://prod.example.com and api
+  name: cHJvZA==
+  server: aHR0cHM6Ly9wcm9kLmV4YW1wbGUuY29t
+  project: YXBp
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-charts
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+    env: prod
+stringData:
+  url: https://example.com/charts.git

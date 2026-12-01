@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- An ApplicationSet with a `clusters` generator shows a release for each cluster Secret in the workspace that its selector matches, plus `in-cluster` where Argo CD adds it (showed none).
+
 ### Fixed
 
 - An Argo CD Application with several Helm sources shows a release for each, such as `web/web` and `web/api`, with its code lens on the line of its source (showed the first source alone).
@@ -18,6 +22,7 @@
 - Typing in a workspace of many ApplicationSets parses each ApplicationSet file once per change (parsed all of them on each pause in typing).
 - A Flux `valuesFrom` entry with `optional: true` shows no problem where its ConfigMap or Secret does not exist (warned about it).
 - An ApplicationSet with `goTemplate: true` and without `missingkey=error` writes `<no value>` for a key that a generator element lacks, as Argo CD does (left the Application out).
+- A `values` entry of a generator inside a matrix that names a parameter of that generator, such as `{{ .server }}` or `{{ .path.basename }}`, takes the value of that generator, as Argo CD renders it (wrote `<no value>`).
 - An Argo CD parameter or a Flux `targetPath` value in braces, such as `{a,b}`, shows up as a list, as Helm reads it (showed the text).
 - An Argo CD parameter with a comma, such as `a,b`, renders as one value, as Argo CD passes it (the render failed with `key "b" has no value`).
 - A Helmfile `set` value keeps its braces, commas and backslashes, as Helmfile passes it (the render read `{a,b}` as a list and failed on `a,b`).

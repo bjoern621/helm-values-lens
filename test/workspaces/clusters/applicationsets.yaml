@@ -1,0 +1,64 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: web
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - clusters:
+        selector:
+          matchLabels:
+            argocd.argoproj.io/secret-type: cluster
+        values:
+          tier: "{{ .nameNormalized }}-web"
+  template:
+    metadata:
+      name: "web-{{ .name }}"
+    spec:
+      project: default
+      destination:
+        server: "{{ .server }}"
+        namespace: web
+      source:
+        repoURL: https://example.com/fixtures.git
+        path: charts/app
+        helm:
+          parameters:
+            - name: tier
+              value: "{{ .values.tier }}"
+            - name: env
+              value: "{{ .metadata.labels.env }}"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: api
+  namespace: argocd
+spec:
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - key: env
+              operator: In
+              values: [prod, staging]
+  template:
+    metadata:
+      name: "api-{{name}}"
+    spec:
+      project: default
+      destination:
+        server: "{{server}}"
+        namespace: api
+      source:
+        repoURL: https://example.com/fixtures.git
+        path: charts/app
+        helm:
+          parameters:
+            - name: project
+              value: "{{project}}"
+            - name: team
+              value: "{{metadata.annotations.team}}"
+            - name: refresh
+              value: "{{metadata.annotations.argocd.argoproj.io/refresh}}"
