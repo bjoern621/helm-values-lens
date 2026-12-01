@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Settings that turn off the inlay hints, the code lens or the problem markers: `helmValuesLens.inlayHints.enabled`, `helmValuesLens.codeLens.enabled` and `helmValuesLens.diagnostics.enabled`.
+- `helmValuesLens.exclude` lets you skip folders in the search for releases, such as `archive` or `**/old-charts`.
+
 ### Fixed
 
 - The search for releases runs in the background (froze the window in a workspace of many folders).

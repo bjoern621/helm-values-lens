@@ -10,7 +10,7 @@ import {
 } from "../quickFixes"
 import { agreeing, countOf, listed } from "../text"
 import { dottedPath, type Position } from "../yamlPaths"
-import { DIAGNOSTIC_SOURCE, RELEASES_NAMED } from "./config"
+import { DIAGNOSTIC_SOURCE, readSettings, RELEASES_NAMED } from "./config"
 import type { LensState } from "./state"
 
 /** Tells the quick fixes which marker they resolve. */
@@ -49,6 +49,10 @@ export class Diagnostics implements vscode.Disposable {
     }
 
     private update(): void {
+        if (!readSettings().diagnostics) {
+            this.collection.clear()
+            return
+        }
         const byFile = new Map<string, vscode.Diagnostic[]>()
         const add = (
             fsPath: string,

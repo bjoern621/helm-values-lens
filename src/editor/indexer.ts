@@ -139,7 +139,7 @@ export class Indexer implements vscode.Disposable {
         note(`Reading the releases of ${countOf(folders.length, "folder")}`)
         this.state.setProgress("reading", { done: 0, total: 0 })
         try {
-            const index = await this.walked(folders, render)
+            const index = await this.walked(folders, settings.exclude, render)
             if (!current()) return
             const discovery = await discover(folders, this.cacheDir, settings.helmPath, {
                 index,
@@ -180,10 +180,14 @@ export class Indexer implements vscode.Disposable {
     }
 
     /** Walks the workspace folders, or takes the last walk while typing changes no file name. */
-    private async walked(folders: readonly string[], render: boolean): Promise<WorkspaceIndex> {
-        const key = JSON.stringify(folders)
+    private async walked(
+        folders: readonly string[],
+        exclude: readonly string[],
+        render: boolean
+    ): Promise<WorkspaceIndex> {
+        const key = JSON.stringify([folders, exclude])
         if (!render && this.walk?.key === key) return this.walk.index
-        const index = await indexWorkspaceInBackground(folders)
+        const index = await indexWorkspaceInBackground(folders, exclude)
         this.walk = { key, index }
         return index
     }

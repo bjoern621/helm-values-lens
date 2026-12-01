@@ -30,6 +30,10 @@ export interface Settings {
     showAllLayers: boolean
     releases: ConfiguredRelease[]
     repositories: Record<string, string>
+    exclude: string[]
+    inlayHints: boolean
+    codeLens: boolean
+    diagnostics: boolean
 }
 
 /** Reads the settings of the extension, each with its default from `package.json`. */
@@ -40,7 +44,11 @@ export function readSettings(): Settings {
         renderOnSave: config.get("renderOnSave", true),
         showAllLayers: config.get("hover.showAllLayers", true),
         releases: config.get<ConfiguredRelease[]>("releases", []),
-        repositories: config.get<Record<string, string>>("repositories", {})
+        repositories: config.get<Record<string, string>>("repositories", {}),
+        exclude: config.get<string[]>("exclude", []),
+        inlayHints: config.get("inlayHints.enabled", true),
+        codeLens: config.get("codeLens.enabled", true),
+        diagnostics: config.get("diagnostics.enabled", true)
     }
 }
 

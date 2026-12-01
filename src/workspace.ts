@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { readdir } from "node:fs/promises"
-import { basename, isAbsolute, join, normalize, resolve, sep } from "node:path"
+import { basename, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
 import { parseDocument } from "yaml"
 import {
     type CheckoutOf,
@@ -19,7 +19,7 @@ import { firstLine } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Rendered } from "./render"
 import { cachedRender, type RenderCache } from "./renderCache"
-import { readApplicationSets } from "./sources/applicationSet"
+import { matchesGlob, readApplicationSets } from "./sources/applicationSet"
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
@@ -83,6 +83,8 @@ export interface DiscoveryOptions {
     log?: Log
     /** A walk over the same folders to take in place of walking them again. */
     index?: WorkspaceIndex
+    /** Folders to skip, as globs relative to a workspace folder. */
+    exclude?: readonly string[]
 }
 
 /** Folder entries as `readdir` lists them, or `undefined` for a folder that could not be listed. */
@@ -92,9 +94,12 @@ type Listing = Dirent[] | undefined
  * The walk over the workspace, one folder at a time.
  * It yields each folder to list and takes back its entries, which lets a caller list them with or without blocking.
  */
-function* walkSteps(roots: readonly string[]): Generator<string, WorkspaceIndex, Listing> {
+function* walkSteps(
+    roots: readonly string[],
+    exclude: readonly string[]
+): Generator<string, WorkspaceIndex, Listing> {
     const index: WorkspaceIndex = { files: [], charts: [], dirs: [], checkouts: [] }
-    function* walk(dir: string): Generator<string, void, Listing> {
+    function* walk(root: string, dir: string): Generator<string, void, Listing> {
         index.dirs.push(dir)
         const entries = yield dir
         if (entries === undefined) return
@@ -115,19 +120,30 @@ function* walkSteps(roots: readonly string[]): Generator<string, WorkspaceIndex,
                 if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue
                 // Helm renders the templates of a chart. Its `charts/` folder holds its dependencies.
                 if (isChart && (entry.name === "templates" || entry.name === "charts")) continue
-                yield* walk(join(dir, entry.name))
+                const sub = join(dir, entry.name)
+                if (excluded(exclude, relative(root, sub))) continue
+                yield* walk(root, sub)
             } else if (RELEASE_FILE.test(entry.name)) {
                 index.files.push(join(dir, entry.name))
             }
         }
     }
-    for (const root of roots) yield* walk(root)
+    for (const root of roots) yield* walk(root, root)
     return index
 }
 
+/** Whether a folder, given relative to its workspace folder, matches a pattern of the `exclude` setting. */
+function excluded(exclude: readonly string[], relativeDir: string): boolean {
+    const path = relativeDir.split(sep).join("/")
+    return exclude.some((pattern) => matchesGlob(pattern.replace(/\/\*\*$/, ""), path))
+}
+
 /** Walks the workspace once and lists its YAML files, charts and Git checkouts. */
-export function indexWorkspace(roots: readonly string[]): WorkspaceIndex {
-    const steps = walkSteps(roots)
+export function indexWorkspace(
+    roots: readonly string[],
+    exclude: readonly string[] = []
+): WorkspaceIndex {
+    const steps = walkSteps(roots, exclude)
     let step = steps.next()
     while (!step.done) {
         let entries: Listing
@@ -146,9 +162,10 @@ export function indexWorkspace(roots: readonly string[]): WorkspaceIndex {
  * A blocking walk over many workspace folders would freeze every extension of the window.
  */
 export async function indexWorkspaceInBackground(
-    roots: readonly string[]
+    roots: readonly string[],
+    exclude: readonly string[] = []
 ): Promise<WorkspaceIndex> {
-    const steps = walkSteps(roots)
+    const steps = walkSteps(roots, exclude)
     let step = steps.next()
     while (!step.done) {
         let entries: Listing
@@ -297,7 +314,7 @@ function discoverSpecs(
     options: DiscoveryOptions
 ): { specs: ReleaseSpec[]; index: WorkspaceIndex; checkoutOf: CheckoutOf } {
     const readText = options.readText ?? readFromDisk
-    const index = options.index ?? indexWorkspace(roots)
+    const index = options.index ?? indexWorkspace(roots, options.exclude)
     const checkoutOf = options.checkoutOf ?? checkoutsOf(index, options.repositories, roots)
     const files: WorkspaceFile[] = []
     for (const fsPath of index.files) {

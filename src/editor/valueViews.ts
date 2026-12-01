@@ -32,6 +32,7 @@ export function registerValueViews(state: LensState): vscode.Disposable[] {
 }
 
 function inlayHints(state: LensState, document: vscode.TextDocument): vscode.InlayHint[] {
+    if (!readSettings().inlayHints) return []
     const fsPath = document.uri.fsPath
     const text = document.getText()
     const { shown, others } = state.fileReleases(fsPath)

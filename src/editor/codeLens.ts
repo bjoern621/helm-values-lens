@@ -2,7 +2,7 @@ import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
 import { countOf } from "../text"
 import type { RenderState } from "../markdown"
-import { DOCUMENT_SELECTOR } from "./config"
+import { DOCUMENT_SELECTOR, readSettings } from "./config"
 import type { LensState } from "./state"
 
 /** Puts the final values, the chart files and the render of each release above the line that names it. */
@@ -14,6 +14,7 @@ export function registerCodeLens(state: LensState): vscode.Disposable {
 }
 
 function codeLenses(state: LensState, document: vscode.TextDocument): vscode.CodeLens[] {
+    if (!readSettings().codeLens) return []
     const here = state.releases.filter((release) => release.spec.appFile === document.uri.fsPath)
     const perLine = new Map<number, number>()
     for (const release of here)

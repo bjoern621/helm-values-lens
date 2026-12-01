@@ -78,17 +78,38 @@
                 "helmValuesLens.helmPath": {
                     "type": "string",
                     "default": "helm",
-                    "description": "The helm binary that pulls and renders the charts."
+                    "scope": "window",
+                    "markdownDescription": "The helm binary that downloads remote charts and renders the releases. The hints of a chart in the workspace work without it."
                 },
                 "helmValuesLens.renderOnSave": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Renders each release with helm template once the workspace opens and after each save of a YAML file."
+                    "description": "Renders each release with helm template once the workspace opens and after each save of a YAML file.",
+                    "scope": "window"
                 },
                 "helmValuesLens.hover.showAllLayers": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Lists every values layer of the release in the hover, the ones that leave the key alone included."
+                    "description": "Lists every values layer of the release in the hover, the ones that leave the key alone included.",
+                    "scope": "window"
+                },
+                "helmValuesLens.inlayHints.enabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Shows the final value next to each key of a values file and each .Values read of a template.",
+                    "scope": "window"
+                },
+                "helmValuesLens.codeLens.enabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Shows the final values, the chart and the render of each release above the line that names it.",
+                    "scope": "window"
+                },
+                "helmValuesLens.diagnostics.enabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Marks keys that no chart reads, values that the chart's schema rejects and releases that failed to load or render.",
+                    "scope": "window"
                 },
                 "helmValuesLens.releases": {
                     "type": "array",
@@ -129,14 +150,16 @@
                                 "description": "Values as --set passes them, keyed by their dotted path."
                             },
                             "namespace": {
-                                "type": "string"
+                                "type": "string",
+                                "description": "Namespace that the templates read as .Release.Namespace."
                             },
                             "releaseName": {
                                 "type": "string",
                                 "description": "Release name that the templates read as .Release.Name. Defaults to name."
                             }
                         }
-                    }
+                    },
+                    "scope": "window"
                 },
                 "helmValuesLens.repositories": {
                     "type": "object",
@@ -144,7 +167,17 @@
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "markdownDescription": "Repository URLs mapped to folders, relative to the first workspace folder. Needed for a repository whose checkout has no remote with that URL and whose folder path does not end with the path of the URL. Example: `{ \"https://git.example.com/acme/gitops.git\": \"gitops\" }`."
+                    "markdownDescription": "Repository URLs mapped to folders, relative to the first workspace folder. Needed for a repository whose checkout has no remote with that URL and whose folder path does not end with the path of the URL. Example: `{ \"https://git.example.com/acme/gitops.git\": \"gitops\" }`.",
+                    "scope": "window"
+                },
+                "helmValuesLens.exclude": {
+                    "type": "array",
+                    "default": [],
+                    "items": {
+                        "type": "string"
+                    },
+                    "markdownDescription": "Folders that the search for releases skips, as globs relative to a workspace folder, such as `archive` or `**/old-charts`. Hidden folders, `node_modules`, `dist`, `out`, `target` and `vendor` get skipped without a pattern.",
+                    "scope": "window"
                 }
             }
         }

@@ -470,6 +470,11 @@ function matches(pattern: string[], path: string): boolean {
     return matchSegments(pattern, path.split("/"))
 }
 
+/** Whether a path with `/` between its folders matches a glob such as `charts/*`. `**` matches any number of folders. */
+export function matchesGlob(pattern: string, path: string): boolean {
+    return matches(pattern.split("/"), path)
+}
+
 /** Matches a path segment by segment. `**` matches any number of segments. `*` stays within one. */
 function matchSegments(pattern: readonly string[], path: readonly string[]): boolean {
     const [head, ...rest] = pattern
