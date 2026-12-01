@@ -12,7 +12,7 @@ import {
 import { chartDir, loadChart } from "./chart"
 import type { LoadedChart } from "./chart"
 import { HelmNotFoundError } from "./helmBinary"
-import { placeReleases } from "./hints"
+import { placeReleases, releaseTitle } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
@@ -570,6 +570,13 @@ export async function loadRelease(
     return release
 }
 
+/** A step of discovery that calls helm and can take seconds: a chart that downloads or a release that renders. */
+export interface Activity {
+    kind: "download" | "render"
+    /** The chart and its version for a download, such as `web 1.2.0`. The title of the release for a render. */
+    name: string
+}
+
 /** A release that did not load, with the reason. */
 export interface Failure {
     spec: ReleaseSpec
@@ -607,6 +614,11 @@ export async function discover(
         cache?: RenderCache
         /** Called after each release loads. The total grows as renders turn up Applications. */
         onProgress?: (done: number, total: number) => void
+        /**
+         * Called as a chart starts and ends downloading and as a release starts and ends rendering, with one object for both calls.
+         * A chart in the download folder and a render on disk start nothing.
+         */
+        onActivity?: (activity: Activity, phase: "start" | "end") => void
     } = {}
 ): Promise<Discovery> {
     const readText = options.readText ?? readFromDisk
@@ -627,18 +639,19 @@ export async function discover(
     const progress = { done: 0, total: 0 }
     const report = () => options.onProgress?.(progress.done, progress.total)
     const rendersApps = new Map<string, boolean>()
+    /** Reports `work` as running until it settles, failed or not. */
+    const track = (activity: Activity, work: Promise<unknown>) => {
+        const { onActivity } = options
+        if (onActivity === undefined) return
+        onActivity(activity, "start")
+        const end = () => onActivity(activity, "end")
+        void work.then(end, end)
+    }
     /** Loads a release and renders a chart that renders Applications, handing back the Applications it found. */
     const visit = async (spec: ReleaseSpec, depth: number): Promise<ReleaseSpec[]> => {
         let release: Release
         try {
-            release = await loadRelease(
-                spec,
-                cacheDir,
-                helmPath,
-                readText,
-                charts,
-                options.log
-            )
+            release = await loadRelease(spec, cacheDir, helmPath, readText, charts, options.log)
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
             discovery.failures.push({ spec, reason: firstLine(error) })
@@ -651,7 +664,13 @@ export async function discover(
         if (rendersApps.get(dir) !== true) return []
         let rendered = options.renders?.get(spec.id)
         try {
-            rendered ??= await cachedRender(release, helmPath, options.cache, options.log)
+            rendered ??= await cachedRender(
+                release,
+                helmPath,
+                options.cache,
+                options.log,
+                (render) => track({ kind: "render", name: releaseTitle(spec) }, render)
+            )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
             discovery.renderErrors.set(spec.id, (error as Error).message)

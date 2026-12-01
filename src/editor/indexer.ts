@@ -142,6 +142,7 @@ export class Indexer implements vscode.Disposable {
             render ? this.output.info(message) : this.output.debug(message)
         note(`Reading the releases of ${countOf(folders.length, "folder")}`)
         this.state.setProgress("reading", { done: 0, total: 0 })
+        this.state.steps.reset()
         try {
             const index = await this.walked(folders, settings.exclude, render)
             if (!current()) return
@@ -158,7 +159,12 @@ export class Indexer implements vscode.Disposable {
                 log: this.output,
                 onProgress: (done, total) => {
                     if (current()) this.state.setProgress("reading", { done, total })
-                }
+                },
+                // Takes the steps of a replaced discovery as well, since a dropped end would keep its step in the status bar for good.
+                onActivity: (activity, phase) =>
+                    phase === "start"
+                        ? this.state.steps.start(activity)
+                        : this.state.steps.end(activity)
             })
             if (!current()) return
             note(

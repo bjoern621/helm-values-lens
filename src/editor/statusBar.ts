@@ -1,10 +1,12 @@
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
-import type { LensState, Progress } from "./state"
+import type { LensState } from "./state"
+import { busyText, progressTooltip } from "./steps"
 import type { WorkingFile } from "./workingFile"
 
 /**
  * Names the release that the hints of the active file follow, and how far reading or rendering the releases got.
+ * While a chart downloads or a release renders, it names that step.
  * A click picks another release.
  */
 export class StatusBar implements vscode.Disposable {
@@ -32,15 +34,18 @@ export class StatusBar implements vscode.Disposable {
         const file = this.workingFile.fsPath
         const candidates = file === undefined ? [] : this.state.choices(file)
         const progress = this.state.progress
-        if (candidates.length === 0 && progress === undefined) {
+        const busy = busyText(progress, this.state.steps.label())
+        if (candidates.length === 0 && busy === undefined) {
             this.item.hide()
             return
         }
         const parts: string[] = []
         const tooltip: string[] = []
-        if (progress !== undefined) {
-            parts.push(`$(sync~spin) ${progressText(progress)}`)
-            tooltip.push(progressTooltip(progress))
+        if (busy !== undefined) {
+            parts.push(`$(sync~spin) ${busy}`)
+            if (progress !== undefined) tooltip.push(progressTooltip(progress))
+            const steps = this.state.steps.tooltip()
+            if (steps.length > 0) tooltip.push(steps.join("\n"))
         }
         if (candidates.length > 0) {
             const focus = this.state.focused(candidates)
@@ -49,7 +54,7 @@ export class StatusBar implements vscode.Disposable {
                 focus === undefined
                     ? `All ${candidates.length} releases`
                     : `${releaseTitle(focus.spec)}${count}`
-            parts.push(progress === undefined ? `$(layers) ${name}` : name)
+            parts.push(busy === undefined ? `$(layers) ${name}` : name)
             tooltip.push(
                 candidates.length > 1
                     ? `${candidates.length} releases read this file. The hints follow the one named here. Click to pick another.`
@@ -60,17 +65,4 @@ export class StatusBar implements vscode.Disposable {
         this.item.tooltip = tooltip.join("\n\n")
         this.item.show()
     }
-}
-
-function progressText({ kind, done, total }: Progress): string {
-    if (kind === "reading" && total === 0) return "Finding releases"
-    return `${kind === "reading" ? "Reading" : "Rendering"} releases ${done}/${total}`
-}
-
-function progressTooltip({ kind, done, total }: Progress): string {
-    if (kind === "reading" && total === 0)
-        return "Searching the workspace folders for charts and the files that deploy them."
-    return kind === "reading"
-        ? `Read ${done} of ${total} Helm releases so far. A chart that renders Argo CD Applications adds their releases to the total.`
-        : `Rendered ${done} of ${total} Helm releases with helm template.`
 }

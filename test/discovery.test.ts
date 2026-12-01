@@ -22,6 +22,7 @@ import {
 } from "../src/workspace"
 import { applyInsteadOf, parseGitConfig, remoteURLs } from "../src/git"
 import { publishedBy } from "../src/publisher"
+import { RenderCache } from "../src/renderCache"
 import type { SourceReader } from "../src/sources/types"
 import { pathKey } from "../src/yamlPaths"
 import { hasHelm, oursAndHelms } from "./helmValues"
@@ -128,6 +129,31 @@ describe.skipIf(!hasHelm)("discover", () => {
             "worker (dev)",
             "worker (prod)"
         ])
+    })
+
+    it("reports each render that the render cache holds no render for", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "activity-renders-"))
+        const cache = new RenderCache(dir)
+        const reported = async () => {
+            const events: string[] = []
+            await discover([GITOPS], CACHE, "helm", {
+                cache,
+                onActivity: (activity, phase) =>
+                    events.push(`${phase} ${activity.kind} ${activity.name}`)
+            })
+            return events
+        }
+        try {
+            expect((await reported()).sort()).toEqual([
+                "end render platform",
+                "end render platform",
+                "start render platform",
+                "start render platform"
+            ])
+            expect(await reported()).toEqual([])
+        } finally {
+            rmSync(dir, { recursive: true, force: true })
+        }
     })
 
     it("tells releases of one title apart by the folder that holds their description", () => {

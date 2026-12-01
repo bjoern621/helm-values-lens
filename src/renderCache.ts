@@ -103,12 +103,16 @@ export class RenderCache {
     }
 }
 
-/** Renders a release, reading the render from `cache` where its inputs stayed the same. */
+/**
+ * Renders a release, reading the render from `cache` where its inputs stayed the same.
+ * `onRender` gets the call of helm, where the cache holds no render.
+ */
 export async function cachedRender(
     release: Release,
     helmPath: string,
     cache: RenderCache | undefined,
-    log: Log = SILENT
+    log: Log = SILENT,
+    onRender?: (render: Promise<Rendered>) => void
 ): Promise<Rendered> {
     const title = releaseTitle(release.spec)
     const kept = cache?.get(release, helmPath)
@@ -117,7 +121,9 @@ export async function cachedRender(
         return kept
     }
     const started = Date.now()
-    const rendered = await renderRelease(release, helmPath)
+    const render = renderRelease(release, helmPath)
+    onRender?.(render)
+    const rendered = await render
     log.debug(
         `${title}: rendered ${countOf(rendered.resources.size, "resource")} in ${durationSince(started)}`
     )

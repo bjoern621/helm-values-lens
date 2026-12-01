@@ -58,6 +58,8 @@ Hints update while you type.
 The status bar names the resources that a save changed.
 While the extension searches the workspace folders, the status bar shows `Finding releases`.
 While it reads or renders, the status bar counts the releases done, such as `Reading releases 12/40`.
+A render that runs for more than a moment while the extension reads the releases shows by the name of its release, such as `Rendering platform (+1) · 3/7 releases`.
+The tooltip lists each running render with its time.
 The output channel `Helm Values Lens` logs each step with its time: the releases read, each chart download and the renders, with how long each took.
 To see each chart read and each render as well, run `Developer: Set Log Level` and pick `Debug` for `Helm Values Lens`.
 

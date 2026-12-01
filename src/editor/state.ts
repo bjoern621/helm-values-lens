@@ -7,6 +7,7 @@ import type { SourceNote } from "../sources/types"
 import type { Discovery, Failure, WorkspaceIndex } from "../workspace"
 import { ALL_RELEASES, FOCUS_KEY } from "./config"
 import { sameFile } from "../paths"
+import { Steps } from "./steps"
 
 /** What the extension works on in the background, with how far it got. */
 export interface Progress {
@@ -44,6 +45,8 @@ export class LensState implements vscode.Disposable {
     readonly onDidChange = this.changes.event
     /** Fires once a background step starts, moves on or ends. */
     readonly onDidChangeProgress = this.progressChanges.event
+    /** The downloads and renders that the running discovery waits for. */
+    readonly steps = new Steps(() => this.progressChanges.fire())
     /** Fires with the id of a release whose render or render error changed. */
     readonly onDidRender = this.renderChanges.event
 
@@ -52,6 +55,7 @@ export class LensState implements vscode.Disposable {
     }
 
     dispose(): void {
+        this.steps.dispose()
         this.changes.dispose()
         this.progressChanges.dispose()
         this.renderChanges.dispose()
