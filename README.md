@@ -80,7 +80,7 @@ The hints of a chart in your workspace work without it.
 
 - Argo CD Applications, app of apps and ApplicationSets
 - Helmfile
-- Flux HelmReleases, except a chart from a Bucket in S3-compatible storage
+- Flux HelmReleases, except a chart from a Bucket in object storage
 - Kustomize `helmCharts`
 - A chart that nothing deploys, with one release per `values-<name>.yaml`
 

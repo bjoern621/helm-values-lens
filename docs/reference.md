@@ -144,7 +144,7 @@ These stay out of the trace:
 - Helmfile template expressions beyond `.Environment.Name`, `.Release.Name` and `.Release.Namespace`.
   A layer holding another expression shows a warning on the release.
 - Flux `valuesFiles` that leave out `values.yaml`: Flux then drops the chart defaults, which the trace keeps.
-- A Flux chart from a Bucket, which sits in S3-compatible storage outside the workspace.
+- A Flux chart from a Bucket, which sits in object storage such as S3, Google Cloud Storage or Azure Blob Storage, outside the workspace.
   The release shows a warning that names the bucket.
 - A list of maps under Kustomize `valuesInline`, which Kustomize merges by a key such as `name`.
   The trace replaces it whole.

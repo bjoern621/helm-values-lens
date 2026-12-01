@@ -151,7 +151,7 @@ function helmChart(
 
     const sourceNamespace = stringAt(sourceRef, "namespace") ?? namespace
     if (kind === "Bucket") {
-        // Flux reads a Bucket from S3-compatible storage. No field of the Bucket names a folder that the workspace could hold.
+        // Flux reads a Bucket from object storage, such as S3 or Google Cloud Storage. No field of the Bucket names a folder that the workspace could hold.
         const bucket = findResource(context, kind, name, sourceNamespace)
         const bucketName = stringAt(mapAt(bucket?.root, "spec"), "bucketName") ?? name
         return unreadable(
