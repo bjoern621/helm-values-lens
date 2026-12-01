@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { readApplications, type ReleaseSpec } from "../src/argo"
+import { readApplicationSets } from "../src/sources/applicationSet"
 import type { SourceNote } from "../src/sources/types"
 import type { SetSyntax } from "../src/strvals"
 import { valueFileLinks } from "../src/navigation"
@@ -108,6 +109,67 @@ describe("an Application that yields no release", () => {
         const text =
             "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  source:\n    repoURL: https://git.example.com/web.git\n    path: manifests\n"
         expect(notesOf(text)).toEqual([])
+    })
+})
+
+describe("a source whose folder holds a chart", () => {
+    const repo = mkdtempSync(join(tmpdir(), "chart-folder-test-"))
+    for (const folder of ["web", "both"]) {
+        mkdirSync(join(repo, folder))
+        writeFileSync(join(repo, folder, "Chart.yaml"), `apiVersion: v2\nname: ${folder}\n`)
+    }
+    writeFileSync(join(repo, "both", "kustomization.yaml"), "resources: []\n")
+    afterAll(() => rmSync(repo, { recursive: true, force: true }))
+    const inRepo = (url: string) => (url === "https://git.example.com/web.git" ? repo : undefined)
+    const application = (source: string) =>
+        `apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  source:\n    repoURL: https://git.example.com/web.git\n${source}`
+
+    it("reads the chart of a source without a helm block, as Argo CD renders it with Helm", () => {
+        const [spec] = readApplications(APP, application("    path: web\n"), inRepo)
+        expect(spec).toMatchObject({
+            name: "web",
+            chart: { kind: "directory", dir: join(repo, "web") },
+            layers: []
+        })
+    })
+
+    it("reads the chart of each Application that an ApplicationSet generates without a helm block", () => {
+        const set = `apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: charts
+spec:
+  generators:
+    - list:
+        elements:
+          - folder: web
+          - folder: both
+  template:
+    metadata:
+      name: "{{folder}}"
+    spec:
+      source:
+        repoURL: https://git.example.com/web.git
+        path: "{{folder}}"
+`
+        const specs = readApplicationSets(
+            { fsPath: APP, text: set },
+            { files: [], checkoutOf: inRepo }
+        )
+        expect(specs.map((spec) => [spec.name, spec.chart])).toEqual([
+            ["web", { kind: "directory", dir: join(repo, "web") }]
+        ])
+    })
+
+    it("leaves out a folder with a kustomization and a source with directory", () => {
+        expect(readApplications(APP, application("    path: both\n"), inRepo)).toEqual([])
+        expect(
+            readApplications(
+                APP,
+                application("    path: web\n    directory:\n      recurse: true\n"),
+                inRepo
+            )
+        ).toEqual([])
     })
 })
 

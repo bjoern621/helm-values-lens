@@ -300,7 +300,7 @@ function generatedReleases(
                 ...(problems.length > 0 ? { problems: [...problems] } : {})
             }
         ]
-    return helmSourcesOf(sources).map((helmSource) => {
+    return helmSourcesOf(sources, context.checkoutOf).map((helmSource) => {
         const release = readRelease(
             file.fsPath,
             file.text,

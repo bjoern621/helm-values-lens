@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { basename, join, normalize, resolve } from "node:path"
 import {
     isMap,
@@ -145,7 +146,7 @@ export function readApplications(
                 at,
                 `Application ${name} sets neither spec.source nor spec.sources`
             )
-        for (const helmSource of helmSourcesOf(sources)) {
+        for (const helmSource of helmSourcesOf(sources, checkoutOf)) {
             const release = readRelease(fsPath, text, helmSource.source, sources, checkoutOf, at)
             releases.push({
                 id: `${fsPath}:${nameLine}:${name}${helmSource.idSuffix}`,
@@ -175,13 +176,37 @@ export interface HelmSource {
     idSuffix: string
 }
 
+/** The fields that set the type of a source, which Argo CD reads before it looks into the folder. */
+const SOURCE_TYPE_FIELDS = ["helm", "kustomize", "directory", "plugin", "chart"]
+
+const KUSTOMIZATION_NAMES = ["kustomization.yaml", "kustomization.yml", "Kustomization"]
+
 /**
- * Lists the sources that hand Helm a chart: each source with `helm` or `chart`.
+ * Tells whether Argo CD renders a source without a type field with Helm: where its folder holds a `Chart.yaml` and no kustomization.
+ * `Discover` in `util/app/discovery/discovery.go` lets a kustomization win over a `Chart.yaml` in the same folder.
+ */
+export function isChartFolder(source: YAMLMap, checkoutOf: CheckoutOf): boolean {
+    if (SOURCE_TYPE_FIELDS.some((field) => source.has(field))) return false
+    const path = scalarAt(source, "path")
+    if (path === undefined || path === null) return false
+    const checkout = checkoutOf(String(scalarAt(source, "repoURL") ?? ""))
+    if (checkout === undefined) return false
+    const dir = resolve(checkout, String(path))
+    return (
+        existsSync(join(dir, "Chart.yaml")) &&
+        !KUSTOMIZATION_NAMES.some((name) => existsSync(join(dir, name)))
+    )
+}
+
+/**
+ * Lists the sources that hand Helm a chart: each source with `helm` or `chart`, and each that `isChartFolder` finds.
  * Argo CD renders each of them as a release of its own, all under the name of the Application.
  */
-export function helmSourcesOf(sources: readonly YAMLMap[]): HelmSource[] {
+export function helmSourcesOf(sources: readonly YAMLMap[], checkoutOf?: CheckoutOf): HelmSource[] {
     const found = sources.flatMap((source, index) =>
-        mapAt(source, "helm") !== undefined || scalarAt(source, "chart") !== undefined
+        mapAt(source, "helm") !== undefined ||
+        scalarAt(source, "chart") !== undefined ||
+        (checkoutOf !== undefined && isChartFolder(source, checkoutOf))
             ? [{ source, index }]
             : []
     )
