@@ -30,6 +30,8 @@ type Params = Record<string, unknown>
 
 interface Mode {
     goTemplate: boolean
+    /** Set by `goTemplateOptions: ["missingkey=error"]`. Without it, Go prints a missing key as `<no value>`. */
+    missingKeyError: boolean
 }
 
 /** What the ApplicationSets of one file generate and why a generator or a set yields nothing. */
@@ -97,7 +99,13 @@ export function readApplicationSetsWithSkips(
             )
             continue
         }
-        const mode: Mode = { goTemplate: scalarAt(spec, "goTemplate") === true }
+        const options = spec.get("goTemplateOptions", true)
+        const mode: Mode = {
+            goTemplate: scalarAt(spec, "goTemplate") === true,
+            missingKeyError:
+                isSeq(options) &&
+                options.items.some((item) => isScalar(item) && item.value === "missingkey=error")
+        }
         const generators = spec.get("generators", true)
         const paramSets: Params[] = []
         for (const [index, generator] of (isSeq(generators) ? generators.items : []).entries()) {
@@ -228,7 +236,9 @@ function renderNode(
 }
 
 function render(text: string, params: Params, mode: Mode): string {
-    return mode.goTemplate ? renderGoTemplate(text, params) : renderFasttemplate(text, params)
+    return mode.goTemplate
+        ? renderGoTemplate(text, params, mode.missingKeyError)
+        : renderFasttemplate(text, params)
 }
 
 /** Replaces each `{{name}}` with its parameter. Argo CD leaves a tag without a parameter as written. */
@@ -611,9 +621,10 @@ function scalarAt(map: YAMLMap | undefined, key: string): unknown {
 /**
  * Renders the subset of Go's text/template that ApplicationSets use for names and paths:
  * field chains (`.path.basename`), literals, pipelines and a few Sprig functions.
- * A missing key throws, where Argo CD would write `<no value>` or fail under `missingkey=error`.
+ * A missing last key of a field chain prints `<no value>`. It throws under `missingKeyError`, as `missingkey=error` fails in Argo CD.
+ * A missing key inside the chain, such as `a` of `.a.b`, throws either way, as Go does.
  */
-function renderGoTemplate(text: string, params: Params): string {
+function renderGoTemplate(text: string, params: Params, missingKeyError: boolean): string {
     let output = ""
     let index = 0
     for (;;) {
@@ -632,7 +643,7 @@ function renderGoTemplate(text: string, params: Params): string {
             end = close - 1
             trimAfter = true
         }
-        output += literal + evaluateAction(text.slice(start, end).trim(), params)
+        output += literal + evaluateAction(text.slice(start, end).trim(), params, missingKeyError)
         index = close + 2
         if (trimAfter) while (/\s/.test(text[index] ?? "")) index++
     }
@@ -670,7 +681,7 @@ const KEYWORDS = [
     "continue"
 ]
 
-function evaluateAction(source: string, params: Params): string {
+function evaluateAction(source: string, params: Params, missingKeyError: boolean): string {
     if (/^\/\*[\s\S]*\*\/$/.test(source)) return ""
     const commands: Token[][] = [[]]
     for (const token of tokenize(source)) {
@@ -684,14 +695,14 @@ function evaluateAction(source: string, params: Params): string {
         const piped = position === 0 ? [] : [value]
         if (head.kind === "name") {
             value = callFunction(head.name, [
-                ...rest.map((token) => operand(token, params)),
+                ...rest.map((token) => operand(token, params, missingKeyError)),
                 ...piped
             ])
             return
         }
         if (rest.length > 0 || piped.length > 0)
             throw new Unevaluable(`${source} passes arguments to a value`)
-        value = operand(head, params)
+        value = operand(head, params, missingKeyError)
     })
     return printed(value)
 }
@@ -739,14 +750,17 @@ function tokenize(source: string): Token[] {
     return tokens
 }
 
-function operand(token: Token, params: Params): unknown {
+function operand(token: Token, params: Params, missingKeyError: boolean): unknown {
     if (token.kind === "literal") return token.value
     if (token.kind === "field") {
         let value: unknown = params
-        for (const segment of token.path) {
-            if (!isObject(value) || !Object.hasOwn(value, segment)) return undefined
-            value = value[segment]
-        }
+        token.path.forEach((segment, index) => {
+            if (!isObject(value)) throw new Unevaluable("a key is missing")
+            if (Object.hasOwn(value, segment)) value = value[segment]
+            else if (missingKeyError || index < token.path.length - 1)
+                throw new Unevaluable("a key is missing")
+            else value = undefined
+        })
         return value
     }
     if (token.kind === "name") return callFunction(token.name, [])
@@ -754,7 +768,11 @@ function operand(token: Token, params: Params): unknown {
 }
 
 function callFunction(name: string, args: unknown[]): unknown {
-    const text = (value: unknown): string => printed(value)
+    // Go refuses a missing value as the argument of a function that takes a string.
+    const text = (value: unknown): string => {
+        if (value === undefined || value === null) throw new Unevaluable("a key is missing")
+        return printed(value)
+    }
     switch (name) {
         case "index": {
             let [value, ...keys] = args
@@ -816,11 +834,11 @@ function isEmpty(value: unknown): boolean {
     return false
 }
 
-/** Writes a value the way Go prints it. A missing key, a map and a list throw, since their text would be no real value. */
+/** Writes a value the way Go prints it. A map and a list throw, since their text would be no real value. */
 function printed(value: unknown): string {
     if (typeof value === "string") return value
     if (typeof value === "number" || typeof value === "boolean") return String(value)
-    if (value === undefined || value === null) throw new Unevaluable("a key is missing")
+    if (value === undefined || value === null) return "<no value>"
     throw new Unevaluable(`the action yields ${printedType(value)}`)
 }
 

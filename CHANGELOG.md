@@ -6,15 +6,17 @@
 
 - An Argo CD Application with several Helm sources shows a release for each, such as `web/web` and `web/api`, with its code lens on the line of its source (showed the first source alone).
 - Ctrl+Click on a values file of an Argo CD Application opens the file of that Application's chart (opened the file of another chart where two named the same path, such as `./values.yaml`).
-- On Windows, a click on a file in a hover opens that file (did nothing). A file with `#` or `?` in its name opens on every platform.
+- On Windows, a click on a file in a hover opens that file (did nothing).
+- A click on a file with `#` or `?` in its name opens that file (opened none).
 - On Windows, a file whose path differs in case from the one a release names, such as `C:\git` against `c:\git` or `Values.yaml` against `values.yaml`, shows its hints, code lens and problems (showed none).
 - An Application with `ignoreMissingValueFiles: true` shows no problem for a values file that does not exist (warned that the file does not exist).
-- The text of each file in `helm.fileParameters` shows up as the value of its key, and the render passes it as `--set-file` (left the key out).
+- Each file in `helm.fileParameters` sets its key to the text of the file, in the hints and in the render (left the key out).
 - An open "Final values" document shows the values after each change to a values file (kept the values from when it opened).
 - A chart reads its dependencies and its schema again after `helm dependency update` or a change to `values.schema.json` outside VS Code (waited for `Reload Releases`).
 - The search for releases reads the remotes of each checkout from its Git config (started `git` once per checkout and held the window, most of all on Windows).
 - Typing in a workspace of many Argo CD Applications parses each Application file once per change (parsed all of them on each pause in typing).
 - A Flux `valuesFrom` entry with `optional: true` shows no problem where its ConfigMap or Secret does not exist (warned about it).
+- An ApplicationSet with `goTemplate: true` and without `missingkey=error` writes `<no value>` for a key that a generator element lacks, as Argo CD does (left the Application out).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).

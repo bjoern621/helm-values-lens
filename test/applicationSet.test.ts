@@ -208,8 +208,19 @@ ${template("{{ .name }}", '{{ printf \\"charts/%s\\" .name }}')}`)
         })
     })
 
-    it("treats a missing key under goTemplate as a failure", () => {
+    it("prints a missing key under goTemplate as <no value>, the way Argo CD does", () => {
         const reading = readText(`${header}  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{ .name }}-{{ .team }}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["one-<no value>"])
+    })
+
+    it("treats a missing key under missingkey=error as a failure", () => {
+        const reading = readText(`${header}  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
   generators:
     - list:
         elements:
@@ -224,6 +235,7 @@ ${template("{{ .name }}", "charts/{{ .chart }}")}`)
 
     it("keeps the release where an expression fails outside the decisive fields", () => {
         const reading = readText(`${header}  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
   generators:
     - list:
         elements:
