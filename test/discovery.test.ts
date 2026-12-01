@@ -131,7 +131,7 @@ describe.skipIf(!hasHelm)("discover", () => {
         ])
     })
 
-    it("reports each render that the render cache holds no render for", async () => {
+    it("reports each render that the render cache holds no render for, by the folder that tells two platform releases apart", async () => {
         const dir = mkdtempSync(join(tmpdir(), "activity-renders-"))
         const cache = new RenderCache(dir)
         const reported = async () => {
@@ -145,10 +145,10 @@ describe.skipIf(!hasHelm)("discover", () => {
         }
         try {
             expect((await reported()).sort()).toEqual([
-                "end render platform",
-                "end render platform",
-                "start render platform",
-                "start render platform"
+                "end render platform (production)",
+                "end render platform (staging)",
+                "start render platform (production)",
+                "start render platform (staging)"
             ])
             expect(await reported()).toEqual([])
         } finally {

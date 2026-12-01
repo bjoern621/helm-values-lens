@@ -637,6 +637,8 @@ export async function discover(
         helmMissing: false
     }
     const seen = new Set<string>()
+    /** The specs visited so far, which get their places before a render gets named. */
+    const known: ReleaseSpec[] = []
     const progress = { done: 0, total: 0 }
     const report = () => options.onProgress?.(progress.done, progress.total)
     const rendersApps = new Map<string, boolean>()
@@ -678,7 +680,11 @@ export async function discover(
                 helmPath,
                 options.cache,
                 options.log,
-                (render) => track({ kind: "render", name: releaseTitle(spec) }, render)
+                (render) => {
+                    // The places get set again over the final list once every release has loaded.
+                    placeReleases(known)
+                    track({ kind: "render", name: releaseTitle(spec) }, render)
+                }
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
@@ -703,6 +709,7 @@ export async function discover(
             seen.add(spec.id)
             fresh.push(spec)
         }
+        known.push(...fresh)
         progress.total += fresh.length
         report()
         await inBatches(fresh, async (spec) => {
