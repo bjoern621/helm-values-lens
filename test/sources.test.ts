@@ -22,6 +22,7 @@ const HELMFILE_BASES = join(FIXTURES, "helmfile", "bases", "helmfile.yaml.gotmpl
 const HELMFILE_NESTED = join(FIXTURES, "helmfile", "nested", "helmfile.yaml")
 const HELMFILE_NESTED_APPS = join(FIXTURES, "helmfile", "nested", "apps", "helmfile.yaml.gotmpl")
 const HELMFILE_NESTED_WORKERS = join(FIXTURES, "helmfile", "nested", "workers", "queue.yaml")
+const HELMFILE_TEMPLATES = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
 const FLUX_RELEASE = join(FIXTURES, "flux", "release.yaml")
 const KUSTOMIZATION = join(FIXTURES, "kustomize", "kustomization.yaml")
 
@@ -550,6 +551,48 @@ describe("readHelmfile", () => {
         expect(spec.namespace).toBe("{{ .Values.region }}")
     })
 
+    it("reads the templates that a release inherits or merges through <<", () => {
+        const [web, api, worker] = read(readHelmfile, HELMFILE_TEMPLATES)
+        const base = join(FIXTURES, "helmfile", "templates", "common", "templates.yaml")
+        expect(web).toMatchObject({ namespace: "apps", chart: { kind: "directory" } })
+        expect(layerLabels(web!)).toEqual(["file values/team.yaml", "file values/web.yaml"])
+        expect(api).toMatchObject({ namespace: "backend" })
+        expect(layerLabels(api!)).toEqual([
+            "file values/team.yaml",
+            "file values/service.yaml",
+            "file values/api.yaml",
+            "parameters set"
+        ])
+        expect(layer(api!, "set")).toMatchObject({
+            fsPath: base,
+            parameters: [{ name: "replicas", value: "2" }]
+        })
+        expect(layerLabels(worker!)).toEqual(["file values/team.yaml", "parameters set"])
+    })
+
+    it("names a template that a release cannot inherit", () => {
+        const fsPath = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
+        const text = [
+            "templates:",
+            "  loop:",
+            "    inherit: [{ template: loop }]",
+            "  web:",
+            "    chart: ../../charts/dump",
+            "releases:",
+            "  - name: web",
+            "    inherit:",
+            "      - template: absent",
+            "      - template: loop",
+            "      - template: web",
+            "        except: [chart]"
+        ].join("\n")
+        expect(only(readText(readHelmfile, fsPath, text)).problems).toEqual([
+            "helmfile refuses to inherit the template absent, which templates: lacks",
+            "helmfile refuses to inherit loop -> loop in a cycle",
+            "helmfile refuses chart under except: of the template web"
+        ])
+    })
+
     it("renders the release fields in valuesTemplate and setTemplate", () => {
         const fsPath = join(FIXTURES, "helmfile", "fields", "helmfile.yaml")
         const text = [
@@ -1006,6 +1049,13 @@ describe("the layers render as the tool renders them", () => {
         )
         const args = ["-f", HELMFILE_NESTED, "template", "--skip-deps"]
         expect(await renderedByHelm(specs)).toEqual(renderedByTool("helmfile", args))
+    })
+
+    it.skipIf(!hasHelmfile)("for helmfile template with templates", async () => {
+        const args = ["-f", HELMFILE_TEMPLATES, "template", "--skip-deps"]
+        expect(await renderedByHelm(read(readHelmfile, HELMFILE_TEMPLATES))).toEqual(
+            renderedByTool("helmfile", args)
+        )
     })
 
     it.skipIf(!hasKustomize)("for kustomize build --enable-helm", async () => {

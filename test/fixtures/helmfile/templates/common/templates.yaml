@@ -1,0 +1,10 @@
+templates:
+  service:
+    namespace: backend
+    labels:
+      tier: backend
+    values:
+      - values/service.yaml
+    set:
+      - name: replicas
+        value: "2"

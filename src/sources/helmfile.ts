@@ -1,7 +1,19 @@
 import { existsSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
-import { isMap, isScalar, isSeq, LineCounter, parse, type Node, type YAMLMap } from "yaml"
+import {
+    isAlias,
+    isMap,
+    isScalar,
+    isSeq,
+    LineCounter,
+    type Node,
+    type Pair,
+    parse,
+    visit,
+    YAMLMap
+} from "yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
+import { sameValue } from "../coalesce"
 import { sameFile } from "../paths"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
@@ -56,6 +68,9 @@ const LEFT_OUT = "which the trace leaves out"
  *   `.Release` holds the fields of the release.
  *
  * An expression that the reader cannot render leaves its layer unread with a problem, or its chart unresolved.
+ *
+ * A release takes the keys of each map that `<<` merges into it and of each template that `inherit` or `defaultInherit` names.
+ * The lists of a template come before those of the release.
  *
  * A state file that a `helmfiles:` entry of another names runs once per environment of that other state file,
  * with the values of the entry over its own environment values. It runs on its own otherwise, once per environment of its own.
@@ -345,6 +360,10 @@ interface State {
     repositories: Map<string, Repository>
     missingFileHandler: string | undefined
     commonLabels: Record<string, string>
+    /** The entries of `templates:` by name, a later part or the part after a base winning. */
+    templates: Map<string, Placed>
+    /** The templates of `defaultInherit`, which every release inherits first. */
+    defaultInherit: string[]
     /** What keeps helmfile from reading the state file as the reader does, for each of its releases. */
     problems: string[]
 }
@@ -414,6 +433,8 @@ function statePass(
         repositories: new Map(),
         missingFileHandler: undefined,
         commonLabels: {},
+        templates: new Map(),
+        defaultInherit: [],
         problems: []
     }
     let releases: Placed[] = []
@@ -438,11 +459,200 @@ function readState(
             `the reader leaves out what inherits: ${caller.inherits.join(", ")} takes from ${relative(state.dir, caller.state.file.fsPath)}`
         )
     return releases.flatMap((placed) => {
-        if (scalarAt(placed.entry, "installed") === false) return []
-        const fields = releaseFields(state, placed.entry)
+        const inherited = inheritedSources(state, placed)
+        const { sources } = inherited
+        if (scalarOf(sources, "installed") === false) return []
+        const fields = releaseFields(state, sources)
         if (caller !== undefined && !selected(caller.selectors, fields.Labels)) return []
-        return [readRelease(state, placed, fields)]
+        return [readRelease(state, inherited, fields)]
     })
+}
+
+/** A release entry or a template that it inherits. */
+interface Source extends Placed {
+    /** The keys that `except` of `inherit` drops from the template. */
+    except: string[]
+}
+
+/** The keys that `except` may drop, as `releaseWithInheritedTemplate` of helmfile allows them. */
+const EXCEPTABLE_KEYS = [
+    "labels",
+    "values",
+    "valuesTemplate",
+    "setTemplate",
+    "set",
+    "setString",
+    "secrets"
+]
+
+interface Inherited {
+    placed: Placed
+    /** The templates first, in the order that the release inherits them, then the release. */
+    sources: Source[]
+    /** What keeps helmfile from merging a template into the release. */
+    problems: string[]
+}
+
+/**
+ * Lists the templates that a release inherits, as `ExecuteTemplates` of helmfile merges them into the release.
+ * The templates of `defaultInherit` come first, except one that the release names itself.
+ */
+function inheritedSources(state: State, placed: Placed): Inherited {
+    const own = inheritsOf(placed.entry)
+    const defaults = state.defaultInherit
+        .filter((template) => !own.some((each) => each.template === template))
+        .map((template) => ({ template, except: [] }))
+    const problems: string[] = []
+    const sources = templateSources(state, placed, [...defaults, ...own], [], problems)
+    return { placed, sources, problems }
+}
+
+/**
+ * Lists each template of `inherits`, its own templates in front of it, then `placed`.
+ * A template that `templates:` lacks, or one that inherits itself, adds a problem in place of its keys.
+ */
+function templateSources(
+    state: State,
+    placed: Placed,
+    inherits: { template: string; except: string[] }[],
+    path: string[],
+    problems: string[]
+): Source[] {
+    const sources: Source[] = []
+    for (const { template, except } of inherits) {
+        // `releaseWithInheritedTemplate` returns the entry as written once it meets an empty name.
+        if (template === "") return [{ ...placed, except: [] }]
+        const found = state.templates.get(template)
+        const refused = except.find((key) => !EXCEPTABLE_KEYS.includes(key))
+        if (path.includes(template))
+            problems.push(
+                `helmfile refuses to inherit ${[...path, template].join(" -> ")} in a cycle`
+            )
+        else if (found === undefined)
+            problems.push(
+                `helmfile refuses to inherit the template ${template}, which templates: lacks`
+            )
+        else if (refused !== undefined)
+            problems.push(`helmfile refuses ${refused} under except: of the template ${template}`)
+        else
+            for (const source of templateSources(
+                state,
+                found,
+                inheritsOf(found.entry),
+                [...path, template],
+                problems
+            ))
+                sources.push({ ...source, except: [...source.except, ...except] })
+    }
+    sources.push({ ...placed, except: [] })
+    return sources
+}
+
+function inheritsOf(entry: YAMLMap): { template: string; except: string[] }[] {
+    return (mapsAt(entry, "inherit") ?? []).map((inherit) => ({
+        template: (stringAt(inherit, "template") ?? "").trim(),
+        except: namesAt(inherit, "except")
+    }))
+}
+
+/** The names under `key`, which may hold one name or a list of them. Blank names drop out. */
+function namesAt(map: YAMLMap | undefined, key: string): string[] {
+    const node = nodeAt(map, key)
+    const nodes = isSeq(node) ? (node.items as Node[]) : node === undefined ? [] : [node]
+    return nodes.flatMap((each) =>
+        isScalar(each) && each.value !== null && String(each.value).trim() !== ""
+            ? [String(each.value).trim()]
+            : []
+    )
+}
+
+/** The node under `key` of the last source that sets it, as the merge of helmfile lets a later source win. */
+function fieldOf(sources: Source[], key: string): Node | undefined {
+    for (const source of [...sources].reverse()) {
+        if (source.except.includes(key)) continue
+        const node = nodeAt(source.entry, key)
+        // Mergo passes over an empty value.
+        if (node === undefined || (isScalar(node) && (node.value === null || node.value === "")))
+            continue
+        return node
+    }
+    return undefined
+}
+
+function scalarOf(sources: Source[], key: string): unknown {
+    const node = fieldOf(sources, key)
+    return isScalar(node) ? node.value : undefined
+}
+
+function stringOf(sources: Source[], key: string): string | undefined {
+    const value = scalarOf(sources, key)
+    return value === undefined || value === null ? undefined : String(value)
+}
+
+/** The items of the list under `key` of every source, in the order of the sources. */
+function itemsOf(sources: Source[], key: string): { node: Node; source: Source }[] {
+    return sources.flatMap((source) =>
+        source.except.includes(key)
+            ? []
+            : itemsAt(source.entry, key).map((node) => ({ node, source }))
+    )
+}
+
+/** The labels of every source, a later source winning a label of the same name. */
+function labelsOf(sources: Source[]): Record<string, string> {
+    const labels: Record<string, string> = {}
+    for (const source of sources) {
+        const node = nodeAt(source.entry, "labels")
+        if (!source.except.includes("labels") && isMap(node))
+            Object.assign(labels, stringMap(node.toJSON()))
+    }
+    return labels
+}
+
+/**
+ * Resolves the `<<` keys of a map as the YAML parser of helmfile does.
+ * A key of the map wins over a merged one.
+ * An earlier map of `<<: [*a, *b]` wins over a later one.
+ * The result comes as a fresh map, since the cached nodes must stay as they are.
+ */
+function withMergeKeys(map: YAMLMap, root: YAMLMap): YAMLMap {
+    if (!map.items.some(isMergePair)) return map
+    const pairs: Pair[] = []
+    const add = (pair: Pair) => {
+        if (!pairs.some((each) => keyOf(each) === keyOf(pair))) pairs.push(pair)
+    }
+    for (const pair of map.items) if (!isMergePair(pair)) add(pair)
+    for (const pair of map.items) {
+        if (!isMergePair(pair)) continue
+        const value = pair.value as Node | null
+        const merged = isSeq(value) ? (value.items as Node[]) : value === null ? [] : [value]
+        for (const node of merged) {
+            const source = isAlias(node) ? anchored(root, node.source, node.range?.[0] ?? 0) : node
+            if (isMap(source)) withMergeKeys(source, root).items.forEach(add)
+        }
+    }
+    const result = new YAMLMap()
+    result.items = pairs
+    result.range = map.range
+    return result
+}
+
+function isMergePair(pair: Pair): boolean {
+    return isScalar(pair.key) && pair.key.value === "<<"
+}
+
+function keyOf(pair: Pair): unknown {
+    return isScalar(pair.key) ? pair.key.value : pair.key
+}
+
+/** The node that the last anchor `name` before `offset` marks, as YAML resolves an alias. */
+function anchored(root: YAMLMap, name: string, offset: number): Node | undefined {
+    let found: Node | undefined
+    visit(root, (_key, node) => {
+        const marked = node as Node & { anchor?: string }
+        if (marked.anchor === name && (marked.range?.[0] ?? 0) < offset) found = marked
+    })
+    return found
 }
 
 /**
@@ -491,11 +701,25 @@ function partContent(
         state.missingFileHandler = stringAt(root, "missingFileHandler") ?? state.missingFileHandler
         const labels = nodeAt(root, "commonLabels")
         if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels.toJSON()))
+        for (const pair of mapAt(root, "templates")?.items ?? []) {
+            if (isScalar(pair.key) && isMap(pair.value))
+                state.templates.set(String(pair.key.value), {
+                    entry: withMergeKeys(pair.value, root),
+                    file,
+                    at
+                })
+        }
+        const defaultInherit = namesAt(root, "defaultInherit")
+        if (defaultInherit.length > 0) state.defaultInherit = defaultInherit
         const spec = mapAt(mapAt(root, "environments"), state.environment.name)
         for (const secret of itemsAt(spec, "secrets"))
             state.environment.incomplete ??= `helm-secrets decrypts ${textOf(secret)}`
         addContent(content, {
-            releases: (mapsAt(root, "releases") ?? []).map((entry) => ({ entry, file, at })),
+            releases: (mapsAt(root, "releases") ?? []).map((entry) => ({
+                entry: withMergeKeys(entry, root),
+                file,
+                at
+            })),
             defaults: itemsAt(root, "values"),
             environmentValues: itemsAt(spec, "values"),
             environmentHandler: stringAt(spec, "missingFileHandler"),
@@ -746,28 +970,25 @@ function described(action: UnreadAction): string {
  * Renders the fields of a release as `ExecuteTemplates` of helmfile does.
  * Each pass sees the fields that the pass before it rendered, until they stop changing.
  */
-function releaseFields(state: State, entry: YAMLMap): ReleaseFields {
-    const chart = stringAt(entry, "chart") ?? ""
-    const name = stringAt(entry, "name") ?? ""
-    const namespace = stringAt(entry, "namespace") ?? ""
-    const labels = isMap(nodeAt(entry, "labels"))
-        ? stringMap(nodeAt(entry, "labels")!.toJSON())
-        : {}
+function releaseFields(state: State, sources: Source[]): ReleaseFields {
+    const chart = stringOf(sources, "chart") ?? ""
+    const name = stringOf(sources, "name") ?? ""
+    const namespace = stringOf(sources, "namespace") ?? ""
     let fields: ReleaseFields = {
         Name: name,
         Namespace: namespace,
         // `GetReleasesWithLabels` adds the name, namespace and chart from the fields as written.
         // `ExecuteTemplates` then puts `commonLabels` over every label.
         Labels: {
-            ...labels,
+            ...labelsOf(sources),
             name,
             namespace,
             chart: chart.split("/").pop() ?? "",
             ...state.commonLabels
         },
         Chart: chart,
-        ChartVersion: stringAt(entry, "version") ?? "",
-        KubeContext: stringAt(entry, "kubeContext") ?? ""
+        ChartVersion: stringOf(sources, "version") ?? "",
+        KubeContext: stringOf(sources, "kubeContext") ?? ""
     }
     for (let pass = 0; pass < RELEASE_PASSES_MAX_COUNT; pass++) {
         const data = releaseData(state, fields)
@@ -784,15 +1005,17 @@ function releaseFields(state: State, entry: YAMLMap): ReleaseFields {
             ChartVersion: renderField(state, fields.ChartVersion, data).trim(),
             KubeContext: fields.KubeContext
         }
-        if (JSON.stringify(next) === JSON.stringify(fields)) break
+        if (sameValue(next, fields)) break
         fields = next
     }
     return fields
 }
 
-function readRelease(state: State, placed: Placed, release: ReleaseFields): ReleaseSpec {
-    const { entry, file, at } = placed
+function readRelease(state: State, inherited: Inherited, release: ReleaseFields): ReleaseSpec {
+    const { entry, file, at } = inherited.placed
     const name = restored(state, release.Name)
+    const layers = valueLayers(state, inherited.sources, releaseData(state, release))
+    const problems = [...state.problems, ...inherited.problems]
     const appLine = lineOf(nodeAt(entry, "name"), at)
     // Two state files may name one base.
     const namedBy = file === state.file ? "" : `:${state.file.fsPath}`
@@ -805,8 +1028,8 @@ function readRelease(state: State, placed: Placed, release: ReleaseFields): Rele
         releaseName: name,
         namespace: release.Namespace === "" ? undefined : restored(state, release.Namespace),
         chart: chartOf(state, release.Chart, release.ChartVersion),
-        layers: valueLayers(state, placed, releaseData(state, release)),
-        ...(state.problems.length > 0 && { problems: [...state.problems] })
+        layers,
+        ...(problems.length > 0 && { problems })
     }
 }
 
@@ -836,40 +1059,45 @@ function chartOf(state: State, chart: string, version: string): ChartRef {
     return { kind: "unresolved", reason: `no repository ${parts[0]} under repositories:` }
 }
 
-function valueLayers(state: State, placed: Placed, data: TemplateData): LayerSource[] {
-    const { entry, file, at } = placed
-    const handler = stringAt(entry, "missingFileHandler") ?? state.missingFileHandler ?? "Error"
+function valueLayers(state: State, sources: Source[], data: TemplateData): LayerSource[] {
+    const handler = stringOf(sources, "missingFileHandler") ?? state.missingFileHandler ?? "Error"
     const layers: LayerSource[] = []
-    const reading: Reading = { state, file, at, data, handler }
-    itemsAt(entry, "valuesTemplate").forEach((node, index) =>
-        layers.push(...valuesEntry(reading, node, `valuesTemplate[${index}]`, true))
+    const reading = (source: Source): Reading => ({
+        state,
+        file: source.file,
+        at: source.at,
+        data,
+        handler
+    })
+    itemsOf(sources, "valuesTemplate").forEach(({ node, source }, index) =>
+        layers.push(...valuesEntry(reading(source), node, `valuesTemplate[${index}]`, true))
     )
-    itemsAt(entry, "values").forEach((node, index) =>
-        layers.push(...valuesEntry(reading, node, `values[${index}]`, false))
+    itemsOf(sources, "values").forEach(({ node, source }, index) =>
+        layers.push(...valuesEntry(reading(source), node, `values[${index}]`, false))
     )
-    for (const node of itemsAt(entry, "secrets")) {
+    for (const { node } of itemsOf(sources, "secrets")) {
         const raw = isScalar(node) ? renderField(state, String(node.value), data) : "secrets"
         layers.push(missingLayer(restored(state, raw), `helm-secrets decrypts it, ${LEFT_OUT}`))
     }
-    const set = setEntries(reading, "set", [
-        ...itemsAt(entry, "setTemplate").map((node) => ({ node, template: true })),
-        ...itemsAt(entry, "set").map((node) => ({ node, template: false }))
+    const set = setEntries(state, data, "set", [
+        ...itemsOf(sources, "setTemplate").map((item) => ({ ...item, template: true })),
+        ...itemsOf(sources, "set").map((item) => ({ ...item, template: false }))
     ])
     const setString = setEntries(
-        reading,
+        state,
+        data,
         "setString",
-        itemsAt(entry, "setString").map((node) => ({ node, template: false }))
+        itemsOf(sources, "setString").map((item) => ({ ...item, template: false }))
     )
     const files = set.settings.filter(({ parameter }) => parameter.file !== undefined)
     // Helm reads every --set-file after every --set and --set-string.
     layers.push(
-        ...parametersLayer(
-            reading,
+        ...parametersLayers(
             "set",
             set.settings.filter((each) => !files.includes(each))
         ),
-        ...parametersLayer(reading, "setString", setString.settings),
-        ...parametersLayer(reading, "set file", files),
+        ...parametersLayers("setString", setString.settings),
+        ...parametersLayers("set file", files),
         ...set.problems,
         ...setString.problems
     )
@@ -948,6 +1176,8 @@ function renderedData(state: State, value: unknown, data: TemplateData): unknown
 interface Setting {
     parameter: Parameter
     name: Node | undefined
+    /** The release or the template that holds the entry. */
+    source: Source
 }
 
 /**
@@ -957,18 +1187,18 @@ interface Setting {
  * The release pass renders the entries of `setTemplate` alone.
  */
 function setEntries(
-    reading: Reading,
+    state: State,
+    data: TemplateData,
     key: "set" | "setString",
-    entries: { node: Node; template: boolean }[]
+    entries: { node: Node; source: Source; template: boolean }[]
 ): { settings: Setting[]; problems: LayerSource[] } {
-    const { state } = reading
     const settings: Setting[] = []
     const problems: LayerSource[] = []
-    for (const { node, template } of entries) {
+    for (const { node, source, template } of entries) {
         if (!isMap(node)) continue
-        const field = (text: string) => (template ? renderField(state, text, reading.data) : text)
+        const field = (text: string) => (template ? renderField(state, text, data) : text)
         const name = field(stringAt(node, "name") ?? "")
-        const read = setValue(reading, key, node, field)
+        const read = setValue(state, key, node, field)
         const unread = unrenderedIn(state, [name, ...read.texts].join(""))
         if (unread !== undefined) {
             problems.push(
@@ -977,14 +1207,18 @@ function setEntries(
             continue
         }
         if (read.parameter === undefined) continue
-        settings.push({ parameter: { name, ...read.parameter }, name: nodeAt(node, "name") })
+        settings.push({
+            parameter: { name, ...read.parameter },
+            name: nodeAt(node, "name"),
+            source
+        })
     }
     return { settings, problems }
 }
 
 /** The value of one entry of `set` or `setString`, with each text that it reads. */
 function setValue(
-    reading: Reading,
+    state: State,
     key: "set" | "setString",
     node: YAMLMap,
     field: (text: string) => string
@@ -996,7 +1230,7 @@ function setValue(
     // `setStringFlags` of helmfile has no branch for `file`.
     const file = key === "set" ? field(stringAt(node, "file") ?? "") : ""
     if (file !== "") {
-        const fsPath = normalize(isAbsolute(file) ? file : join(reading.state.dir, file))
+        const fsPath = normalize(isAbsolute(file) ? file : join(state.dir, file))
         return { parameter: { value: "", file: fsPath, syntax: "verbatim" }, texts: [file] }
     }
     const items = listItems(nodeAt(node, "values"), field)
@@ -1026,19 +1260,31 @@ function escapedItem(item: string): string {
     return item.replace(/[\\{},]/g, "\\$&")
 }
 
-/** Builds a parameters layer out of `settings`. Yields nothing for no settings. */
-function parametersLayer(reading: Reading, label: string, settings: Setting[]): LayerSource[] {
-    if (settings.length === 0) return []
-    const sites = new Map<string, KeySite>()
-    for (const { parameter, name } of settings)
-        parameterSite(sites, parameter.name, name, reading.at)
-    return [
-        {
+/**
+ * Builds a parameters layer out of each run of `settings` from one file.
+ * A template in a base holds its entries in another file than the release.
+ */
+function parametersLayers(label: string, settings: Setting[]): LayerSource[] {
+    const layers: LayerSource[] = []
+    let start = 0
+    for (let index = 1; index <= settings.length; index++) {
+        if (
+            index < settings.length &&
+            settings[index]!.source.file === settings[start]!.source.file
+        )
+            continue
+        const run = settings.slice(start, index)
+        const { file, at } = run[0]!.source
+        const sites = new Map<string, KeySite>()
+        for (const { parameter, name } of run) parameterSite(sites, parameter.name, name, at)
+        layers.push({
             kind: "parameters",
             label,
-            fsPath: reading.file.fsPath,
-            parameters: settings.map(({ parameter }) => parameter),
+            fsPath: file.fsPath,
+            parameters: run.map(({ parameter }) => parameter),
             sites
-        }
-    ]
+        })
+        start = index
+    }
+    return layers
 }

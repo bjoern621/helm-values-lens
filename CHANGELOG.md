@@ -48,6 +48,8 @@
 - A Helmfile base that does not exist, or that names a base of its own, shows a problem on each release (left the base out without a word).
 - A Helmfile state file that a `helmfiles:` entry names, through a path, a folder or a glob, shows its releases with the values of the entry and in each environment of the calling state file, as Helmfile runs it (ignored the values, and showed nothing for a file not named `helmfile.yaml`).
 - A `helmfiles:` entry with `selectors` shows the releases that its selectors pick (showed every release of the file).
+- A Helmfile release that merges a template through `<<: *name` shows the chart, the namespace and the values of the template (showed none of them).
+- A Helmfile release with `inherit:`, or a state file with `defaultInherit:`, shows the values, `set` entries and labels of each template that it names, except those that `except:` drops (left the template out).
 - A Helmfile `set` entry in a state file without `.gotmpl` passes `{{ }}` as written, as Helmfile does (rendered it).
 - The problem of a Helmfile layer that the trace leaves out names why, such as "which reads the environment variable REGION" or "which fails, since nothing sets .Values.region".
 - A Flux `targetPath` value with a bare comma, such as `a,replicas=2`, sets both values, as Flux hands them to Helm (showed the text).

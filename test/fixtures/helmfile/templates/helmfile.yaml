@@ -1,0 +1,30 @@
+bases:
+  - common/templates.yaml
+defaultInherit: team
+templates:
+  team:
+    labels:
+      team: web
+    values:
+      - values/team.yaml
+  defaults: &defaults
+    chart: ../../charts/dump
+    namespace: apps
+    values:
+      - values/defaults.yaml
+releases:
+  - name: web
+    <<: *defaults
+    values:
+      - values/web.yaml
+  - name: api
+    chart: ../../charts/dump
+    inherit:
+      - template: service
+    values:
+      - values/api.yaml
+  - name: worker
+    chart: ../../charts/dump
+    inherit:
+      - template: service
+        except: [values]
