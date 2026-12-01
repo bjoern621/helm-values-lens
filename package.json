@@ -31,7 +31,8 @@
         "workspaceContains:**/*.yaml",
         "workspaceContains:**/*.yml",
         "workspaceContains:**/*.gotmpl",
-        "workspaceContains:**/Kustomization"
+        "workspaceContains:**/Kustomization",
+        "onStartupFinished"
     ],
     "contributes": {
         "commands": [

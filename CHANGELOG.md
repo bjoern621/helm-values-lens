@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- The extension starts when VS Code's search for YAML files times out, as in a workspace of many root folders (left it without hints).
+
 ## v1.10.2 (2026-11-23)
 
 ### Changed
