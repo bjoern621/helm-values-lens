@@ -15,7 +15,7 @@ import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
-import { type CachedHead, checkoutHead } from "./gitHead"
+import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
 import { isInside, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
 import { firstLine } from "./text"
@@ -274,9 +274,13 @@ export function checkoutsOf(
             found.set(key, configured.get(key) ?? byRemote.get(key) ?? folderEndingWith(index, key))
         return found.get(key)
     }
-    return Object.assign(lookup, {
-        headOf: (checkout: string) => checkoutHead(checkout, headCacheOf(index))
-    })
+    // A discovery checks the Git files of each checkout once, however many sources name it.
+    const heads = new Map<string, CheckoutHead | undefined>()
+    const headOf = (checkout: string) => {
+        if (!heads.has(checkout)) heads.set(checkout, checkoutHead(checkout, headCacheOf(index)))
+        return heads.get(checkout)
+    }
+    return Object.assign(lookup, { headOf })
 }
 
 /** The HEAD of each checkout, read once per walk over the workspace. `Reload Releases` walks anew and reads every HEAD again. */

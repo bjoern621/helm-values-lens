@@ -106,14 +106,11 @@ describe("targetRevision against the checkout", () => {
         expect(problems(application("release-2"))).toEqual([])
     })
 
-    it("reads a new commit on the branch", () => {
-        const checkoutOf = checkoutsOf(index, { [URL]: web })
+    it("reads a new commit on the branch in the next discovery", () => {
         const text = application(second)
-        expect(
-            readApplications(join(root, "app.yaml"), text, checkoutOf)[0]!.problems
-        ).toBeUndefined()
+        expect(problems(text)).toEqual([])
         commit(web, "3")
-        expect(readApplications(join(root, "app.yaml"), text, checkoutOf)[0]!.problems).toEqual([
+        expect(problems(text)).toEqual([
             `targetRevision ${second} differs from the branch main checked out in web`
         ])
         git(web, "reset", "-q", "--hard", second)
