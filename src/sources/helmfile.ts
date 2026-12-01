@@ -377,7 +377,12 @@ function setLayer(
         }
         // Helmfile passes no flag for an entry with an empty value.
         if (value.text === "") continue
-        parameters.push({ name: name.text, value: value.text, forceString: key === "setString" })
+        parameters.push({
+            name: name.text,
+            value: value.text,
+            forceString: key === "setString",
+            syntax: "verbatim"
+        })
         parameterSite(sites, name.text, nodeAt(node, "name"), at)
     }
     if (parameters.length === 0) return problems

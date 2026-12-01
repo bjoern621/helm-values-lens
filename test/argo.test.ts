@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { readApplications } from "../src/argo"
+import { readApplications, type ReleaseSpec } from "../src/argo"
+import type { SetSyntax } from "../src/coalesce"
 import { valueFileLinks } from "../src/navigation"
 import { helmArgs } from "../src/render"
 import { hasHelm, oursAndHelms } from "./helmValues"
@@ -181,4 +182,67 @@ ${helm}`
         const { ours, helm } = oursAndHelms(await load(listParameters))
         expect(ours).toEqual(helm)
     })
+})
+
+describe("the --set syntax of each tool", () => {
+    const chart = mkdtempSync(join(tmpdir(), "set-syntax-test-"))
+    writeFileSync(join(chart, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+    writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
+    afterAll(() => rmSync(chart, { recursive: true, force: true }))
+
+    const load = (syntax: SetSyntax, values: Record<string, string>) => {
+        const spec: ReleaseSpec = {
+            id: `web:${syntax}`,
+            name: "web",
+            origin: "test",
+            appFile: join(chart, "release.yaml"),
+            appLine: 0,
+            releaseName: "web",
+            namespace: undefined,
+            chart: { kind: "directory", dir: chart },
+            layers: [
+                {
+                    kind: "parameters",
+                    label: "set",
+                    fsPath: join(chart, "release.yaml"),
+                    parameters: Object.entries(values).map(([name, value]) => ({
+                        name,
+                        value,
+                        syntax
+                    })),
+                    sites: new Map()
+                }
+            ]
+        }
+        return loadRelease(spec, join(chart, ".cache"), "helm")
+    }
+
+    const values = { zones: "{a,b}", note: "a,b", escaped: "c\\,d", path: "C:\\web" }
+
+    it("keeps a Helmfile value as written", async () => {
+        const release = await load("verbatim", values)
+        expect(release.trace.final).toMatchObject(values)
+    })
+
+    it("reads a Flux value in braces as a list and reports a bare comma", async () => {
+        const release = await load("raw", values)
+        expect(release.trace.final).toMatchObject({ zones: ["a", "b"], escaped: "c,d" })
+        expect(release.problems).toEqual([
+            "set: note holds a comma, at which Helm splits it, which the trace leaves out"
+        ])
+    })
+
+    it.skipIf(!hasHelm)("sets the same values as helm for a Helmfile value", async () => {
+        const { ours, helm } = oursAndHelms(await load("verbatim", values))
+        expect(ours).toEqual(helm)
+    })
+
+    it.skipIf(!hasHelm)(
+        "sets the same values as helm for a Flux value without a bare comma",
+        async () => {
+            const { note: _, ...rest } = values
+            const { ours, helm } = oursAndHelms(await load("raw", rest))
+            expect(ours).toEqual(helm)
+        }
+    )
 })

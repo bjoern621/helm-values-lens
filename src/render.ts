@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { parse, stringify } from "yaml"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
+import type { SetSyntax } from "./coalesce"
 import type { Release } from "./release"
 
 const run = promisify(execFile)
@@ -35,12 +36,15 @@ export function helmArgs(release: Release, scratch: string): string[] {
         if (source.kind !== "parameters") continue
         for (const parameter of source.parameters) {
             if (parameter.file !== undefined) {
-                args.push("--set-file", setArgument(parameter.name, parameter.file))
+                args.push(
+                    "--set-file",
+                    setArgument(parameter.name, parameter.file, parameter.syntax)
+                )
                 continue
             }
             args.push(
                 parameter.forceString === true ? "--set-string" : "--set",
-                setArgument(parameter.name, parameter.value)
+                setArgument(parameter.name, parameter.value, parameter.syntax)
             )
         }
     }
@@ -48,11 +52,13 @@ export function helmArgs(release: Release, scratch: string): string[] {
 }
 
 /**
- * Writes `name=value` for `--set` the way Argo CD does.
- * Helm splits a value at each comma into several settings, so a comma without a backslash before it gets one.
+ * Writes `name=value` for `--set` the way the tool of the release does.
+ * Argo CD puts a backslash before each comma outside braces, since Helm splits a value at a comma.
  * A value in braces, such as `{a,b}`, keeps its commas, since Helm reads it as a list.
  */
-export function setArgument(name: string, value: string): string {
+export function setArgument(name: string, value: string, syntax: SetSyntax = "argo"): string {
+    if (syntax === "raw") return `${name}=${value}`
+    if (syntax === "verbatim") return `${name}=${value.replace(/[\\,[\]{}]/g, "\\$&")}`
     if (value.startsWith("{") && value.endsWith("}")) return `${name}=${value}`
     return `${name}=${value.replace(/(?<!\\),/g, "\\,")}`
 }

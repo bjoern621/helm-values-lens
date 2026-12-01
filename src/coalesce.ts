@@ -187,18 +187,40 @@ export function explain(trace: Trace, path: ValuePath): Explanation {
 }
 
 /**
- * Builds the parameters layer from Argo CD `helm.parameters`, which reach Helm as `--set` and `--set-string`.
+ * How a tool hands a parameter to the `--set` parser of Helm.
+ * - `argo`: Argo CD escapes each comma outside braces. `{a,b}` turns into a list.
+ * - `verbatim`: Helmfile and a Flux `literal` escape each character that the parser reads. The value arrives as written.
+ * - `raw`: Flux passes the text as it stands. `{a,b}` turns into a list. A comma outside braces ends the setting.
+ */
+export type SetSyntax = "argo" | "verbatim" | "raw"
+
+/**
+ * Builds the parameters layer from the `--set` and `--set-string` parameters of a release, such as Argo CD `helm.parameters`.
  * A name splits at each dot that no backslash escapes.
  * `--set` reads `true`, `false`, `null` and integers as such. `forceString` keeps the text.
+ * A list item or a value that Helm splits at a comma stays out, named in `unsupported`.
  */
 export function parametersData(
-    parameters: readonly { name: string; value: string; forceString?: boolean; file?: string }[]
-): { data: Record<string, unknown>; unsupported: string[] } {
+    parameters: readonly {
+        name: string
+        value: string
+        forceString?: boolean
+        file?: string
+        syntax?: SetSyntax
+    }[]
+): { data: Record<string, unknown>; unsupported: { name: string; reason: string }[] } {
     const data: Record<string, unknown> = {}
-    const unsupported: string[] = []
+    const unsupported: { name: string; reason: string }[] = []
     for (const parameter of parameters) {
         if (/\[\d+\]/.test(parameter.name)) {
-            unsupported.push(parameter.name)
+            unsupported.push({ name: parameter.name, reason: "sets a list item" })
+            continue
+        }
+        if (parameter.syntax === "raw" && splitsAtComma(parameter.value)) {
+            unsupported.push({
+                name: parameter.name,
+                reason: "holds a comma, at which Helm splits it"
+            })
             continue
         }
         const path = parameter.name
@@ -212,7 +234,7 @@ export function parametersData(
         target[path.at(-1)!] =
             parameter.file !== undefined
                 ? parameter.value
-                : setValue(parameter.value, parameter.forceString === true)
+                : setValue(parameter.value, parameter.forceString === true, parameter.syntax)
     }
     return { data, unsupported }
 }
@@ -221,13 +243,19 @@ export function parametersData(
  * Reads a value of `--set` or `--set-string` the way Helm does.
  * `{a,b}` gives a list. A backslash keeps the next character as written, such as the `\,` that `setArgument` writes for a comma.
  */
-function setValue(text: string, forceString: boolean): unknown {
+function setValue(text: string, forceString: boolean, syntax: SetSyntax = "argo"): unknown {
+    if (syntax === "verbatim") return typedValue(text, forceString)
     if (text.startsWith("{") && text.endsWith("}")) {
         const inner = text.slice(1, -1)
         if (inner === "") return []
         return inner.split(/(?<!\\),/).map((item) => typedValue(unescaped(item), forceString))
     }
     return typedValue(unescaped(text), forceString)
+}
+
+/** Whether Helm reads a comma of the text as the end of the setting. A value in braces keeps its commas as a list. */
+function splitsAtComma(text: string): boolean {
+    return !(text.startsWith("{") && text.endsWith("}")) && /(?<!\\),/.test(text)
 }
 
 function unescaped(text: string): string {

@@ -122,7 +122,7 @@ describe("readHelmfile", () => {
         expect(siteOf(layer(web!, "set"), "cache", "ttl")).toEqual({ line: 18, column: 14 })
         const setString = layer(web!, "setString")
         expect(setString.kind === "parameters" && setString.parameters).toEqual([
-            { name: "podAnnotations.note", value: "true", forceString: true }
+            { name: "podAnnotations.note", value: "true", forceString: true, syntax: "verbatim" }
         ])
     })
 
@@ -276,7 +276,7 @@ describe("readHelmfile", () => {
         })
         expect(problemOf(secrets!)).toBe("helm-secrets decrypts it, which the trace leaves out")
         expect(set!.kind === "parameters" && set!.parameters).toEqual([
-            { name: "image.tag", value: "app", forceString: false }
+            { name: "image.tag", value: "app", forceString: false, syntax: "verbatim" }
         ])
     })
 
@@ -322,8 +322,8 @@ describe("readFluxHelmReleases", () => {
         })
         const targetPaths = layer(spec, "valuesFrom targetPath")
         expect(targetPaths.kind === "parameters" && targetPaths.parameters).toEqual([
-            { name: "image.tag", value: "4.2", forceString: false },
-            { name: "cache.ttl", value: "300", forceString: false }
+            { name: "image.tag", value: "4.2", forceString: false, syntax: "raw" },
+            { name: "cache.ttl", value: "300", forceString: false, syntax: "raw" }
         ])
         expect(siteOf(targetPaths, "cache", "ttl")).toEqual({ line: 28, column: 18 })
         expect(siteOf(layer(spec, "spec.values"), "image", "tag")).toEqual({ line: 35, column: 6 })
@@ -427,9 +427,9 @@ describe("readFluxHelmReleases", () => {
         expect(problemOf(spec.layers[0]!)).toBe("no Secret absent in the workspace")
         const parameters = spec.layers[1]!
         expect(parameters.kind === "parameters" && parameters.parameters).toEqual([
-            { name: "a", value: "42", forceString: true },
-            { name: "b", value: "42", forceString: true },
-            { name: "c", value: "42", forceString: false }
+            { name: "a", value: "42", forceString: true, syntax: "raw" },
+            { name: "b", value: "42", forceString: true, syntax: "verbatim" },
+            { name: "c", value: "42", forceString: false, syntax: "raw" }
         ])
     })
 

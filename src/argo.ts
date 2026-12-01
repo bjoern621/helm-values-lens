@@ -10,6 +10,7 @@ import {
     type YAMLMap
 } from "yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
+import type { SetSyntax } from "./coalesce"
 
 /** Where the chart of a release comes from. */
 export type ChartRef =
@@ -24,6 +25,8 @@ export interface Parameter {
     forceString?: boolean
     /** The file whose text `--set-file` hands over as the value. */
     file?: string
+    /** Undefined for the `argo` syntax. */
+    syntax?: SetSyntax
 }
 
 /** A layer of a release before its file got read. */

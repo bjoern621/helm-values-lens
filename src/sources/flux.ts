@@ -219,10 +219,12 @@ function valueLayers(
         // Flux reads a quoted value as a string, as `--set-string` does. `literal` keeps the text as it stands.
         const quoted = /^(".*"|'.*')$/s.test(value)
         if (quoted) value = value.replace(/^["']+|["']+$/g, "")
+        const literal = scalarAt(ref, "literal") === true
         parameters.push({
             name: targetPath,
             value,
-            forceString: quoted || scalarAt(ref, "literal") === true
+            forceString: quoted || literal,
+            syntax: literal ? "verbatim" : "raw"
         })
         parameterSite(sites, targetPath, nodeAt(ref, "targetPath"), at)
     }

@@ -117,10 +117,8 @@ function loadLayer(source: LayerSource, problems: string[], readText: ReadText):
                 return [{ ...parameter, value: readText(parameter.file), forceString: true }]
             })
             const { data, unsupported } = parametersData(parameters)
-            for (const name of unsupported)
-                problems.push(
-                    `${source.label}: ${name} sets a list item, which the trace leaves out`
-                )
+            for (const { name, reason } of unsupported)
+                problems.push(`${source.label}: ${name} ${reason}, which the trace leaves out`)
             return {
                 kind: "parameters",
                 label: source.label,
