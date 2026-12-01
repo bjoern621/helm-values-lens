@@ -12,6 +12,7 @@
 - Each Application of an ApplicationSet whose git generator names a `revision` other than the checkout holds shows a problem, such as `git generator revision v1.2.0 differs from the branch main checked out in web` (showed the Applications of the checkout as those of the revision).
 - The setting `helmValuesLens.diagnostics.revision` turns off the problem for a `targetRevision`, `spec.ref` or git generator `revision` that differs from the checkout.
 - A path in `helmValuesLens.releases` or `helmValuesLens.repositories` may start with `${workspaceFolder}` or `${workspaceFolder:api}`.
+- A chart download that the repository or registry refuses names the command that gives helm credentials, such as `helm repo add <name> https://charts.example.com --username <user>` or `helm registry login registry.example.com`.
 
 ### Changed
 
@@ -21,6 +22,7 @@
 
 ### Fixed
 
+- A chart from a Helm repository that `helm repo add` lists downloads with the credentials and TLS files of that entry (downloaded without them, which a private repository refused with `401 Unauthorized`).
 - A helmfile release whose chart comes from a repository with a template expression in its URL, such as `{{ requiredEnv "REPO" }}`, names that expression as the reason its chart stays unresolved (looked the chart up at a broken URL).
 - A state file run from a `helmfiles:` entry with `inherits: [environments]` starts from the environment values, the top-level values and the kube context of its caller and runs in an environment that it does not declare itself (named the environments as left out).
 - A helmfile state file whose parts each set `kubeContext` for the environment takes the one of the first part, as helmfile does (took the last).

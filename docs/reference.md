@@ -66,6 +66,25 @@ A remote chart and the rendered manifests need helm: a message then offers to in
 A chart download that failed, such as one from a registry out of reach, fails again without a new try for an hour, across restarts of VS Code.
 To try every failed download again, run `Reload Releases`.
 
+A chart from a private repository downloads with the credentials that you gave helm.
+For a Helm repository over HTTP, add it to helm with your user name and type the password at the prompt:
+
+```sh
+helm repo add example https://charts.example.com --username <user>
+```
+
+The extension then pulls each chart of that repository as `example/<chart>`, with the credentials and TLS files of the entry.
+Before each download, it refreshes the index of the entry as `helm repo update example` does.
+It reads the entries from the file that `helm env HELM_REPOSITORY_CONFIG` names.
+For an OCI registry, sign in once:
+
+```sh
+helm registry login registry.example.com
+```
+
+A download that the server refuses names the command for its repository or registry.
+After the command, run `Reload Releases` to download again.
+
 One values file often feeds several releases, such as one chart deployed to staging and production.
 The status bar names the release whose values the hints show, with the number of releases that read the file.
 To pick another release or all of them, click it or run `Helm Values Lens: Select Release for Hints`.

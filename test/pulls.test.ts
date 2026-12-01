@@ -1,10 +1,12 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { ChartRef } from "../src/argo"
+import { hasHelm } from "./helmValues"
 
 const cacheDir = mkdtempSync(join(tmpdir(), "helm-values-lens-pulls-"))
 const ref: ChartRef = {
@@ -116,6 +118,120 @@ describe("a server that sends a web page in place of a chart", () => {
         const gated: ChartRef = { ...ref, repoURL: `${base}/gated` }
         await expect(chart.chartDir(gated, cacheDir, FAILING_HELM)).rejects.toThrow(
             `web 1.0.0 did not download from ${base}/gated: the server sent a web page in place of the chart`
+        )
+    })
+})
+
+describe.skipIf(!hasHelm)("a Helm repository that asks for credentials", () => {
+    const home = mkdtempSync(join(tmpdir(), "helm-values-lens-credentials-"))
+    const repositoriesFile = join(home, "config", "repositories.yaml")
+    const helmEnv: Record<string, string> = {
+        HELM_CONFIG_HOME: join(home, "config"),
+        HELM_CACHE_HOME: join(home, "cache"),
+        HELM_DATA_HOME: join(home, "data"),
+        HELM_REPOSITORY_CONFIG: repositoriesFile,
+        HELM_REPOSITORY_CACHE: join(home, "cache", "repository")
+    }
+    const saved = Object.fromEntries(Object.keys(helmEnv).map((key) => [key, process.env[key]]))
+    let server: Server
+    let repoURL: string
+
+    beforeAll(async () => {
+        const packages = join(home, "packages")
+        for (const version of ["1.0.0", "1.1.0", "1.2.0"]) {
+            const chart = join(home, "web")
+            mkdirSync(chart, { recursive: true })
+            writeFileSync(
+                join(chart, "Chart.yaml"),
+                `apiVersion: v2\nname: web\nversion: ${version}\n`
+            )
+            writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
+            execFileSync("helm", ["package", chart, "-d", packages], { stdio: "ignore" })
+        }
+        const accepted = `Basic ${Buffer.from("reader:secret").toString("base64")}`
+        server = createServer((request, response) => {
+            const file = join(packages, (request.url ?? "").replace(/^\/charts\//, ""))
+            if (request.headers.authorization !== accepted) {
+                response.writeHead(401, { "www-authenticate": 'Basic realm="charts"' })
+                response.end("Unauthorized")
+            } else if (!existsSync(file)) {
+                response.writeHead(404)
+                response.end()
+            } else {
+                response.writeHead(200)
+                response.end(readFileSync(file))
+            }
+        })
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+        repoURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/charts`
+        execFileSync("helm", ["repo", "index", packages, "--url", repoURL])
+        Object.assign(process.env, helmEnv)
+    })
+    afterAll(() => {
+        server.close()
+        for (const [key, value] of Object.entries(saved))
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        rmSync(home, { recursive: true, force: true })
+    })
+
+    function listRepository(password: string): void {
+        mkdirSync(dirname(repositoriesFile), { recursive: true })
+        writeFileSync(
+            repositoriesFile,
+            `repositories:\n- name: example\n  url: ${repoURL}/\n  username: reader\n  password: ${password}\n`
+        )
+    }
+
+    it("names the login step where helm lists no entry for the repository", async () => {
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { kind: "repository", repoURL, chart: "web", version: "1.0.0" }
+        await expect(chart.chartDir(web, cacheDir, "helm")).rejects.toThrow(
+            `web 1.0.0 did not download from ${repoURL}: the repository refused the download. To give helm your credentials, run "helm repo add <name> ${repoURL} --username <user>"`
+        )
+    })
+
+    it("downloads with the credentials of the entry that helm lists for the repository", async () => {
+        listRepository("secret")
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { kind: "repository", repoURL, chart: "web", version: "1.1.0" }
+        const dir = await chart.chartDir(web, cacheDir, "helm")
+        expect(readFileSync(join(dir, "Chart.yaml"), "utf8")).toContain("version: 1.1.0")
+    })
+
+    it("names the entry whose credentials the repository refused", async () => {
+        listRepository("wrong")
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { kind: "repository", repoURL, chart: "web", version: "1.2.0" }
+        await expect(chart.chartDir(web, cacheDir, "helm")).rejects.toThrow(
+            `web 1.2.0 did not download from ${repoURL}: the repository refused the credentials that helm keeps for "example". To change them, run "helm repo add example ${repoURL} --force-update --username <user>"`
+        )
+    })
+})
+
+describe("an OCI registry that asks for credentials", () => {
+    const bin = mkdtempSync(join(tmpdir(), "helm-values-lens-registry-"))
+    afterAll(() => rmSync(bin, { recursive: true, force: true }))
+
+    /** A helm that answers each pull with `stderr`, as helm does for a registry that turns the download away. */
+    function refusingHelm(stderr: string): string {
+        const path = join(bin, `helm-${Math.random().toString(36).slice(2)}`)
+        writeFileSync(path, `#!/usr/bin/env bash\necho '${stderr}' >&2\nexit 1\n`, { mode: 0o755 })
+        return path
+    }
+
+    it.each([
+        'Error: failed to perform "FetchReference" on source: GET "https://registry.example.com:5000/v2/charts/web/manifests/1.0.0": basic credential not found',
+        'Error: failed to perform "FetchReference" on source: GET "https://registry.example.com:5000/v2/charts/web/manifests/1.0.0": response status code 401: Unauthorized'
+    ])("names helm registry login for %s", async (stderr) => {
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { ...ref, repoURL: "oci://registry.example.com:5000/charts" }
+        await expect(chart.chartDir(web, cacheDir, refusingHelm(stderr))).rejects.toThrow(
+            'the registry refused the download. To sign in, run "helm registry login registry.example.com:5000"'
         )
     })
 })

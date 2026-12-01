@@ -9,6 +9,7 @@ import {
     statSync,
     writeFileSync
 } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { parse } from "yaml"
@@ -170,35 +171,47 @@ function writeFailures(cacheDir: string): void {
     writeFileSync(failuresFile(cacheDir), JSON.stringify(Object.fromEntries(own)))
 }
 
+/**
+ * Downloads a chart into `target` with `helm pull`.
+ * A chart from a Helm repository that helm's repositories file lists gets pulled by the name of that entry, after a fresh index.
+ * `helm pull --repo` would ignore the credentials and the TLS files of the entry.
+ */
 async function pullChart(
     ref: { repoURL: string; chart: string; version: string },
     target: string,
     helmPath: string
 ): Promise<string> {
+    const oci = !/^https?:\/\//.test(ref.repoURL)
+    const registry = ref.repoURL.replace(/^oci:\/\//, "").replace(/\/$/, "")
+    const entry = oci ? undefined : await repositoryEntry(ref.repoURL, helmPath)
     const partial = `${target}.partial`
     rmSync(partial, { recursive: true, force: true })
     mkdirSync(partial, { recursive: true })
-    const oci = !/^https?:\/\//.test(ref.repoURL)
-    const registry = ref.repoURL.replace(/^oci:\/\//, "").replace(/\/$/, "")
     const args = oci
         ? ["pull", `oci://${registry}/${ref.chart}`]
-        : ["pull", ref.chart, "--repo", ref.repoURL]
+        : entry !== undefined
+          ? ["pull", `${entry.name}/${ref.chart}`]
+          : ["pull", ref.chart, "--repo", ref.repoURL]
     if (ref.version !== "") args.push("--version", ref.version)
     args.push("--untar", "--untardir", partial)
     try {
+        if (entry !== undefined) await refreshIndex(entry.name, helmPath)
         await run(helmPath, args, { timeout: PULL_TIMEOUT_MS })
     } catch (error) {
         rmSync(partial, { recursive: true, force: true })
         if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
-        const { stderr, killed } = error as { stderr?: string; killed?: boolean }
+        const { stdout, stderr, killed } = error as {
+            stdout?: string
+            stderr?: string
+            killed?: boolean
+        }
         const reason = killed
             ? `no answer within ${PULL_TIMEOUT_MS / 1000} s`
-            : (await servesWebPage(sourceUrl(ref, oci, registry)))
-              ? "the server sent a web page in place of the chart"
-              : (stderr
-                    ?.trim()
-                    .replace(/^Error: /, "")
-                    .split("\n")[0] ?? String(error))
+            : REFUSED.test(`${stdout ?? ""}\n${stderr ?? ""}`)
+              ? refusedReason(ref.repoURL, oci, registry, entry)
+              : (await servesWebPage(sourceUrl(ref, oci, registry)))
+                ? "the server sent a web page in place of the chart"
+                : (helmMessage(stdout ?? "", stderr ?? "") ?? String(error).split("\n")[0])
         throw new Error(
             `${ref.chart} ${ref.version} did not download from ${ref.repoURL}: ${reason}`
         )
@@ -206,6 +219,111 @@ async function pullChart(
     rmSync(target, { recursive: true, force: true })
     renameSync(partial, target)
     return target
+}
+
+/**
+ * The answers of a server that turned the download away for missing or refused credentials, as helm reports them.
+ * A Helm repository gives `: 401 Unauthorized` or `: 403 Forbidden`.
+ * An OCI registry gives `basic credential not found` without a login and `response status code 401` with a refused one.
+ */
+const REFUSED = /\b40[13] (Unauthorized|Forbidden)\b|status code 40[13]\b|credential not found/i
+
+/** An entry of helm's repositories file, without its password. */
+interface RepositoryEntry {
+    name: string
+    url: string
+    username?: string
+}
+
+/**
+ * Finds the entry of helm's repositories file whose URL names the repository at `repoURL`, preferring one with a user name.
+ * Returns undefined where the file is missing or lists no such entry.
+ */
+async function repositoryEntry(
+    repoURL: string,
+    helmPath: string
+): Promise<RepositoryEntry | undefined> {
+    let file: string
+    try {
+        file = (await run(helmPath, ["env", "HELM_REPOSITORY_CONFIG"])).stdout.trim()
+    } catch (error) {
+        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
+        return undefined
+    }
+    let listed: unknown
+    try {
+        listed = (parse(await readFile(file, "utf8")) as { repositories?: unknown } | null)
+            ?.repositories
+    } catch {
+        return undefined
+    }
+    if (!Array.isArray(listed)) return undefined
+    const matching = (listed as Partial<Record<string, unknown>>[])
+        .filter(
+            (entry) =>
+                typeof entry.name === "string" &&
+                typeof entry.url === "string" &&
+                withoutTrailingSlash(entry.url) === withoutTrailingSlash(repoURL)
+        )
+        .map((entry) => ({
+            name: entry.name as string,
+            url: entry.url as string,
+            username: typeof entry.username === "string" ? entry.username : undefined
+        }))
+    return matching.find((entry) => (entry.username ?? "") !== "") ?? matching[0]
+}
+
+function withoutTrailingSlash(url: string): string {
+    return url.replace(/\/+$/, "")
+}
+
+/** The runs of `helm repo update` by repository name, so that charts pulled at once from one repository share one fresh index. */
+const refreshes = new Map<string, Promise<unknown>>()
+
+/** Downloads the index of the repository `name` into helm's repository cache, where `helm pull <name>/<chart>` reads it. */
+async function refreshIndex(name: string, helmPath: string): Promise<void> {
+    let refresh = refreshes.get(name)
+    if (refresh === undefined) {
+        refresh = run(helmPath, ["repo", "update", name], { timeout: PULL_TIMEOUT_MS }).finally(
+            () => refreshes.delete(name)
+        )
+        refreshes.set(name, refresh)
+    }
+    await refresh
+}
+
+/** Tells the user how to give helm credentials that the repository or registry accepts. */
+function refusedReason(
+    repoURL: string,
+    oci: boolean,
+    registry: string,
+    entry: RepositoryEntry | undefined
+): string {
+    if (oci)
+        return `the registry refused the download. To sign in, run "helm registry login ${registry.split("/")[0]}"`
+    const add = (name: string, flags: string) =>
+        `"helm repo add ${name} ${repoURL}${flags} --username <user>"`
+    if (entry === undefined)
+        return `the repository refused the download. To give helm your credentials, run ${add("<name>", "")}`
+    if ((entry.username ?? "") === "")
+        return `the repository refused the download. To give helm your credentials, run ${add(entry.name, " --force-update")}`
+    return `the repository refused the credentials that helm keeps for "${entry.name}". To change them, run ${add(entry.name, " --force-update")}`
+}
+
+/**
+ * The line of helm's output that names what went wrong.
+ * `helm repo update` names it on stdout and ends with a list of the repositories on stderr.
+ */
+function helmMessage(stdout: string, stderr: string): string | undefined {
+    const detail = /^[ \t]+(\S.*)$/m.exec(stdout)?.[1]
+    const line =
+        stderr
+            .trim()
+            .replace(/^Error: /, "")
+            .split("\n")[0] ?? ""
+    if (line.startsWith("failed to update the following repositories") && detail !== undefined)
+        return detail
+    return line === "" ? undefined : line
 }
 
 /** The URL that helm asks first for the chart: its manifest in an OCI registry, or the index of a Helm repository. */
