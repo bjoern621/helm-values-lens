@@ -17,6 +17,7 @@ import { oursAndHelms } from "./helmValues"
 
 const HELMFILE = join(FIXTURES, "helmfile", "helmfile.yaml")
 const HELMFILE_ENVIRONMENTS = join(FIXTURES, "helmfile", "envs", "helmfile.yaml.gotmpl")
+const HELMFILE_STATE = join(FIXTURES, "helmfile", "state", "helmfile.yaml.gotmpl")
 const FLUX_RELEASE = join(FIXTURES, "flux", "release.yaml")
 const KUSTOMIZATION = join(FIXTURES, "kustomize", "kustomization.yaml")
 
@@ -278,27 +279,138 @@ describe("readHelmfile", () => {
         ])
     })
 
-    it("leaves a layer or a chart unread where it holds another template expression", () => {
+    it("leaves a layer or a chart unread where it holds an expression that fails or reads the machine", () => {
         const fsPath = join(FIXTURES, "helmfile", "templated", "helmfile.yaml.gotmpl")
         const text = [
             "releases:",
             '  - name: {{ requiredEnv "NAME" }}',
             "    chart: ../../charts/{{ .Values.chart }}",
             "    values:",
-            "      - {{ .Values.file }}",
-            "      - region: {{ .Values.region }}",
+            '      - {{ env "VALUES_FILE" }}',
+            '      - region: {{ exec "region" (list) }}',
+            "      - zone: {{ if true }}a{{ end }}",
             ""
         ].join("\n")
         const spec = only(readText(readHelmfile, fsPath, text))
         expect(spec.name).toBe('{{ requiredEnv "NAME" }}')
         expect(spec.chart).toEqual({
             kind: "unresolved",
-            reason: "the chart holds the template expression {{ .Values.chart }}"
+            reason: "the chart holds the template expression {{ .Values.chart }}, which fails, since nothing sets .Values.chart"
         })
         expect(spec.layers.map(problemOf)).toEqual([
-            "the path holds the template expression {{ .Values.file }}",
-            "holds the template expression {{ .Values.region }}, which the trace leaves out"
+            'the path holds the template expression {{ env "VALUES_FILE" }}, which reads the environment variable VALUES_FILE',
+            'holds the template expression {{ exec "region" (list) }}, which runs the command region',
+            "holds the template expression {{ if true }}, which the trace leaves out"
         ])
+    })
+
+    it("renders a state file with the values of values: and of the environment", () => {
+        const spec = only(read(readHelmfile, HELMFILE_STATE))
+        expect(spec).toMatchObject({ name: "web-eu", namespace: "web" })
+        expect(layerLabels(spec)).toEqual([
+            "object valuesTemplate[0]",
+            "object values[0]",
+            "inline release.yaml.gotmpl",
+            "parameters set"
+        ])
+        const values = layer(spec, "values[0]")
+        expect(values.kind === "object" && values.data).toMatchObject({
+            replicas: 3,
+            zone: "eu-1",
+            flags: '{"debug":false,"tls":true}',
+            hosts: '["example.com"]',
+            team: "web",
+            environmentTeam: "none",
+            size: "small",
+            debug: "plain",
+            fromFile: "unset-default"
+        })
+        const release = layer(spec, "release.yaml.gotmpl")
+        expect(release.kind === "inline" && release.text).toBe(
+            'labels: \'{"chart":"dump","name":"web-eu","namespace":"web","owner":"web","tier":"frontend"}\'\nrelease: web-eu\nnamespace: web\n'
+        )
+    })
+
+    it("places a key after a rendered expression where the state file holds it", () => {
+        const fsPath = join(FIXTURES, "helmfile", "placed", "helmfile.yaml.gotmpl")
+        const text = [
+            "values:",
+            "  - region: eu",
+            "---",
+            "releases:",
+            "  - name: app",
+            "    chart: ../../charts/app",
+            "    values:",
+            "      - { zone: {{ .Values.region | quote }}, tier: web }",
+            ""
+        ].join("\n")
+        const values = layer(only(readText(readHelmfile, fsPath, text)), "values[0]")
+        expect(values.kind === "object" && values.data).toEqual({ zone: "eu", tier: "web" })
+        expect(siteOf(values, "tier")).toEqual({ line: 7, column: 46 })
+    })
+
+    it("takes the releases of the last part that lists any", () => {
+        const fsPath = join(FIXTURES, "helmfile", "parts", "helmfile.yaml.gotmpl")
+        const text = [
+            "releases:",
+            "  - name: first",
+            "    chart: ../../charts/app",
+            "---",
+            "releases:",
+            "  - name: second",
+            "    chart: ../../charts/app",
+            "---",
+            "values:",
+            "  - region: eu",
+            ""
+        ].join("\n")
+        expect(readText(readHelmfile, fsPath, text).map((spec) => spec.name)).toEqual(["second"])
+    })
+
+    it("names why a state file expression stays unread", () => {
+        const fsPath = join(FIXTURES, "helmfile", "unread", "helmfile.yaml.gotmpl")
+        const environment: WorkspaceFile = {
+            fsPath: join(FIXTURES, "helmfile", "unread", "environment.yaml.gotmpl"),
+            text: 'region: {{ requiredEnv "REGION" }}\n'
+        }
+        const text = [
+            "environments:",
+            "  default:",
+            "    values:",
+            "      - environment.yaml.gotmpl",
+            "---",
+            "releases:",
+            "  - name: app",
+            "    chart: ../../charts/app",
+            "    values:",
+            "      - region: {{ .Values.region }}",
+            "      - owner: {{ .Release.Name }}",
+            ""
+        ].join("\n")
+        const spec = only(readText(readHelmfile, fsPath, text, environment))
+        expect(spec.layers.map(problemOf)).toEqual([
+            'holds the template expression {{ .Values.region }}, which reads .Values.region, while the values file environment.yaml.gotmpl holds the template expression {{ requiredEnv "REGION" }}, which reads the environment variable REGION',
+            "holds the template expression {{ .Release.Name }}, which fails, since helmfile renders the state file before it reads a release"
+        ])
+    })
+
+    it("renders set in a state file ending in .gotmpl and passes it as written otherwise", () => {
+        const release = [
+            "releases:",
+            "  - name: app",
+            "    chart: ../../charts/app",
+            "    set:",
+            "      - name: owner",
+            '        value: "{{ .Environment.Name }}"',
+            ""
+        ].join("\n")
+        const value = (name: string) => {
+            const fsPath = join(FIXTURES, "helmfile", "set", name)
+            const set = layer(only(readText(readHelmfile, fsPath, release)), "set")
+            return set.kind === "parameters" ? set.parameters[0]!.value : undefined
+        }
+        expect(value("helmfile.yaml.gotmpl")).toBe("default")
+        expect(value("helmfile.yaml")).toBe("{{ .Environment.Name }}")
     })
 
     it("renders the release fields in valuesTemplate and setTemplate", () => {
@@ -733,6 +845,16 @@ describe("the layers render as the tool renders them", () => {
             expect(await renderedByHelm(ours)).toEqual(renderedByTool("helmfile", args))
         }
     })
+
+    it.skipIf(!hasHelmfile)(
+        "for helmfile template with values that the state file renders",
+        async () => {
+            const args = ["-f", HELMFILE_STATE, "template", "--skip-deps"]
+            expect(await renderedByHelm(read(readHelmfile, HELMFILE_STATE))).toEqual(
+                renderedByTool("helmfile", args)
+            )
+        }
+    )
 
     it.skipIf(!hasKustomize)("for kustomize build --enable-helm", async () => {
         const args = [

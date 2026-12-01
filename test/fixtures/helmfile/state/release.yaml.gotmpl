@@ -1,0 +1,3 @@
+labels: '{{ .Release.Labels | toJson }}'
+release: {{ .Release.Name }}
+namespace: {{ .Release.Namespace }}

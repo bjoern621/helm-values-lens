@@ -1,0 +1,43 @@
+values:
+  - team: web
+    replicas: 2
+environments:
+  default:
+    values:
+      - region: eu
+        replicas: 3
+        flags: { tls: true, debug: true }
+        hosts: [web.example.com, api.example.com]
+      - flags: { debug: false }
+        hosts: [example.com]
+      - environment.yaml.gotmpl
+---
+environments:
+  default:
+    values:
+      - zone: {{ .Values.region }}-1
+---
+commonLabels:
+  tier: frontend
+releases:
+  - name: web-{{ .Values.region }}
+    namespace: {{ .Values.team }}
+    chart: ../../charts/dump
+    labels:
+      owner: "{{ .Values.team }}"
+    valuesTemplate:
+      - chart: '{{ "{{ .Release.Chart }}" }}'
+    values:
+      - replicas: {{ .Values.replicas }}
+        zone: {{ .Values.zone | quote }}
+        flags: '{{ .Values.flags | toJson }}'
+        hosts: '{{ .Values.hosts | toJson }}'
+        team: '{{ .StateValues.team }}'
+        environmentTeam: '{{ .Environment.Values | get "team" "none" }}'
+        size: '{{ .Values | get "size" "small" }}'
+        debug: '{{ .Values.flags.debug | default "plain" }}'
+        fromFile: '{{ .Values.fromFile }}'
+      - release.yaml.gotmpl
+    set:
+      - name: environment
+        value: {{ .Environment.Name }}
