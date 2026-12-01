@@ -11,6 +11,7 @@ import {
 import type { LayerSource } from "../argo"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "../yamlPaths"
 import type { SourceContext, WorkspaceFile } from "./types"
+import { sameFile } from "../paths"
 
 /** Turns a character offset of a parsed text into a zero-based line and column. */
 export type At = (offset: number) => Position
@@ -122,13 +123,13 @@ export function blockOffset(text: string, node: Node, at: At): Offset | undefine
 
 /** Reads a file of the workspace, from the editor where it holds unsaved changes. Undefined if it does not exist. */
 export function readWorkspaceText(fsPath: string, context: SourceContext): string | undefined {
-    const open = context.files.find((file) => file.fsPath === fsPath)
+    const open = context.files.find((file) => sameFile(file.fsPath, fsPath))
     if (open !== undefined) return open.text
     return existsSync(fsPath) ? readFileSync(fsPath, "utf8") : undefined
 }
 
 export function existsInWorkspace(fsPath: string, context: SourceContext): boolean {
-    return context.files.some((file) => file.fsPath === fsPath) || existsSync(fsPath)
+    return context.files.some((file) => sameFile(file.fsPath, fsPath)) || existsSync(fsPath)
 }
 
 /**

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { join, sep } from "node:path"
+import { join } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
 import { HelmNotFoundError } from "../helmBinary"
@@ -19,6 +19,7 @@ import {
 } from "./config"
 import { firstRoot, roots, where } from "./folders"
 import type { LensState } from "./state"
+import { isInside, sameFile } from "../paths"
 
 /**
  * Reads the releases of the workspace into the state and renders them.
@@ -64,7 +65,7 @@ export class Indexer implements vscode.Disposable {
 
     /** Drops each chart that holds `fsPath`, such as one whose `values.schema.json` got saved, so that the next discovery reads it again. */
     forgetChartsHolding(fsPath: string): boolean {
-        const held = [...this.charts.keys()].filter((dir) => fsPath.startsWith(dir + sep))
+        const held = [...this.charts.keys()].filter((dir) => isInside(fsPath, dir))
         for (const dir of held) this.charts.delete(dir)
         return held.length > 0
     }
@@ -300,7 +301,7 @@ export class Indexer implements vscode.Disposable {
 export function editorText(fsPath: string): string {
     return (
         vscode.workspace.textDocuments
-            .find((document) => document.uri.fsPath === fsPath)
+            .find((document) => sameFile(document.uri.fsPath, fsPath))
             ?.getText() ?? readFileSync(fsPath, "utf8")
     )
 }

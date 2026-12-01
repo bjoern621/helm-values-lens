@@ -21,6 +21,7 @@ import { dottedPath } from "../yamlPaths"
 import { DIAGNOSTIC_SOURCE, DOCUMENT_SELECTOR } from "./config"
 import { MarkerCode } from "./diagnostics"
 import type { LensState } from "./state"
+import { sameFile } from "../paths"
 
 /** How many spellings a rename offers for an unknown key. */
 const RENAMES_OFFERED = 3
@@ -182,7 +183,9 @@ function regionKeys(documentText: string, groups: readonly KeyGroup[]): RegionKe
 
 /** The text of a file, from the editor where it holds unsaved changes. */
 function textOf(fsPath: string): string | undefined {
-    const open = vscode.workspace.textDocuments.find((document) => document.uri.fsPath === fsPath)
+    const open = vscode.workspace.textDocuments.find((document) =>
+        sameFile(document.uri.fsPath, fsPath)
+    )
     if (open !== undefined) return open.getText()
     try {
         return readFileSync(fsPath, "utf8")

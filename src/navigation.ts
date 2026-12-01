@@ -4,6 +4,7 @@ import type { LayerSource, ReleaseSpec } from "./argo"
 import { templateHints } from "./hints"
 import { type Release, templateFiles } from "./release"
 import { pathKey, type Position, shifted, type ValuePath } from "./yamlPaths"
+import { sameFile } from "./paths"
 
 /** A span of a file that the editor jumps to or underlines. */
 export interface Place {
@@ -108,7 +109,7 @@ export function valueFileLinks(
     const byRaw = new Map<string, Set<string>>()
     const spannedRaws = new Set<string>()
     for (const spec of specs) {
-        if (spec.appFile !== fsPath) continue
+        if (!sameFile(spec.appFile, fsPath)) continue
         for (const layer of spec.layers) {
             if (!isLinkable(layer)) continue
             if (layer.span === undefined) {

@@ -5,6 +5,7 @@ import { outermost, type Release } from "../release"
 import { changedResources, type Rendered, type ResourceChanges } from "../render"
 import type { Discovery, Failure, WorkspaceIndex } from "../workspace"
 import { ALL_RELEASES, FOCUS_KEY } from "./config"
+import { sameFile } from "../paths"
 
 /** What the extension works on in the background, with how far it got. */
 export interface Progress {
@@ -135,8 +136,8 @@ export class LensState implements vscode.Disposable {
         return this.releaseList
             .filter(
                 (release) =>
-                    release.spec.appFile === fsPath ||
-                    release.trace.layers.some((layer) => layer.fsPath === fsPath) ||
+                    sameFile(release.spec.appFile, fsPath) ||
+                    release.trace.layers.some((layer) => sameFile(layer.fsPath, fsPath)) ||
                     templatePrefix(fsPath, release) !== undefined
             )
             .sort((a, b) => releaseTitle(a.spec).localeCompare(releaseTitle(b.spec)))

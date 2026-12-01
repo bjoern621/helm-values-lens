@@ -11,6 +11,7 @@ import {
 import { DOCUMENT_SELECTOR } from "./config"
 import type { LensState } from "./state"
 import { everyTargetUnderCursor, targetsUnderCursor } from "./valueViews"
+import { sameFile } from "../paths"
 
 /**
  * Lets the user jump from a key or a `.Values` read to where its value comes from (F12) and to every place that sets or reads it (Shift+F12).
@@ -50,7 +51,7 @@ function definitions(
         return place === undefined ? [] : [place]
     })
     return locations(places).map((location) =>
-        location.uri.fsPath === fsPath && location.range.start.line === position.line
+        sameFile(location.uri.fsPath, fsPath) && location.range.start.line === position.line
             ? new vscode.Location(location.uri, document.lineAt(position.line).range)
             : location
     )

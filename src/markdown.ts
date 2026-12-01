@@ -7,6 +7,7 @@ import { type SchemaField, schemaField } from "./schema"
 import type { Rendered } from "./render"
 import { countOf } from "./text"
 import { dottedPath, pathKey, type ValuePath } from "./yamlPaths"
+import { sameFile } from "./paths"
 
 export interface PathDetails {
     /** Lists every layer from the chart's own defaults up, the ones that leave the path alone included. */
@@ -104,10 +105,10 @@ function layerLink(name: string, href: string | undefined, open: boolean): strin
  */
 function isOpenLayer(release: Release, layerIndex: number, fromFile: string): boolean {
     const layers = release.trace.layers
-    if (layers[layerIndex]!.fsPath !== fromFile) return false
+    if (!sameFile(layers[layerIndex]!.fsPath, fromFile)) return false
     return (
         layerIndex >= release.firstUserLayer ||
-        !layers.slice(release.firstUserLayer).some((layer) => layer.fsPath === fromFile)
+        !layers.slice(release.firstUserLayer).some((layer) => sameFile(layer.fsPath, fromFile))
     )
 }
 

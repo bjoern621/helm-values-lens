@@ -12,6 +12,7 @@ import { agreeing, countOf, listed } from "../text"
 import { dottedPath, type Position } from "../yamlPaths"
 import { DIAGNOSTIC_SOURCE, readSettings, RELEASES_NAMED } from "./config"
 import type { LensState } from "./state"
+import { sameFile } from "../paths"
 
 /** Tells the quick fixes which marker they resolve. */
 export const MarkerCode = {
@@ -115,7 +116,7 @@ export class Diagnostics implements vscode.Disposable {
         for (const fsPath of this.valuesFiles()) {
             const groups = keyGroups(fsPath, this.state.releases)
             const unloaded = this.state.failures.filter(({ spec }) =>
-                spec.layers.some((layer) => layer.fsPath === fsPath)
+                spec.layers.some((layer) => sameFile(layer.fsPath, fsPath))
             ).length
             for (const use of ignoredKeys(groups)) {
                 const span = { start: use.group.key, end: use.group.end }

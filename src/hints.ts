@@ -11,6 +11,7 @@ import {
     splitPathKey,
     type ValuePath
 } from "./yamlPaths"
+import { isInside, sameFile } from "./paths"
 
 export type HintKind = "overridden" | "deleted" | "replaced" | "default" | "unknown" | "final"
 
@@ -47,7 +48,7 @@ export function settingSites(fsPath: string, releases: readonly Release[]): Sett
     const sites: SettingSite[] = []
     for (const release of releases) {
         release.trace.layers.forEach((layer, layerIndex) => {
-            if (layer.fsPath !== fsPath) return
+            if (!sameFile(layer.fsPath, fsPath)) return
             if (layer.kind === "inline" && layer.offset === undefined) return
             for (const [key, site] of layer.sites)
                 sites.push(placed(release, layerIndex, key, site, layer))
@@ -168,7 +169,7 @@ function defaultFromFile(release: Release, path: ValuePath, fsPath: string): boo
     return (release.trace.settings.get(pathKey(path)) ?? []).some(
         (setting) =>
             setting.layerIndex < release.firstUserLayer &&
-            release.trace.layers[setting.layerIndex]!.fsPath === fsPath
+            sameFile(release.trace.layers[setting.layerIndex]!.fsPath, fsPath)
     )
 }
 
@@ -265,7 +266,7 @@ export function templatePrefix(fsPath: string, release: Release): string[] | und
 }
 
 function inTemplates(fsPath: string, chartDir: string): boolean {
-    return fsPath.startsWith(join(chartDir, "templates") + sep)
+    return isInside(fsPath, join(chartDir, "templates"))
 }
 
 /** The end of a setting on its key line: the end of a scalar value, or the end of the line for a map or a list. */

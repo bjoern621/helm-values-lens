@@ -6,6 +6,7 @@ import { valuesRegion } from "./quickFixes"
 import { type KnownKey, knownKeys, type Release } from "./release"
 import { schemaField } from "./schema"
 import { dottedPath, type Position, type ValuePath } from "./yamlPaths"
+import { sameFile } from "./paths"
 
 /** What a completed key takes after its colon: a nested map, a list or a scalar on the same line. */
 export type ValueShape = "map" | "list" | "scalar"
@@ -55,7 +56,7 @@ export function completionsAt(
     const contributing = new Set<string>()
     for (const release of releases)
         for (const layer of release.trace.layers.slice(release.firstUserLayer)) {
-            if (layer.fsPath !== fsPath) continue
+            if (!sameFile(layer.fsPath, fsPath)) continue
             const region = valuesRegion(documentText, layer)
             if (region === undefined) continue
             const context = cursorContext(documentText, region.text, region.offset, position)

@@ -9,6 +9,7 @@ import type { Indexer } from "./indexer"
 import type { LensState } from "./state"
 import type { VirtualDocs } from "./virtualDocs"
 import type { WorkingFile } from "./workingFile"
+import { sameFile } from "../paths"
 
 /** Registers the commands of the palette, the CodeLens and the status bar. */
 export function registerCommands(
@@ -198,7 +199,7 @@ async function addRelease(state: LensState): Promise<void> {
     const chartDir = chart.chart.dir
     const ownValues = join(chartDir, "values.yaml")
     const files = index.files
-        .filter((fsPath) => /\.ya?ml$/.test(fsPath) && fsPath !== ownValues)
+        .filter((fsPath) => /\.ya?ml$/.test(fsPath) && !sameFile(fsPath, ownValues))
         .filter((fsPath) => basename(fsPath) !== "Chart.yaml")
         .sort((a, b) => nearness(b, chartDir) - nearness(a, chartDir) || a.localeCompare(b))
     // A chart alone in the workspace leaves no file to pick: the release then reads the chart defaults.

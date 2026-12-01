@@ -3,6 +3,7 @@ import { coalesce, isPlainMap, type Layer, sameValue, settingOf, valueAt } from 
 import { type SettingSite, settingSites, siteEnd } from "./hints"
 import { chartDefault, isUnknownKey, knownKeys, type Release } from "./release"
 import { type Offset, pathKey, type Position, splitPathKey, type ValuePath } from "./yamlPaths"
+import { sameFile } from "./paths"
 
 /** Replaces the text between two offsets of a document. */
 export interface TextEdit {
@@ -124,7 +125,7 @@ function movesUnchanged(site: SettingSite, target: string): boolean {
     const { release, layerIndex, path } = site
     const layers = release.trace.layers
     const targets = layers.flatMap((layer, index) =>
-        layer.kind === "file" && layer.fsPath === target ? [index] : []
+        layer.kind === "file" && sameFile(layer.fsPath, target) ? [index] : []
     )
     if (targets.length !== 1 || valueAt(layers[targets[0]!]!.data, path) !== undefined) return false
     const value = valueAt(layers[layerIndex]!.data, path)

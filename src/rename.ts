@@ -1,4 +1,4 @@
-import { join, sep } from "node:path"
+import { join } from "node:path"
 import type { ReleaseSpec } from "./argo"
 import { valueAt } from "./coalesce"
 import { releaseTitle, templateHints, templatePrefix } from "./hints"
@@ -6,6 +6,7 @@ import { type Place, templateDirs } from "./navigation"
 import { type ReadText, type Release, templateFiles } from "./release"
 import { schemaField } from "./schema"
 import { pathKey, type Position, shifted, splitPathKey, type ValuePath } from "./yamlPaths"
+import { isInside, sameFile } from "./paths"
 
 /** What a rename reads besides the releases that loaded. */
 export interface RenameContext {
@@ -299,7 +300,7 @@ function refusal(context: RenameContext, index: Index, plan: RenamePlan): string
     for (const occurrence of plan.occurrences) {
         const { release } = occurrence
         if (!context.editable(occurrence.fsPath)) {
-            const owner = occurrence.fsPath.startsWith(release.chart.dir + sep)
+            const owner = isInside(occurrence.fsPath, release.chart.dir)
                 ? `chart ${release.chart.name}`
                 : context.describe(occurrence.fsPath)
             return `The rename cannot change ${name}, since ${owner} sits outside the workspace.`
@@ -313,7 +314,7 @@ function refusal(context: RenameContext, index: Index, plan: RenamePlan): string
         const read = [
             spec.appFile,
             ...spec.layers.flatMap((layer) => (layer.fsPath === undefined ? [] : [layer.fsPath]))
-        ].find((fsPath) => fsPath !== undefined && files.has(fsPath))
+        ].find((fsPath) => [...files].some((file) => sameFile(file, fsPath)))
         if (read !== undefined)
             return `The rename cannot change ${name}, since release ${releaseTitle(spec)} did not load and also reads ${context.describe(read)}.`
     }

@@ -13,6 +13,7 @@ import { agreeing, countOf } from "../text"
 import type { Position, ValuePath } from "../yamlPaths"
 import { DOCUMENT_SELECTOR, readSettings } from "./config"
 import type { FileReleases, LensState } from "./state"
+import { sameFile } from "../paths"
 
 /**
  * Shows the values of the releases in the editor: an inlay hint after each key and `.Values` read, and a hover over each.
@@ -153,7 +154,9 @@ function releaseHover(
     releases: FileReleases
 ): vscode.Hover | undefined {
     const namedIn = (list: readonly Release[]) =>
-        list.filter((release) => release.spec.appFile === fsPath && release.spec.appLine === line)
+        list.filter(
+            (release) => sameFile(release.spec.appFile, fsPath) && release.spec.appLine === line
+        )
     const shownNamed = namedIn(releases.shown)
     const named = shownNamed.length > 0 ? shownNamed : namedIn(releases.others)
     if (named.length === 0) return undefined
