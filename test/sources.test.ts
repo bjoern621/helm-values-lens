@@ -23,6 +23,7 @@ const HELMFILE_NESTED = join(FIXTURES, "helmfile", "nested", "helmfile.yaml")
 const HELMFILE_NESTED_APPS = join(FIXTURES, "helmfile", "nested", "apps", "helmfile.yaml.gotmpl")
 const HELMFILE_NESTED_WORKERS = join(FIXTURES, "helmfile", "nested", "workers", "queue.yaml")
 const HELMFILE_TEMPLATES = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
+const HELMFILE_CONDITIONS = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
 const FLUX_RELEASE = join(FIXTURES, "flux", "release.yaml")
 const KUSTOMIZATION = join(FIXTURES, "kustomize", "kustomization.yaml")
 
@@ -570,6 +571,34 @@ describe("readHelmfile", () => {
         expect(layerLabels(worker!)).toEqual(["file values/team.yaml", "parameters set"])
     })
 
+    it("leaves out a release whose condition or installedTemplate turns it off", () => {
+        const names = read(readHelmfile, HELMFILE_CONDITIONS).map((spec) => spec.name)
+        expect(names).toEqual(["web", "cache"])
+    })
+
+    it("names a condition that helmfile refuses", () => {
+        const fsPath = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
+        const text = [
+            "values:",
+            "  - web: { enabled: true }",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    condition: web.on",
+            "  - name: api",
+            "    chart: ../../charts/dump",
+            "    condition: api.enabled",
+            "  - name: worker",
+            "    chart: ../../charts/dump",
+            "    installedTemplate: maybe"
+        ].join("\n")
+        expect(readText(readHelmfile, fsPath, text).map((spec) => spec.problems)).toEqual([
+            ["helmfile refuses the condition web.on, which must end in .enabled"],
+            ["helmfile refuses the condition api.enabled, since the values lack api"],
+            ["helmfile refuses installedTemplate, which renders as maybe in place of true or false"]
+        ])
+    })
+
     it("names a template that a release cannot inherit", () => {
         const fsPath = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
         const text = [
@@ -1054,6 +1083,13 @@ describe("the layers render as the tool renders them", () => {
     it.skipIf(!hasHelmfile)("for helmfile template with templates", async () => {
         const args = ["-f", HELMFILE_TEMPLATES, "template", "--skip-deps"]
         expect(await renderedByHelm(read(readHelmfile, HELMFILE_TEMPLATES))).toEqual(
+            renderedByTool("helmfile", args)
+        )
+    })
+
+    it.skipIf(!hasHelmfile)("for helmfile template with conditions", async () => {
+        const args = ["-f", HELMFILE_CONDITIONS, "template", "--skip-deps"]
+        expect(await renderedByHelm(read(readHelmfile, HELMFILE_CONDITIONS))).toEqual(
             renderedByTool("helmfile", args)
         )
     })

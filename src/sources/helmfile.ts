@@ -460,12 +460,84 @@ function readState(
         )
     return releases.flatMap((placed) => {
         const inherited = inheritedSources(state, placed)
-        const { sources } = inherited
-        if (scalarOf(sources, "installed") === false) return []
-        const fields = releaseFields(state, sources)
+        const fields = releaseFields(state, inherited.sources)
         if (caller !== undefined && !selected(caller.selectors, fields.Labels)) return []
+        const skip = skipped(state, inherited.sources, fields)
+        if (skip === true) return []
+        if (skip !== false) inherited.problems.push(skip)
         return [readRelease(state, inherited, fields)]
     })
+}
+
+/**
+ * Whether helmfile leaves the release out, as `Desired` and `ConditionEnabled` of helmfile decide.
+ * A problem stands in for the answer where helmfile refuses the fields or the reader cannot render them.
+ */
+function skipped(state: State, sources: Source[], fields: ReleaseFields): boolean | string {
+    const installed = templatedBool(state, sources, "installedTemplate", fields)
+    if (typeof installed === "string") return installed
+    if ((installed ?? scalarOf(sources, "installed")) === false) return true
+    const condition = templatedBool(state, sources, "conditionTemplate", fields)
+    if (typeof condition === "string") return condition
+    const text =
+        condition === undefined ? (stringOf(sources, "condition") ?? "") : String(condition)
+    const enabled = conditionEnabled(text, stateValues(state.environment))
+    if (typeof enabled === "boolean") return !enabled
+    const { incomplete } = state.environment
+    return incomplete === undefined
+        ? enabled
+        : `the condition ${text} stays unread, since ${incomplete}`
+}
+
+/**
+ * Renders `key` with the fields of the release and reads it as a bool, as `updateBoolTemplatedValues` of helmfile does.
+ * Its YAML parser takes `yes`, `on` and the like for a bool.
+ * It takes an empty text for false.
+ */
+function templatedBool(
+    state: State,
+    sources: Source[],
+    key: "installedTemplate" | "conditionTemplate",
+    fields: ReleaseFields
+): boolean | string | undefined {
+    const text = stringOf(sources, key)
+    if (text === undefined) return undefined
+    const raw = renderField(state, text, releaseData(state, fields))
+    const unread = unrenderedIn(state, raw)
+    if (unread !== undefined) return `${key} holds ${described(unread)}`
+    let value: unknown
+    try {
+        value = parse(raw, { version: "1.1" })
+    } catch {
+        value = raw
+    }
+    if (value === null) return false
+    if (typeof value === "boolean") return value
+    return `helmfile refuses ${key}, which renders as ${raw.trim()} in place of true or false`
+}
+
+/**
+ * Reads a condition as `ConditionEnabled` of helmfile does: `true`, `false` or a key path ending in `enabled`.
+ * A missing or non-bool `enabled` reads as false. A missing key on the way names why helmfile refuses the condition.
+ */
+function conditionEnabled(condition: string, values: Record<string, unknown>): boolean | string {
+    if (condition === "") return true
+    if (condition.toLowerCase() === "true") return true
+    if (condition.toLowerCase() === "false") return false
+    const keys = condition.split(".")
+    if (keys.at(-1) !== "enabled")
+        return `helmfile refuses the condition ${condition}, which must end in .enabled`
+    let current: Record<string, unknown> = values
+    for (const [index, key] of keys.slice(0, -1).entries()) {
+        const value = current[key]
+        const path = keys.slice(0, index + 1).join(".")
+        if (value === undefined)
+            return `helmfile refuses the condition ${condition}, since the values lack ${path}`
+        if (!isObject(value))
+            return `helmfile refuses the condition ${condition}, since ${path} holds no map`
+        current = value
+    }
+    return current.enabled === true
 }
 
 /** A release entry or a template that it inherits. */

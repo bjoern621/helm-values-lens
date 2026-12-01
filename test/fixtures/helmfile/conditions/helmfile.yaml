@@ -1,0 +1,20 @@
+values:
+  - web:
+      enabled: true
+    api:
+      enabled: false
+    batch: "no"
+    cache: "on"
+releases:
+  - name: web
+    chart: ../../charts/dump
+    condition: web.enabled
+  - name: api
+    chart: ../../charts/dump
+    condition: api.enabled
+  - name: worker
+    chart: ../../charts/dump
+    installedTemplate: '{{ .Values.batch }}'
+  - name: cache
+    chart: ../../charts/dump
+    conditionTemplate: '{{ .Values.cache }}'
