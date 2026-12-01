@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- On Windows, adding a release lists the values files near the chart first.
+- On Windows, a refused rename names the chart that holds the key.
+
 ## v1.11.0 (2026-12-01)
 
 ### Changed

@@ -1,4 +1,4 @@
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import type { ReleaseSpec } from "./argo"
 import { valueAt } from "./coalesce"
 import { releaseTitle, templateHints, templatePrefix } from "./hints"
@@ -299,7 +299,7 @@ function refusal(context: RenameContext, index: Index, plan: RenamePlan): string
     for (const occurrence of plan.occurrences) {
         const { release } = occurrence
         if (!context.editable(occurrence.fsPath)) {
-            const owner = occurrence.fsPath.startsWith(release.chart.dir + "/")
+            const owner = occurrence.fsPath.startsWith(release.chart.dir + sep)
                 ? `chart ${release.chart.name}`
                 : context.describe(occurrence.fsPath)
             return `The rename cannot change ${name}, since ${owner} sits outside the workspace.`

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs"
-import { basename, dirname, join, relative } from "node:path"
+import { basename, dirname, join, relative, sep } from "node:path"
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
 import type { Release } from "../release"
@@ -199,8 +199,8 @@ async function addRelease(state: LensState): Promise<void> {
 
 /** How many folders a file shares with the chart folder, to list the files near the chart first. */
 function nearness(fsPath: string, dir: string): number {
-    const a = dirname(fsPath).split("/")
-    const b = dir.split("/")
+    const a = dirname(fsPath).split(sep)
+    const b = dir.split(sep)
     let shared = 0
     while (shared < a.length && shared < b.length && a[shared] === b[shared]) shared++
     return shared
