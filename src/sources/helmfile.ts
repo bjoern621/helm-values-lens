@@ -65,21 +65,19 @@ const LEFT_OUT = "which the trace leaves out"
  * A release takes the keys of each map that `<<` merges into it and of each template that `inherit` or `defaultInherit` names.
  * The lists of a template come before those of the release.
  *
- * A state file that a `helmfiles:` entry of another names runs once per environment of that other state file,
- * with the values of the entry over its own environment values. It runs on its own otherwise, once per environment of its own.
+ * A state file that a `helmfiles:` entry of another names runs once per run of that other state file,
+ * with the values of the entry over its own environment values.
+ * An entry without `selectors` hands down the selectors of the run that holds it, at any depth.
+ * A state file that no entry names runs on its own, once per environment of its own.
  * A release that every run renders alike stays one release.
  * One that they render apart turns into one release per run, its name and id carrying the environment and the calling state file.
  */
 export const readHelmfile: SourceReader = (file, context) => {
-    const callers = callersOf(file, context)
-    if (callers.length === 0 && !isHelmfile(file.fsPath)) return []
-    const runs: Run[] =
-        callers.length === 0
-            ? environmentNames(file, context).map((environment) => ({
-                  environment,
-                  ...readState(file, context, environment)
-              }))
-            : callerRuns(file, context, callers)
+    const runs: Run[] = invocationsOf(file, context, new Set()).map(({ environment, caller }) => ({
+        environment,
+        caller,
+        ...readState(file, context, environment, caller)
+    }))
     const releases = releasesOf(file, runs)
     // A problem of the state file reaches the editor through its releases, and here where it has none.
     if (releases.length === 0)
@@ -94,14 +92,16 @@ function releasesOf(file: WorkspaceFile, runs: Run[]): ReleaseSpec[] {
     if (first === undefined) return []
     if (runs.every((run) => signature(run.releases) === signature(first.releases)))
         return first.releases
-    const named = new Set(runs.map((run) => run.caller?.state.file.fsPath)).size > 1
+    const named = new Set(runs.map((run) => run.caller?.chain.join(">"))).size > 1
+    const dir = dirname(file.fsPath)
     return runs.flatMap(({ environment, caller, releases }) =>
         releases.map((release) => {
-            const by = named && caller !== undefined ? caller.state.file.fsPath : undefined
+            const by = named && caller !== undefined ? caller.chain : undefined
+            const place = by?.map((fsPath) => relative(dir, fsPath)).join(" > ")
             return {
                 ...release,
-                id: `${release.id}:${environment}${by === undefined ? "" : `:${by}`}`,
-                name: `${release.name} (${by === undefined ? environment : `${environment}, ${relative(dirname(file.fsPath), by)}`})`
+                id: `${release.id}:${environment}${by === undefined ? "" : `:${by.join(">")}`}`,
+                name: `${release.name} (${place === undefined ? environment : `${environment}, ${place}`})`
             }
         })
     )
@@ -145,11 +145,34 @@ function noteOnce(notes: SourceNote[] | undefined, site: Site, message: string):
     if (!known) notes?.push(note)
 }
 
+/** One way that helmfile runs a state file: on its own in one environment, or from a `helmfiles:` entry. */
+interface Invocation {
+    environment: string
+    caller?: Caller
+}
+
 /**
- * Runs the state file once per caller, as `processNestedHelmfiles` of helmfile does.
- * Helmfile skips a state file that lacks the environment of its caller, unless it names no environment and the entry passes values.
+ * The runs of a state file: once per run of each entry that names it, as `processNestedHelmfiles` of helmfile does.
+ * A state file that no entry names runs once per environment of its own where its name marks it as a state file.
+ * `visiting` holds the state files whose runs the reader looks for, which a cycle of entries leads back to.
  */
-function callerRuns(file: WorkspaceFile, context: SourceContext, callers: Caller[]): Run[] {
+function invocationsOf(
+    file: WorkspaceFile,
+    context: SourceContext,
+    visiting: Set<string>
+): Invocation[] {
+    const callers = callersOf(file, context, visiting)
+    if (callers.length > 0) return callerInvocations(file, context, callers)
+    if (!isHelmfile(file.fsPath)) return []
+    return environmentNames(file, context).map((environment) => ({ environment }))
+}
+
+/** Helmfile skips a state file that lacks the environment of its caller, unless it names no environment and the entry passes values. */
+function callerInvocations(
+    file: WorkspaceFile,
+    context: SourceContext,
+    callers: Caller[]
+): Invocation[] {
     const declared = declaredEnvironments(file, context)
     return callers.flatMap((caller) => {
         const environment = caller.state.environment.name
@@ -157,47 +180,92 @@ function callerRuns(file: WorkspaceFile, context: SourceContext, callers: Caller
             environment === DEFAULT_ENVIRONMENT ||
             declared.includes(environment) ||
             (declared.length === 0 && caller.values.length > 0)
-        if (!runs) return []
-        return [{ environment, caller, ...readState(file, context, environment, caller) }]
+        return runs ? [{ environment, caller }] : []
     })
 }
 
-/** A `helmfiles:` entry of another state file after its state pass in one environment. */
+/** A `helmfiles:` entry of another state file after its state pass in one run. */
 interface Caller {
     state: State
     /** The absolute path or glob of the entry. */
     path: string
     values: Node[]
-    /** Each selector picks the releases whose labels match it, or every release where the entry names none. */
+    /**
+     * Each selector picks the releases whose labels match it, or every release where none applies.
+     * An entry without `selectors` takes those of the run of its own state file, as helmfile hands down the selectors of the command line.
+     */
     selectors: string[] | undefined
     inherits: string[]
+    /** The state files from the one that runs first down to the one that holds the entry. */
+    chain: string[]
 }
 
-const callerIndexes = new WeakMap<SourceContext, Caller[]>()
+/** The entries of `helmfiles:` that each state file holds, across its runs, by its path. */
+const callerIndexes = new WeakMap<SourceContext, Map<string, Caller[]>>()
 
-/** The `helmfiles:` entries of the workspace that name `file`, in each environment of the state file that holds them. */
-function callersOf(file: WorkspaceFile, context: SourceContext): Caller[] {
-    let callers = callerIndexes.get(context)
-    if (callers === undefined) callerIndexes.set(context, (callers = indexCallers(context)))
-    return callers.filter((caller) => names(caller.path, file.fsPath))
+/** The `helmfiles:` entries of the workspace that name `file`, in each run of the state file that holds them. */
+function callersOf(file: WorkspaceFile, context: SourceContext, visiting: Set<string>): Caller[] {
+    return context.files
+        .filter((holder) => mayName(holder, file.fsPath))
+        .flatMap((holder) => entriesOf(holder, context, visiting))
+        .filter((caller) => names(caller.path, file.fsPath))
 }
 
-function indexCallers(context: SourceContext): Caller[] {
-    const callers: Caller[] = []
-    for (const file of context.files) {
-        if (!isHelmfile(file.fsPath) || !file.text.includes("helmfiles:")) continue
-        for (const environment of environmentNames(file, context)) {
-            const { state, helmfiles } = statePass(file, context, environment)
-            for (const entry of helmfiles) {
-                const caller = callerOf(state, entry)
-                if (caller !== undefined) callers.push(caller)
-            }
-        }
-    }
+/**
+ * Whether a `helmfiles:` entry of `holder` may name `fsPath`, as written.
+ * It keeps the search for the callers of one state file from running every other state file, which would then look for its own callers.
+ */
+function mayName(holder: WorkspaceFile, fsPath: string): boolean {
+    if (!holder.text.includes("helmfiles:")) return false
+    const dir = dirname(holder.fsPath)
+    return writtenEntryPaths(holder).some(
+        (raw) =>
+            raw === undefined || names(normalize(isAbsolute(raw) ? raw : join(dir, raw)), fsPath)
+    )
+}
+
+const writtenPaths = new WeakMap<WorkspaceFile, (string | undefined)[]>()
+
+/** The path of each `helmfiles:` entry, or undefined for one that a template writes. */
+function writtenEntryPaths(holder: WorkspaceFile): (string | undefined)[] {
+    const known = writtenPaths.get(holder)
+    if (known !== undefined) return known
+    const paths = partsOf(holder.text).flatMap((part) => {
+        const text = isTemplated(holder.fsPath)
+            ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
+            : part.text
+        return mapDocuments(text).roots.flatMap((root) =>
+            itemsAt(root, "helmfiles").map((entry) => {
+                const raw = isMap(entry)
+                    ? stringAt(entry, "path")
+                    : isScalar(entry)
+                      ? entry.value
+                      : undefined
+                return typeof raw === "string" && !raw.includes(PLACEHOLDER_MARK) ? raw : undefined
+            })
+        )
+    })
+    writtenPaths.set(holder, paths)
+    return paths
+}
+
+function entriesOf(holder: WorkspaceFile, context: SourceContext, visiting: Set<string>): Caller[] {
+    let index = callerIndexes.get(context)
+    if (index === undefined) callerIndexes.set(context, (index = new Map()))
+    const known = index.get(holder.fsPath)
+    if (known !== undefined) return known
+    if (visiting.has(holder.fsPath)) return []
+    visiting.add(holder.fsPath)
+    const callers = invocationsOf(holder, context, visiting).flatMap(({ environment, caller }) => {
+        const pass = statePass(holder, context, environment, caller && overridesOf(caller))
+        return pass.helmfiles.flatMap((entry) => callerOf(pass.state, entry, caller) ?? [])
+    })
+    visiting.delete(holder.fsPath)
+    index.set(holder.fsPath, callers)
     return callers
 }
 
-function callerOf(state: State, entry: Node): Caller | undefined {
+function callerOf(state: State, entry: Node, parent: Caller | undefined): Caller | undefined {
     const raw = isScalar(entry) ? entry.value : isMap(entry) ? stringAt(entry, "path") : undefined
     // The reader leaves out a remote state file, such as `git::https://example.com/web.git@helmfile.yaml`.
     if (typeof raw !== "string" || raw.includes("::") || unrenderedIn(state, raw) !== undefined)
@@ -206,13 +274,15 @@ function callerOf(state: State, entry: Node): Caller | undefined {
         isMap(entry)
             ? itemsAt(entry, key).flatMap((node) => (isScalar(node) ? [String(node.value)] : []))
             : []
+    const own = isMap(entry) && isSeq(nodeAt(entry, "selectors")) ? strings("selectors") : undefined
+    const inherited = isMap(entry) && scalarAt(entry, "selectorsInherited") === true
     return {
         state,
         path: normalize(isAbsolute(raw) ? raw : join(state.dir, raw)),
         values: isMap(entry) ? itemsAt(entry, "values") : [],
-        selectors:
-            isMap(entry) && isSeq(nodeAt(entry, "selectors")) ? strings("selectors") : undefined,
-        inherits: strings("inherits")
+        selectors: own === undefined || inherited ? parent?.selectors : own,
+        inherits: strings("inherits"),
+        chain: [...(parent?.chain ?? []), state.file.fsPath]
     }
 }
 

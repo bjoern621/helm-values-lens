@@ -22,6 +22,7 @@ const HELMFILE_BASES = join(FIXTURES, "helmfile", "bases", "helmfile.yaml.gotmpl
 const HELMFILE_NESTED = join(FIXTURES, "helmfile", "nested", "helmfile.yaml")
 const HELMFILE_NESTED_APPS = join(FIXTURES, "helmfile", "nested", "apps", "helmfile.yaml.gotmpl")
 const HELMFILE_NESTED_WORKERS = join(FIXTURES, "helmfile", "nested", "workers", "queue.yaml")
+const HELMFILE_CHAIN = join(FIXTURES, "helmfile", "chain")
 const HELMFILE_TEMPLATES = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
 const HELMFILE_CONDITIONS = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
 const HELMFILE_GLOBS = join(FIXTURES, "helmfile", "globs", "helmfile.yaml.gotmpl")
@@ -1469,6 +1470,18 @@ describe("the layers render as the tool renders them", () => {
         const args = ["-f", HELMFILE_NESTED, "template", "--skip-deps"]
         expect(await renderedByHelm(specs)).toEqual(renderedByTool("helmfile", args))
     })
+
+    it.skipIf(!hasHelmfile)(
+        "for helmfile template with helmfiles two levels deep, which inherit the selectors",
+        async () => {
+            const specs = [
+                join(HELMFILE_CHAIN, "mid", "leaf", "helmfile.yaml.gotmpl"),
+                join(HELMFILE_CHAIN, "mid", "all", "jobs.yaml")
+            ].flatMap((fsPath) => read(readHelmfile, fsPath))
+            const args = ["-f", join(HELMFILE_CHAIN, "helmfile.yaml"), "template", "--skip-deps"]
+            expect(await renderedByHelm(specs)).toEqual(renderedByTool("helmfile", args))
+        }
+    )
 
     it.skipIf(!hasHelmfile)("for helmfile template with templates", async () => {
         const args = ["-f", HELMFILE_TEMPLATES, "template", "--skip-deps"]

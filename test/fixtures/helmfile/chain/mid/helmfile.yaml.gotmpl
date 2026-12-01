@@ -1,0 +1,6 @@
+helmfiles:
+  - path: leaf/helmfile.yaml.gotmpl
+    values:
+      - region: {{ .Values.region }}
+  - path: all/jobs.yaml
+    selectors: []

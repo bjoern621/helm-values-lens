@@ -1,0 +1,5 @@
+releases:
+  - name: report
+    chart: ../../../../charts/dump
+    labels:
+      tier: batch

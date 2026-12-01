@@ -1,0 +1,6 @@
+helmfiles:
+  - path: mid/helmfile.yaml.gotmpl
+    selectors:
+      - tier=worker
+    values:
+      - region: eu

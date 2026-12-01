@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A helmfile state file that a `helmfiles:` entry names two levels down or deeper shows its releases with the values and the selectors handed down the chain, as helmfile runs it (showed releases that the selectors drop, without the values of the state files further up).
 - A helmfile `helmfiles:` entry with `selectors: []` shows every release of the state file it names, as helmfile filters by a list with selectors alone (showed none).
 - A helmfile `releases:` that holds a map in place of a list, an entry of it that holds no map, and a missing base of a state file without releases each show a warning on their line (showed nothing).
 - A plain `off`, `on`, `yes` or `no` in the `valuesObject` of an Argo CD Application or in a kustomize `valuesInline` reads as a boolean, the way kubectl and kustomize read it (read as text).

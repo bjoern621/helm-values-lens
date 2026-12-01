@@ -1,0 +1,11 @@
+releases:
+  - name: worker
+    chart: ../../../../charts/dump
+    labels:
+      tier: worker
+    values:
+      - region: {{ .Values.region }}
+  - name: cron
+    chart: ../../../../charts/dump
+    labels:
+      tier: batch
