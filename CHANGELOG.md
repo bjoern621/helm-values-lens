@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A helmfile values glob such as `values/*.yaml` matches a file that the editor holds unsaved (named the file missing until it got saved).
 - A helmfile values file whose path or glob leads to a folder names the folder in the problems of each release (stopped the reader with `EISDIR`).
 - A values file or a file parameter whose path leads to a folder shows the problem `the path leads to a folder` on its release (dropped the release with `EISDIR`).
 - A helmfile `helmfiles:` glob such as `work*` that matches a folder shows the releases of each `*.y*ml` and `*.y*ml.gotmpl` file in it, as helmfile reads them (showed none).

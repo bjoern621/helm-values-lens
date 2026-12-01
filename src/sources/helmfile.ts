@@ -333,7 +333,7 @@ function missingEntry(state: State, entry: Node): { node: Node; message: string 
     if (raw === undefined) return undefined
     const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
     if (state.context.files.some((each) => names(path, each.fsPath))) return undefined
-    if (globMatches(path).length > 0) return undefined
+    if (globMatches(path, state.context).length > 0) return undefined
     const node = isMap(entry) ? (nodeAt(entry, "path") ?? entry) : entry
     return { node, message: `no matches for path: ${raw}` }
 }
@@ -363,12 +363,24 @@ function names(path: string, fsPath: string): boolean {
     return inFolder && sameFile(path, dirname(fsPath))
 }
 
+/**
+ * Lists the files and folders that an absolute glob names, sorted, as `ExpandPaths` of helmfile does.
+ * It counts each file of the workspace as well, since the editor may hold one that has not reached the disk.
+ */
+function globMatches(glob: string, context: SourceContext): string[] {
+    const pattern = globPattern(normalize(glob))
+    const open = context.files.map((file) => file.fsPath).filter((fsPath) => pattern.test(fsPath))
+    const onDisk = diskGlobMatches(glob).filter(
+        (path) => !open.some((fsPath) => sameFile(fsPath, path))
+    )
+    return [...onDisk, ...open].sort()
+}
+
 function isFolder(fsPath: string): boolean {
     return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
-/** Lists the files and folders that an absolute glob names, sorted, as `ExpandPaths` of helmfile does. */
-function globMatches(glob: string): string[] {
+function diskGlobMatches(glob: string): string[] {
     const [root, ...segments] = normalize(glob).split(sep)
     let paths = [root + sep]
     for (const segment of segments) {
@@ -1101,7 +1113,7 @@ function loadValues(
             continue
         }
         const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
-        const matches = /[*?[]/.test(raw) ? globMatches(path) : [path]
+        const matches = /[*?[]/.test(raw) ? globMatches(path, state.context) : [path]
         // Helmfile fails on a folder with `is a directory`, whatever `missingFileHandler` says.
         const folder = matches.find(isFolder)
         if (folder !== undefined) {
@@ -1453,7 +1465,7 @@ function valuesEntry(
         return [missingLayer(raw, "a remote values file gets no lookup")]
     const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
     const matches = /[*?[]/.test(raw)
-        ? globMatches(path)
+        ? globMatches(path, state.context)
         : existsInWorkspace(path, state.context)
           ? [path]
           : []

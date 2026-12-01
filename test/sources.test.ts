@@ -852,6 +852,15 @@ describe("readHelmfile", () => {
         )
     })
 
+    it("reads a values glob that matches a file the editor holds unsaved", () => {
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const unsaved = { fsPath: join(dir, "unsaved", "web.yaml"), text: "replicas: 2\n" }
+        const text =
+            "releases:\n  - name: web\n    chart: ../../charts/app\n    values:\n      - unsaved/*.yaml\n"
+        const spec = only(readText(readHelmfile, join(dir, "helmfile.yaml"), text, unsaved))
+        expect(spec.layers[0]).toMatchObject({ fsPath: unsaved.fsPath })
+    })
+
     it("names a condition that helmfile refuses", () => {
         const fsPath = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
         const text = [
