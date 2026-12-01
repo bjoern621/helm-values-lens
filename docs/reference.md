@@ -50,9 +50,10 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
 
 Open the folder that holds your deployment files.
 The extension finds the releases, loads their charts and renders each one with `helm template` in the background.
-Each render stays on disk in the extension's storage for the workspace.
-After a restart or a save, helm renders the releases whose values files or chart changed.
+Each render stays on disk in the extension's storage, shared by every window that holds the release.
+After a restart, a save or an update of the extension, helm renders the releases whose values files, chart or helm arguments changed.
 Every other release takes its render from disk.
+A render that no window read for 30 days gets deleted.
 Hints update while you type.
 The status bar names the resources that a save changed.
 While the extension searches the workspace folders, the status bar shows `Finding releases`.

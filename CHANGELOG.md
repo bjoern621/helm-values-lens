@@ -16,6 +16,7 @@
 
 ### Changed
 
+- A render of `helm template` survives an update of the extension and serves every window that holds the release, a window without a folder included (rendered every release again after each update and once per workspace).
 - A relative path in the settings of a `.code-workspace` file starts from the folder of that file, as the `folders` of that file do (started from the first workspace folder, which `${workspaceFolder}/` in front of the path keeps).
 - In a workspace of several folders, `Add Release from a Chart and Values Files` writes each path from `${workspaceFolder:name}`.
 - The hover names the layer of the open file in bold, marked "(this file)" (showed its name in green).

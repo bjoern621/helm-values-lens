@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises"
 import { basename, join } from "node:path"
 import * as vscode from "vscode"
 import { registerCodeActions } from "./editor/codeActions"
@@ -21,10 +22,13 @@ import { RELEASE_FILE } from "./workspace"
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel(DIAGNOSTIC_SOURCE, { log: true })
     const state = new LensState(context.workspaceState)
-    const renderCache =
-        context.storageUri === undefined
-            ? undefined
-            : new RenderCache(join(context.storageUri.fsPath, "renders"))
+    const renderCache = new RenderCache(join(context.globalStorageUri.fsPath, "renders"))
+    void renderCache.prune()
+    // The storage of the workspace holds the renders of an older version, which nothing reads.
+    if (context.storageUri !== undefined)
+        void rm(join(context.storageUri.fsPath, "renders"), { recursive: true, force: true }).catch(
+            () => undefined
+        )
     const indexer = new Indexer(state, output, context.globalStorageUri.fsPath, renderCache)
     const docs = new VirtualDocs(state)
     const workingFile = new WorkingFile()

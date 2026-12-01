@@ -11,7 +11,12 @@ import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Release } from "../src/release"
-import { cachedRender, RENDER_CACHE_SCHEMA, RenderCache } from "../src/renderCache"
+import {
+    cachedRender,
+    RENDER_CACHE_SCHEMA,
+    RENDER_UNREAD_LIFETIME_MS,
+    RenderCache
+} from "../src/renderCache"
 import { findReleases, loadRelease } from "../src/workspace"
 import { FIXTURES } from "./fixtures"
 
@@ -89,11 +94,37 @@ describe("RenderCache", () => {
         expect(cache.get(release, helm)).toBeUndefined()
     })
 
-    it("deletes the renders of releases that are gone", () => {
+    it("shares a render between two windows that hold the same release", () => {
+        new RenderCache(cacheDir).put(release, "helm", rendered)
+        expect(new RenderCache(cacheDir).get(release, "helm")?.manifests).toBe(rendered.manifests)
+        expect(readdirSync(cacheDir)).toHaveLength(1)
+    })
+
+    it("keeps apart two releases of one id from two workspaces", () => {
         const cache = new RenderCache(cacheDir)
+        const other = { ...release, chart: { ...release.chart, dir: join(scratch, "api") } }
         cache.put(release, "helm", rendered)
-        cache.prune(["another release"])
-        expect(readdirSync(cacheDir)).toEqual([])
+        cache.put(other, "helm", { ...rendered, manifests: "kind: Secret\n" })
+        expect(readdirSync(cacheDir)).toHaveLength(2)
+        expect(cache.get(release, "helm")?.manifests).toBe(rendered.manifests)
+    })
+
+    it("deletes the renders that no window read for a while", async () => {
+        const cache = new RenderCache(cacheDir)
+        const read = { ...release, spec: { ...release.spec, id: "read" } }
+        const unread = { ...release, spec: { ...release.spec, id: "unread" } }
+        const fresh = { ...release, spec: { ...release.spec, id: "fresh" } }
+        cache.put(read, "helm", rendered)
+        cache.put(unread, "helm", rendered)
+        const old = new Date(Date.now() - RENDER_UNREAD_LIFETIME_MS - 60_000)
+        for (const name of readdirSync(cacheDir)) utimesSync(join(cacheDir, name), old, old)
+        cache.put(fresh, "helm", rendered)
+        expect(cache.get(read, "helm")).toBeDefined()
+        await cache.prune()
+        expect(cache.get(read, "helm")).toBeDefined()
+        expect(cache.get(fresh, "helm")).toBeDefined()
+        expect(cache.get(unread, "helm")).toBeUndefined()
+        expect(readdirSync(cacheDir)).toHaveLength(2)
     })
 })
 

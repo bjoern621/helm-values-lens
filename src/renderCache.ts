@@ -5,10 +5,11 @@ import {
     readFileSync,
     realpathSync,
     renameSync,
-    rmSync,
     statSync,
+    utimesSync,
     writeFileSync
 } from "node:fs"
+import { readdir, rm, stat } from "node:fs/promises"
 import { delimiter, isAbsolute, join, sep } from "node:path"
 import { stringify } from "yaml"
 import { releaseTitle } from "./hints"
@@ -24,6 +25,12 @@ import { countOf } from "./text"
  */
 export const RENDER_CACHE_SCHEMA = 1
 
+/**
+ * A render that no window read or wrote for this long gets deleted.
+ * Every workspace shares the folder. None knows which releases the others hold.
+ */
+export const RENDER_UNREAD_LIFETIME_MS = 30 * 24 * 60 * 60_000
+
 /** Stands in for the folder that `renderRelease` writes inline values to, which changes with every render. */
 const SCRATCH_PLACEHOLDER = "<scratch>"
 
@@ -33,7 +40,7 @@ interface Entry {
 }
 
 /**
- * Keeps the output of `helm template` on disk, one file per release.
+ * Keeps the output of `helm template` on disk, one file per release, shared by every workspace.
  * A render read back counts only while every input of `helm template` matches the one it came from.
  * A restart and a save then call helm for the releases whose inputs changed.
  */
@@ -53,6 +60,7 @@ export class RenderCache {
             return undefined
         }
         if (entry.fingerprint !== fingerprint(release, helmPath, this.schema)) return undefined
+        touch(this.fileOf(release))
         return { manifests: entry.manifests, resources: resourcesOf(entry.manifests) }
     }
 
@@ -68,20 +76,30 @@ export class RenderCache {
         renameSync(partial, this.fileOf(release))
     }
 
-    /** Deletes the renders of every release outside `ids`, such as one whose Application got removed. */
-    prune(ids: Iterable<string>): void {
-        const kept = new Set([...ids].map(fileName))
+    /**
+     * Deletes each render unread for `RENDER_UNREAD_LIFETIME_MS`, such as one whose Application got removed.
+     * A file that another window deletes or replaces meanwhile gets skipped.
+     */
+    async prune(now = Date.now()): Promise<void> {
         let names: string[]
         try {
-            names = readdirSync(this.dir)
+            names = await readdir(this.dir)
         } catch {
             return
         }
-        for (const name of names) if (!kept.has(name)) rmSync(join(this.dir, name), { force: true })
+        for (const name of names) {
+            const path = join(this.dir, name)
+            try {
+                if ((await stat(path)).mtimeMs < now - RENDER_UNREAD_LIFETIME_MS)
+                    await rm(path, { force: true })
+            } catch {
+                continue
+            }
+        }
     }
 
     private fileOf(release: Release): string {
-        return join(this.dir, fileName(release.spec.id))
+        return join(this.dir, fileName(release))
     }
 }
 
@@ -107,8 +125,27 @@ export async function cachedRender(
     return rendered
 }
 
-function fileName(id: string): string {
-    return `${sha256(id).slice(0, 32)}.json`
+/**
+ * Names the file of a release by its id, its chart and the files of its layers.
+ * An id such as `setting:0:web` of `helmValuesLens.releases` repeats in other workspaces for another release.
+ */
+function fileName(release: Release): string {
+    const key = [
+        release.spec.id,
+        release.chart.dir,
+        ...release.spec.layers.map((layer) => layer.fsPath)
+    ]
+    return `${sha256(JSON.stringify(key)).slice(0, 32)}.json`
+}
+
+/** Marks a render as read for `prune`, which goes by the modification time. Another window may have deleted it meanwhile. */
+function touch(file: string): void {
+    const now = new Date()
+    try {
+        utimesSync(file, now, now)
+    } catch {
+        return
+    }
 }
 
 /**
