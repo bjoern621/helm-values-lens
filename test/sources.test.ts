@@ -24,6 +24,7 @@ const HELMFILE_NESTED_APPS = join(FIXTURES, "helmfile", "nested", "apps", "helmf
 const HELMFILE_NESTED_WORKERS = join(FIXTURES, "helmfile", "nested", "workers", "queue.yaml")
 const HELMFILE_TEMPLATES = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
 const HELMFILE_CONDITIONS = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
+const HELMFILE_GLOBS = join(FIXTURES, "helmfile", "globs", "helmfile.yaml.gotmpl")
 const FLUX_RELEASE = join(FIXTURES, "flux", "release.yaml")
 const KUSTOMIZATION = join(FIXTURES, "kustomize", "kustomization.yaml")
 
@@ -571,6 +572,30 @@ describe("readHelmfile", () => {
         expect(layerLabels(worker!)).toEqual(["file values/team.yaml", "parameters set"])
     })
 
+    it("reads globs and valuesPathPrefix in values paths", () => {
+        const [web, api] = read(readHelmfile, HELMFILE_GLOBS)
+        const values = join(FIXTURES, "helmfile", "globs", "config", "values")
+        expect(layerLabels(web!)).toEqual(["file config/values/a*.yaml", "object values[2]"])
+        expect(web!.layers[0]).toMatchObject({ fsPath: join(values, "a.yaml") })
+        expect(web!.layers[1]).toMatchObject({ data: { region: "eu", zone: "eu-1" } })
+        expect(layerLabels(api!)).toEqual(["file config/values/b.yaml", "object values[1]"])
+        expect(api!.layers[0]).toMatchObject({ fsPath: join(values, "b.yaml") })
+    })
+
+    it("names a values glob that matches more than one file", () => {
+        const text = [
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    values:",
+            "      - config/values/*.yaml"
+        ].join("\n")
+        const [web] = readText(readHelmfile, HELMFILE_GLOBS, text)
+        expect(web!.layers).toMatchObject([
+            { fsPath: undefined, problem: "helmfile refuses a glob that matches 2 files" }
+        ])
+    })
+
     it("leaves out a release whose condition or installedTemplate turns it off", () => {
         const names = read(readHelmfile, HELMFILE_CONDITIONS).map((spec) => spec.name)
         expect(names).toEqual(["web", "cache"])
@@ -1083,6 +1108,13 @@ describe("the layers render as the tool renders them", () => {
     it.skipIf(!hasHelmfile)("for helmfile template with templates", async () => {
         const args = ["-f", HELMFILE_TEMPLATES, "template", "--skip-deps"]
         expect(await renderedByHelm(read(readHelmfile, HELMFILE_TEMPLATES))).toEqual(
+            renderedByTool("helmfile", args)
+        )
+    })
+
+    it.skipIf(!hasHelmfile)("for helmfile template with globs and valuesPathPrefix", async () => {
+        const args = ["-f", HELMFILE_GLOBS, "template", "--skip-deps"]
+        expect(await renderedByHelm(read(readHelmfile, HELMFILE_GLOBS))).toEqual(
             renderedByTool("helmfile", args)
         )
     })

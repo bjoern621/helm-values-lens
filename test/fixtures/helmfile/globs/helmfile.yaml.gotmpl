@@ -1,0 +1,20 @@
+environments:
+  default:
+    values:
+      - env/*.yaml
+---
+releases:
+  - name: web
+    chart: ../../charts/dump
+    missingFileHandler: Warn
+    values:
+      - config/values/a*.yaml
+      - config/absent/*.yaml
+      - region: {{ .Values.region }}
+        zone: {{ .Values.zone }}
+  - name: api
+    chart: ../../charts/dump
+    valuesPathPrefix: config/
+    values:
+      - values/b.yaml
+      - from: inline

@@ -53,6 +53,10 @@
 - A Helmfile release with `inherit:`, or a state file with `defaultInherit:`, shows the values, `set` entries and labels of each template that it names, except those that `except:` drops (left the template out).
 - A Helmfile release whose `condition`, `conditionTemplate` or `installedTemplate` turns it off drops out, as `helmfile template` skips it (showed it with its values).
 - A Helmfile `condition` that Helmfile refuses, such as one that does not end in `.enabled` or names a key that the values lack, shows a problem on its release.
+- A Helmfile release with `valuesPathPrefix` reads each values file from behind that prefix, as Helmfile does (warned that the file does not exist).
+- A Helmfile values path with a glob, such as `values/web*.yaml`, reads the file that it matches (warned that the file does not exist).
+- A Helmfile glob under the `values` of an environment reads each file that it matches (left the environment values unread).
+- A Helmfile values glob of a release that matches several files shows a problem, as Helmfile refuses it.
 - A Helmfile `set` entry in a state file without `.gotmpl` passes `{{ }}` as written, as Helmfile does (rendered it).
 - The problem of a Helmfile layer that the trace leaves out names why, such as "which reads the environment variable REGION" or "which fails, since nothing sets .Values.region".
 - A Flux `targetPath` value with a bare comma, such as `a,replicas=2`, sets both values, as Flux hands them to Helm (showed the text).

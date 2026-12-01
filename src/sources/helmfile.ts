@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import {
     isAlias,
@@ -15,6 +15,7 @@ import {
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { sameValue } from "../coalesce"
 import { sameFile } from "../paths"
+import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
 import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
@@ -190,6 +191,26 @@ function names(path: string, fsPath: string): boolean {
     if (/[*?[]/.test(path)) return globPattern(path).test(fsPath)
     if (sameFile(path, fsPath)) return true
     return sameFile(path, dirname(fsPath)) && /\.y[^.]*ml(\.gotmpl)?$/.test(basename(fsPath))
+}
+
+/** Lists the files and folders that an absolute glob names, sorted, as `ExpandPaths` of helmfile does. */
+function globMatches(glob: string): string[] {
+    const [root, ...segments] = normalize(glob).split(sep)
+    let paths = [root + sep]
+    for (const segment of segments) {
+        paths = paths.flatMap((dir) => {
+            if (!/[*?[]/.test(segment)) return [join(dir, segment)]
+            const pattern = globPattern(segment)
+            try {
+                return readdirSync(dir)
+                    .filter((name) => pattern.test(name))
+                    .map((name) => join(dir, name))
+            } catch {
+                return []
+            }
+        })
+    }
+    return paths.filter((path) => existsSync(path)).sort()
 }
 
 /** Reads a glob as `filepath.Glob` of Go does: `*` and `?` stay inside one folder, `**` included. */
@@ -896,33 +917,45 @@ function loadValues(
             environment.incomplete ??= `the path ${restored(state, raw)} holds ${described(unread)}`
             continue
         }
-        if (/[*?[]/.test(raw) || /^[a-z0-9+]+:\/\//i.test(raw) || raw.includes("::")) {
+        if (/^[a-z0-9+]+:\/\//i.test(raw) || raw.includes("::")) {
             environment.incomplete ??= `the reader leaves the values file ${raw} unread`
             continue
         }
-        const fsPath = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
-        const text = readWorkspaceText(fsPath, state.context)
-        if (text === undefined) {
+        const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
+        const matches = /[*?[]/.test(raw) ? globMatches(path) : [path]
+        const texts = matches.map((fsPath) => readWorkspaceText(fsPath, state.context))
+        if (texts.length === 0 || texts.includes(undefined)) {
             // Helmfile fails on a missing file under `Error` and skips it under `Warn`, `Info` or `Debug`.
             if ((handler ?? state.missingFileHandler ?? "Error") === "Error")
                 environment.incomplete ??= `the values file ${raw} does not exist`
             continue
         }
-        const rendered = isTemplated(raw) ? render(state, text, data) : undefined
-        const first = rendered?.unread[0]
-        if (first !== undefined) {
-            environment.incomplete ??= `the values file ${raw} holds ${described(first)}`
-            continue
-        }
-        try {
-            const parsed: unknown = parse(rendered?.text ?? text)
-            if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed))
-                values = merged(values, parsed as Record<string, unknown>)
-        } catch {
-            environment.incomplete ??= `the values file ${raw} holds no valid YAML`
+        for (const [index, text] of texts.entries()) {
+            const read = valuesFileData(state, text!, isTemplated(matches[index]!), data)
+            if (typeof read === "string")
+                environment.incomplete ??= `the values file ${raw} ${read}`
+            else values = merged(values, read)
         }
     }
     return values
+}
+
+/** The values that one values file of an environment holds, or why the reader cannot read them. */
+function valuesFileData(
+    state: State,
+    text: string,
+    templated: boolean,
+    data: TemplateData
+): Record<string, unknown> | string {
+    const rendered = templated ? render(state, text, data) : undefined
+    const first = rendered?.unread[0]
+    if (first !== undefined) return `holds ${described(first)}`
+    try {
+        const parsed: unknown = parse(rendered?.text ?? text)
+        return isObject(parsed) ? parsed : {}
+    } catch {
+        return "holds no valid YAML"
+    }
 }
 
 /** Merges `over` into `base` as helmfile merges values: maps key by key, a list or a scalar in place of the old one. */
@@ -1133,13 +1166,15 @@ function chartOf(state: State, chart: string, version: string): ChartRef {
 
 function valueLayers(state: State, sources: Source[], data: TemplateData): LayerSource[] {
     const handler = stringOf(sources, "missingFileHandler") ?? state.missingFileHandler ?? "Error"
+    const prefix = stringOf(sources, "valuesPathPrefix") ?? ""
     const layers: LayerSource[] = []
     const reading = (source: Source): Reading => ({
         state,
         file: source.file,
         at: source.at,
         data,
-        handler
+        handler,
+        prefix
     })
     itemsOf(sources, "valuesTemplate").forEach(({ node, source }, index) =>
         layers.push(...valuesEntry(reading(source), node, `valuesTemplate[${index}]`, true))
@@ -1148,7 +1183,9 @@ function valueLayers(state: State, sources: Source[], data: TemplateData): Layer
         layers.push(...valuesEntry(reading(source), node, `values[${index}]`, false))
     )
     for (const { node } of itemsOf(sources, "secrets")) {
-        const raw = isScalar(node) ? renderField(state, String(node.value), data) : "secrets"
+        const raw = isScalar(node)
+            ? prefix + renderField(state, String(node.value), data)
+            : "secrets"
         layers.push(missingLayer(restored(state, raw), `helm-secrets decrypts it, ${LEFT_OUT}`))
     }
     const set = setEntries(state, data, "set", [
@@ -1185,6 +1222,8 @@ interface Reading {
     /** The fields that the release pass renders with. */
     data: TemplateData
     handler: string
+    /** `valuesPathPrefix`, which helmfile puts in front of each path of `values`, `valuesTemplate` and `secrets` as it stands. */
+    prefix: string
 }
 
 /** Reads one entry of `values` or `valuesTemplate`. Yields nothing for a missing file that `missingFileHandler` skips. */
@@ -1205,19 +1244,32 @@ function valuesEntry(
         return [layer]
     }
     if (!isScalar(node) || typeof node.value !== "string") return []
-    const raw = renderField(state, node.value, data)
+    const raw = reading.prefix + renderField(state, node.value, data)
     const unread = unrenderedIn(state, raw)
     if (unread !== undefined)
         return [missingLayer(restored(state, raw), `the path holds ${described(unread)}`)]
     if (/^[a-z0-9+]+:\/\//i.test(raw) || raw.includes("::"))
         return [missingLayer(raw, "a remote values file gets no lookup")]
-    const fsPath = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
-    if (!existsInWorkspace(fsPath, state.context)) {
+    const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
+    const matches = /[*?[]/.test(raw)
+        ? globMatches(path)
+        : existsInWorkspace(path, state.context)
+          ? [path]
+          : []
+    if (matches.length > 1)
+        return [
+            missingLayer(
+                raw,
+                `helmfile refuses a glob that matches ${countOf(matches.length, "file")}`
+            )
+        ]
+    const fsPath = matches[0]
+    if (fsPath === undefined) {
         // Helmfile fails on a missing file under `Error` and skips it under `Warn`, `Info` or `Debug`.
         if (reading.handler !== "Error") return []
-        return [{ kind: "file", label: raw, fsPath, raw }]
+        return [{ kind: "file", label: raw, fsPath: path, raw }]
     }
-    if (!isTemplated(raw)) return [{ kind: "file", label: raw, fsPath, raw }]
+    if (!isTemplated(fsPath)) return [{ kind: "file", label: raw, fsPath, raw }]
     const source = readWorkspaceText(fsPath, state.context) ?? ""
     const rendered = render(state, source, data)
     const first = rendered.unread[0]
