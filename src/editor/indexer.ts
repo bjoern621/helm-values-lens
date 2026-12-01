@@ -18,7 +18,8 @@ import {
 } from "./config"
 import { firstRoot, roots, where } from "./folders"
 import type { LensState } from "./state"
-import { isInside, sameFile } from "../paths"
+import { chartsHolding } from "./refresh"
+import { sameFile } from "../paths"
 
 /**
  * Reads the releases of the workspace into the state and renders them.
@@ -65,7 +66,7 @@ export class Indexer implements vscode.Disposable {
 
     /** Drops each chart that holds `fsPath`, such as one whose `values.schema.json` got saved, so that the next discovery reads it again. */
     forgetChartsHolding(fsPath: string): boolean {
-        const held = [...this.charts.keys()].filter((dir) => isInside(fsPath, dir))
+        const held = chartsHolding(fsPath, this.charts.keys())
         for (const dir of held) this.charts.delete(dir)
         return held.length > 0
     }
