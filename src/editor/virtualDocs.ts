@@ -5,9 +5,10 @@ import { releaseTitle } from "../hints"
 import type { Release } from "../release"
 import { VIRTUAL_SCHEME } from "./config"
 import { rootOf } from "./folders"
+import { FINAL_VALUES_VIEW, finalValuesViews } from "./refresh"
 import type { LensState } from "./state"
 
-export type View = "final-values.yaml" | "manifests.yaml"
+export type View = typeof FINAL_VALUES_VIEW | "manifests.yaml"
 
 /** Serves the final values and the rendered manifests of a release as read-only documents. */
 export class VirtualDocs implements vscode.Disposable {
@@ -26,12 +27,8 @@ export class VirtualDocs implements vscode.Disposable {
                 if (release !== undefined) this.changes.fire(virtualUri(release, "manifests.yaml"))
             }),
             state.onDidChange(() => {
-                for (const document of vscode.workspace.textDocuments)
-                    if (
-                        document.uri.scheme === VIRTUAL_SCHEME &&
-                        basename(document.uri.path) === "final-values.yaml"
-                    )
-                        this.changes.fire(document.uri)
+                const open = vscode.workspace.textDocuments.map((document) => document.uri)
+                for (const uri of finalValuesViews(open, VIRTUAL_SCHEME)) this.changes.fire(uri)
             })
         ]
     }
@@ -52,7 +49,7 @@ export class VirtualDocs implements vscode.Disposable {
     private content(uri: vscode.Uri): string {
         const release = this.state.byId(uri.query)
         if (release === undefined) return `# The release ${basename(dirname(uri.path))} is gone\n`
-        if (basename(uri.path) === "final-values.yaml")
+        if (basename(uri.path) === FINAL_VALUES_VIEW)
             return annotatedFinalValues(release, rootOf(release.spec.appFile))
         const render = this.state.renderState(release.spec.id)
         switch (render.kind) {

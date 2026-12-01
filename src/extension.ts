@@ -9,6 +9,7 @@ import { registerCommands } from "./editor/commands"
 import { DIAGNOSTIC_SOURCE, SETTINGS_SECTION } from "./editor/config"
 import { Diagnostics } from "./editor/diagnostics"
 import { Indexer } from "./editor/indexer"
+import { CHART_FILES, WATCHED_FILES } from "./editor/refresh"
 import { LensState } from "./editor/state"
 import { StatusBar } from "./editor/statusBar"
 import { registerValueViews } from "./editor/valueViews"
@@ -16,12 +17,6 @@ import { VirtualDocs } from "./editor/virtualDocs"
 import { WorkingFile } from "./editor/workingFile"
 import { RenderCache } from "./renderCache"
 import { RELEASE_FILE } from "./workspace"
-
-/** The files whose creation or deletion can add or remove a release. */
-const WATCHED_FILES = "**/{*.yaml,*.yml,*.gotmpl,*.tpl,Kustomization}"
-
-/** The files of a chart that change its defaults, its dependencies or its schema, such as after `helm dependency update`. */
-const CHART_FILES = "**/{charts/*.tgz,Chart.lock,values.schema.json}"
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel(DIAGNOSTIC_SOURCE, { log: true })
