@@ -111,6 +111,12 @@
                     "description": "Marks keys that no chart reads, values that the chart's schema rejects and releases that failed to load or render.",
                     "scope": "window"
                 },
+                "helmValuesLens.diagnostics.revision": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Marks a release whose deployment file names another branch, tag or commit than its checkout holds, such as the `targetRevision` of an Argo CD Application.",
+                    "scope": "window"
+                },
                 "helmValuesLens.releases": {
                     "type": "array",
                     "default": [],

@@ -151,6 +151,7 @@ export class Indexer implements vscode.Disposable {
                 charts: this.charts,
                 configured: settings.releases,
                 repositories: settings.repositories,
+                checkRevisions: settings.revisionCheck,
                 // Rendering each chart that renders Applications on every keystroke would keep helm busy, so typing reuses the renders of the last save.
                 renders: render ? undefined : this.renderedSoFar(),
                 cache: this.renderCache,

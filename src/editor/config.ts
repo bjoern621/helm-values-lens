@@ -35,6 +35,7 @@ export interface Settings {
     inlayHints: boolean
     codeLens: boolean
     diagnostics: boolean
+    revisionCheck: boolean
 }
 
 /**
@@ -56,7 +57,8 @@ export function readSettings(): Settings {
         exclude: config.get<string[]>("exclude", []),
         inlayHints: config.get("inlayHints.enabled", true),
         codeLens: config.get("codeLens.enabled", true),
-        diagnostics: config.get("diagnostics.enabled", true)
+        diagnostics: config.get("diagnostics.enabled", true),
+        revisionCheck: config.get("diagnostics.revision", true)
     }
 }
 

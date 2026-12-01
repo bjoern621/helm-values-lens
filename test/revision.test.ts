@@ -102,6 +102,12 @@ describe("targetRevision against the checkout", () => {
         ])
     })
 
+    it("names no problem with the revision check turned off", () => {
+        const unchecked = checkoutsOf(index, { [URL]: web }, [], false)
+        const [spec] = readApplications(join(root, "app.yaml"), application("v1.0.0"), unchecked)
+        expect(spec!.problems ?? []).toEqual([])
+    })
+
     it("stays silent about a branch that the checkout never fetched", () => {
         expect(problems(application("release-2"))).toEqual([])
     })

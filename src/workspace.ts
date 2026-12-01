@@ -104,6 +104,8 @@ export interface DiscoveryOptions {
     index?: WorkspaceIndex
     /** Folders to skip, as globs relative to a workspace folder. */
     exclude?: readonly string[]
+    /** Whether to compare the revision that a source names with the HEAD of its checkout. On unless false. */
+    checkRevisions?: boolean
 }
 
 /** Folder entries as `readdir` lists them, or `undefined` for a folder that could not be listed. */
@@ -255,7 +257,8 @@ function holdsApplication(text: string): boolean {
 export function checkoutsOf(
     index: WorkspaceIndex,
     repositories: Record<string, string> = {},
-    roots: readonly string[] = []
+    roots: readonly string[] = [],
+    checkRevisions = true
 ): CheckoutOf {
     const byRemote = new Map<string, string>()
     for (const checkout of index.checkouts) {
@@ -274,6 +277,8 @@ export function checkoutsOf(
             found.set(key, configured.get(key) ?? byRemote.get(key) ?? folderEndingWith(index, key))
         return found.get(key)
     }
+    // Without `headOf`, no reader compares a revision with the checkout.
+    if (!checkRevisions) return lookup
     // A discovery checks the Git files of each checkout once, however many sources name it.
     const heads = new Map<string, CheckoutHead | undefined>()
     const headOf = (checkout: string) => {
@@ -343,7 +348,9 @@ function discoverSpecs(
 ): { specs: ReleaseSpec[]; index: WorkspaceIndex; checkoutOf: CheckoutOf } {
     const readText = options.readText ?? readFromDisk
     const index = options.index ?? indexWorkspace(roots, options.exclude)
-    const checkoutOf = options.checkoutOf ?? checkoutsOf(index, options.repositories, roots)
+    const checkoutOf =
+        options.checkoutOf ??
+        checkoutsOf(index, options.repositories, roots, options.checkRevisions)
     const files: WorkspaceFile[] = []
     for (const fsPath of index.files) {
         try {
