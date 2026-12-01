@@ -114,9 +114,33 @@ describe("RenderCache", () => {
         const cache = new RenderCache(cacheDir)
         const other = { ...release, chart: { ...release.chart, dir: join(scratch, "api") } }
         cache.put(release, "helm", rendered)
-        cache.put(other, "helm", { ...rendered, manifests: "kind: Secret\n" })
+        new RenderCache(cacheDir).put(other, "helm", { ...rendered, manifests: "kind: Secret\n" })
         expect(readdirSync(cacheDir)).toHaveLength(2)
         expect(cache.get(release, "helm")?.manifests).toBe(rendered.manifests)
+    })
+
+    it("deletes the render of a release whose line moved, and keeps the render of another window", () => {
+        const window = new RenderCache(cacheDir)
+        const other = new RenderCache(cacheDir)
+        const api = { ...release, spec: { ...release.spec, id: "api" } }
+        const moved = { ...release, spec: { ...release.spec, id: `${release.spec.id}:moved` } }
+        other.put(api, "helm", rendered)
+        window.put(release, "helm", rendered)
+        window.put(moved, "helm", rendered)
+        window.dropReplaced([moved.spec.id])
+        expect(window.get(release, "helm")).toBeUndefined()
+        expect(window.get(moved, "helm")).toBeDefined()
+        expect(other.get(api, "helm")).toBeDefined()
+        expect(readdirSync(cacheDir)).toHaveLength(2)
+    })
+
+    it("deletes the render that a release used before its chart folder changed", () => {
+        const cache = new RenderCache(cacheDir)
+        const other = { ...release, chart: { ...release.chart, dir: join(scratch, "api") } }
+        cache.put(release, "helm", rendered)
+        cache.put(other, "helm", rendered)
+        expect(readdirSync(cacheDir)).toHaveLength(1)
+        expect(cache.get(other, "helm")).toBeDefined()
     })
 
     it("deletes the renders that no window read for a while", async () => {

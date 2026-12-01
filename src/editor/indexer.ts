@@ -272,6 +272,7 @@ export class Indexer implements vscode.Disposable {
         this.output.info(
             `Rendered in ${durationSince(started)}, ${countOf(this.state.renderErrorCount, "release")} could not render`
         )
+        this.renderCache?.dropReplaced(this.state.releases.map((release) => release.spec.id))
     }
 
     /** Keeps a render. The status bar names the resources that changed since the render before. */

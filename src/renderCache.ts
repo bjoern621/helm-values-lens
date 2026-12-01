@@ -5,6 +5,7 @@ import {
     readFileSync,
     realpathSync,
     renameSync,
+    rmSync,
     statSync,
     utimesSync,
     writeFileSync
@@ -45,6 +46,9 @@ interface Entry {
  * A restart and a save then call helm for the releases whose inputs changed.
  */
 export class RenderCache {
+    /** Maps the id of each release that this window read or wrote a render for to the file of that render. */
+    private readonly files = new Map<string, string>()
+
     /** @param dir the folder of the cache, which the cache owns */
     constructor(
         private readonly dir: string,
@@ -61,6 +65,7 @@ export class RenderCache {
         }
         if (entry.fingerprint !== fingerprint(release, helmPath, this.schema)) return undefined
         touch(this.fileOf(release))
+        this.use(release)
         return { manifests: entry.manifests, resources: resourcesOf(entry.manifests) }
     }
 
@@ -74,6 +79,34 @@ export class RenderCache {
         const partial = `${this.fileOf(release)}.${process.pid}.partial`
         writeFileSync(partial, JSON.stringify(entry))
         renameSync(partial, this.fileOf(release))
+        this.use(release)
+    }
+
+    /**
+     * Deletes the render that this window used for each release outside `ids`, such as one whose line moved in its file.
+     * A file that a release of `ids` still uses stays, as does every file that this window never used.
+     */
+    dropReplaced(ids: Iterable<string>): void {
+        const live = new Set(ids)
+        for (const [id, file] of [...this.files]) {
+            if (live.has(id)) continue
+            this.files.delete(id)
+            this.dropUnused(file)
+        }
+    }
+
+    /** Notes the file of the release and deletes the one that it used before, such as one of another chart folder. */
+    private use(release: Release): void {
+        const file = this.fileOf(release)
+        const before = this.files.get(release.spec.id)
+        this.files.set(release.spec.id, file)
+        if (before !== undefined && before !== file) this.dropUnused(before)
+    }
+
+    /** Deletes `file` once no release of this window uses it. */
+    private dropUnused(file: string): void {
+        for (const used of this.files.values()) if (used === file) return
+        rmSync(file, { force: true })
     }
 
     /**
