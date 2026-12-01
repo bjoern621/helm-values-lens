@@ -391,8 +391,8 @@ spec:
     })
 
     it("logs the revision of a git generator that yields no Application", () => {
-        expect(setReading("v1.0.0", "missing").skips).toEqual([
-            `${join(root, "set.yaml")}: ApplicationSet web, generator 0: git generator revision v1.0.0 differs from the branch main checked out in web`
+        expect(setReading("v1.0.0", "missing").skips.map((skip) => skip.message)).toEqual([
+            `ApplicationSet web, generator 0: git generator revision v1.0.0 differs from the branch main checked out in web`
         ])
     })
 

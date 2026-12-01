@@ -24,7 +24,7 @@ import {
 } from "../argo"
 import { revisionProblem } from "../revision"
 import type { Position } from "../yamlPaths"
-import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
+import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import { mapDocuments } from "./yamlNodes"
 
 /**
@@ -43,8 +43,13 @@ interface Mode {
 /** What the ApplicationSets of one file generate and why a generator or a set yields nothing. */
 export interface ApplicationSetReading {
     releases: ReleaseSpec[]
-    /** Log lines, one per generator or ApplicationSet that the reader leaves out. */
-    skips: string[]
+    /** One note per generator or ApplicationSet that the reader leaves out, at its line. */
+    skips: SourceNote[]
+}
+
+interface Span {
+    start: Position
+    end: Position
 }
 
 /** Thrown where a generator yields nothing that the reader could trust. */
@@ -54,8 +59,8 @@ class Skip extends Error {}
 class Unevaluable extends Error {}
 
 /** What a generator reads beyond the file. */
-interface GeneratorContext extends SourceContext {
-    /** Log lines on what a generator leaves out while it still yields parameters. */
+interface GeneratorContext extends Omit<SourceContext, "notes"> {
+    /** Notes on what a generator leaves out while it still yields parameters. */
     notes: Set<string>
     /** Problems of the generator, for the log where it yields no Application to carry them. */
     problems: Set<string>
@@ -80,9 +85,12 @@ const OUTSIDE_GENERATORS = ["scmProvider", "pullRequest", "plugin", "clusterDeci
 /** Fields of a rendered template that decide the chart and the layers. An expression that fails elsewhere, such as in a label, changes no value. */
 const DECISIVE_FIELDS = ["metadata.name", "spec.source", "spec.sources", "spec.destination"]
 
-/** Reads the Applications that the ApplicationSets of a file generate. */
-export const readApplicationSets: SourceReader = (file, context) =>
-    readApplicationSetsWithSkips(file, context).releases
+/** Reads the Applications that the ApplicationSets of a file generate. Hands the skips to the notes of the context. */
+export const readApplicationSets: SourceReader = (file, context) => {
+    const { releases, skips } = readApplicationSetsWithSkips(file, context)
+    context.notes?.push(...skips)
+    return releases
+}
 
 /**
  * Like `readApplicationSets`. Also returns why a generator or an ApplicationSet yields no release.
@@ -103,25 +111,30 @@ export function readApplicationSetsWithSkips(
         const { line, col } = lineCounter.linePos(offset)
         return { line: line - 1, column: col - 1 }
     }
+    const spanOf = (node: Node | undefined): Span | undefined =>
+        node?.range ? { start: at(node.range[0]), end: at(node.range[1]) } : undefined
+    const skip = (span: Span, message: string) => reading.skips.push({ fsPath, ...span, message })
     for (const document of documents) {
         if (!("contents" in document) || !isMap(document.contents)) continue
         const root = document.contents
         if (scalarAt(root, "kind") !== "ApplicationSet") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const setName = String(scalarAt(mapAt(root, "metadata"), "name") ?? "")
+        // An ApplicationSet without a name gets its notes at `kind`.
+        const setSpan = spanOf(
+            (mapAt(root, "metadata")?.get("name", true) ?? root.get("kind", true)) as Node
+        ) ?? { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } }
         const spec = mapAt(root, "spec")
         const template = mapAt(spec, "template")
         const nameNode = mapAt(template, "metadata")?.get("name", true) as Node | undefined
         if (spec === undefined || template === undefined || !isScalar(nameNode)) {
-            reading.skips.push(`${fsPath}: ApplicationSet ${setName} has no template.metadata.name`)
+            skip(setSpan, `ApplicationSet ${setName} has no template.metadata.name`)
             continue
         }
         const patchNode = spec.get("templatePatch", true)
         const patch = isScalar(patchNode) ? String(patchNode.value ?? "") : undefined
         if (patchNode !== undefined && patch === undefined) {
-            reading.skips.push(
-                `${fsPath}: ApplicationSet ${setName} sets a templatePatch that holds no text`
-            )
+            skip(setSpan, `ApplicationSet ${setName} sets a templatePatch that holds no text`)
             continue
         }
         const options = spec.get("goTemplateOptions", true)
@@ -134,7 +147,10 @@ export function readApplicationSetsWithSkips(
         const generators = spec.get("generators", true)
         const paramSets: { params: Params; problems: readonly string[] }[] = []
         for (const [index, generator] of (isSeq(generators) ? generators.items : []).entries()) {
-            const prefix = `${fsPath}: ApplicationSet ${setName}, generator ${index}: `
+            const prefix = `ApplicationSet ${setName}, generator ${index}: `
+            // A generator gets its notes at its kind, such as `git`.
+            const generatorSpan =
+                spanOf((isMap(generator) ? generator.items[0]?.key : generator) as Node) ?? setSpan
             const notes = new Set<string>()
             const problems = new Set<string>()
             let generated: Params[] = []
@@ -149,9 +165,9 @@ export function readApplicationSetsWithSkips(
                 notes.add(error.message)
             }
             for (const params of generated) paramSets.push({ params, problems: problemsOf(params) })
-            // Without an Application to carry it, a problem goes to the log, since it may explain the empty generator.
+            // Without an Application to carry it, a problem goes to the notes, since it may explain the empty generator.
             if (generated.length === 0) for (const problem of problems) notes.add(problem)
-            for (const note of notes) reading.skips.push(prefix + note)
+            for (const note of notes) skip(generatorSpan, prefix + note)
         }
         const set: TemplateSet = {
             name: setName,
@@ -160,14 +176,15 @@ export function readApplicationSetsWithSkips(
             mode,
             appLine: nameNode.range ? at(nameNode.range[0]).line : 0,
             at,
-            skips: reading.skips
+            skip: (message) => skip(setSpan, message)
         }
         const ids = new Set<string>()
         for (const { params, problems } of paramSets) {
             for (const release of generatedReleases(file, context, set, params, problems)) {
                 if (ids.has(release.id)) {
-                    reading.skips.push(
-                        `${fsPath}: ApplicationSet ${setName} generates ${release.name} twice, the reader keeps the first`
+                    skip(
+                        setSpan,
+                        `ApplicationSet ${setName} generates ${release.name} twice, the reader keeps the first`
                     )
                     continue
                 }
@@ -212,7 +229,8 @@ interface TemplateSet {
     mode: Mode
     appLine: number
     at: (offset: number) => Position
-    skips: string[]
+    /** Notes an Application that the ApplicationSet leaves out, at its name. */
+    skip: (message: string) => void
 }
 
 function generatedReleases(
@@ -231,8 +249,8 @@ function generatedReleases(
         } catch (error) {
             if (!(error instanceof Skip)) throw error
             const name = String(scalarAt(mapAt(rendered, "metadata"), "name") ?? "")
-            set.skips.push(
-                `${file.fsPath}: ApplicationSet ${set.name} leaves out ${name}, as Argo CD does: ${error.message}`
+            set.skip(
+                `ApplicationSet ${set.name} leaves out ${name}, as Argo CD does: ${error.message}`
             )
             return []
         }

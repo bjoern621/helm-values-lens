@@ -30,6 +30,7 @@ interface Span {
 /**
  * Marks the problems of the releases in the files that hold them.
  * A release that did not load or render gets a warning or an error at the line that names it.
+ * A generator or an ApplicationSet that yields no release gets a warning at its name.
  * A value that a `values.schema.json` rejects gets an error at the key that sets it, as `helm template` would fail on it.
  * A key that no chart reading its file reads gets a warning, since it changes nothing.
  * It gets a note where a release that takes the file did not load, since its chart could read the key unseen.
@@ -113,6 +114,8 @@ export class Diagnostics implements vscode.Disposable {
                 `${releaseTitle(spec)}: chart not loaded: ${reason}`,
                 Warning
             )
+        for (const { fsPath, start, end, message } of this.state.notes)
+            add(fsPath, { start, end }, message, Warning)
         for (const fsPath of this.valuesFiles()) {
             const groups = keyGroups(fsPath, this.state.releases)
             const unloaded = this.state.failures.filter(({ spec }) =>

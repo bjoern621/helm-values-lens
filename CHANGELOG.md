@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- An ApplicationSet that yields fewer Applications than it describes shows why, as a warning on the generator or on the name of the set, such as `ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace` (showed nothing, in the editor and in the output).
 - An ApplicationSet generator with a `selector` shows a release for each parameter set that the selector matches, inside a matrix as well (showed no release).
 - An Argo CD Application with several Helm sources shows a release for each, such as `web/web` and `web/api`, with its code lens on the line of its source (showed the first source alone).
 - Ctrl+Click on a values file of an Argo CD Application opens the file of that Application's chart (opened the file of another chart where two named the same path, such as `./values.yaml`).

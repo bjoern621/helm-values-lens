@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import * as yaml from "yaml"
 import type { CheckoutOf, LayerSource, ReleaseSpec } from "../src/argo"
 import { readApplicationSets, readApplicationSetsWithSkips } from "../src/sources/applicationSet"
+import type { SourceNote } from "../src/sources/types"
 import { pathKey } from "../src/yamlPaths"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
 
@@ -28,6 +29,9 @@ function readText(text: string): ReturnType<typeof readApplicationSetsWithSkips>
         { files: [], checkoutOf: fixtureCheckout }
     )
 }
+
+const messages = (reading: ReturnType<typeof readApplicationSetsWithSkips>) =>
+    reading.skips.map((skip) => skip.message)
 
 const lineOf = (file: string, text: string) =>
     readFileSync(join(FIXTURES, "appset", file), "utf8")
@@ -141,8 +145,8 @@ describe("a git directories generator with goTemplate", () => {
             { files: [], checkoutOf: () => undefined }
         )
         expect(reading.releases).toEqual([])
-        expect(reading.skips).toEqual([
-            `${fsPath}: ApplicationSet services, generator 0: https://example.com/fixtures.git is not checked out in the workspace`
+        expect(messages(reading)).toEqual([
+            `ApplicationSet services, generator 0: https://example.com/fixtures.git is not checked out in the workspace`
         ])
     })
 })
@@ -254,7 +258,7 @@ describe("a clusters generator", () => {
             "api-prod",
             "api-staging"
         ])
-        expect(reading.skips).toEqual([])
+        expect(messages(reading)).toEqual([])
         expect(byName.get("web-prod")!.chart).toEqual({ kind: "directory", dir: CHART })
     })
 
@@ -288,7 +292,7 @@ ${template("{{name}}", "charts/app")}`)
             "staging",
             "in-cluster"
         ])
-        expect(reading.skips).toEqual([])
+        expect(messages(reading)).toEqual([])
     })
 
     it("generates in-cluster alone where the workspace holds no cluster Secret and says so", () => {
@@ -299,8 +303,8 @@ ${template("{{name}}", "charts/app")}`)
           - name: one
 ${template("{{name}}", "charts/app")}`)
         expect(reading.releases.map((release) => release.name)).toEqual(["in-cluster", "one"])
-        expect(reading.skips).toEqual([
-            "/inline.yaml: ApplicationSet inline, generator 0: no cluster Secret in the workspace: the generator yields in-cluster alone"
+        expect(messages(reading)).toEqual([
+            "ApplicationSet inline, generator 0: no cluster Secret in the workspace: the generator yields in-cluster alone"
         ])
     })
 
@@ -318,8 +322,8 @@ ${template("{{name}}", "charts/app")}`)
               operator: Exists
 ${template("{{name}}", "charts/app")}`)
         expect(reading.releases).toEqual([])
-        expect(reading.skips).toEqual([
-            "/inline.yaml: ApplicationSet inline, generator 0: no cluster Secret in the workspace matches the selector env=dev,region notin (eu,us),team"
+        expect(messages(reading)).toEqual([
+            "ApplicationSet inline, generator 0: no cluster Secret in the workspace matches the selector env=dev,region notin (eu,us),team"
         ])
     })
 
@@ -338,8 +342,8 @@ ${template("{{name}}", "charts/app")}`)
                   env: "{{ .env }}"
 ${template("{{ .name }}", "charts/app")}`)
         expect(reading.releases.map((release) => release.name)).toEqual(["prod"])
-        expect(reading.skips).toEqual([
-            "/inline.yaml: ApplicationSet inline, generator 0: no cluster Secret in the workspace matches the selector env=dev"
+        expect(messages(reading)).toEqual([
+            "ApplicationSet inline, generator 0: no cluster Secret in the workspace matches the selector env=dev"
         ])
     })
 
@@ -400,6 +404,39 @@ ${template("all-{{clusters}}", "charts/app")}`)
 })
 
 describe("what the reader leaves out", () => {
+    it("notes a skipped generator at its kind and a twice generated name at the name of the set", () => {
+        const notes: SourceNote[] = []
+        const text = `${header}  generators:
+    - pullRequest:
+        github:
+          owner: example
+    - list:
+        elements:
+          - name: one
+          - name: one
+${template("{{name}}", "charts/app")}`
+        const releases = readApplicationSets(
+            { fsPath: "/inline.yaml", text },
+            { files: [], checkoutOf: fixtureCheckout, notes }
+        )
+        expect(releases.map((release) => release.name)).toEqual(["one"])
+        expect(notes).toEqual([
+            {
+                fsPath: "/inline.yaml",
+                start: { line: 6, column: 6 },
+                end: { line: 6, column: 17 },
+                message:
+                    "ApplicationSet inline, generator 0: the pullRequest generator reads state outside the workspace"
+            },
+            {
+                fsPath: "/inline.yaml",
+                start: { line: 3, column: 8 },
+                end: { line: 3, column: 14 },
+                message: "ApplicationSet inline generates one twice, the reader keeps the first"
+            }
+        ])
+    })
+
     it("skips a generator with a template of its own", () => {
         const reading = readText(`${header}  generators:
     - list:
@@ -410,8 +447,8 @@ describe("what the reader leaves out", () => {
             name: "own-{{name}}"
 ${template("{{name}}", "charts/app")}`)
         expect(reading.releases).toEqual([])
-        expect(reading.skips).toEqual([
-            "/inline.yaml: ApplicationSet inline, generator 0: the reader does not apply list.template"
+        expect(messages(reading)).toEqual([
+            "ApplicationSet inline, generator 0: the reader does not apply list.template"
         ])
     })
 
@@ -487,7 +524,7 @@ describe("a templatePatch", () => {
     const byName = new Map(reading.releases.map((release) => [release.name, release]))
 
     it("replaces valueFiles with the list that the patch renders for each element", () => {
-        expect(reading.skips).toEqual([])
+        expect(messages(reading)).toEqual([])
         expect(reading.releases.map((release) => release.name)).toEqual([
             "web-prod",
             "web-staging",
@@ -641,8 +678,8 @@ ${template("{{name}}", "charts/app")}`)
               repository: web
 `)
         expect(reading.releases).toEqual([])
-        expect(reading.skips).toEqual([
-            '/inline.yaml: ApplicationSet inline leaves out one, as Argo CD does: templatePatch merges image inside valuesObject, which Argo CD refuses with "unable to find api field in struct RawExtension"'
+        expect(messages(reading)).toEqual([
+            'ApplicationSet inline leaves out one, as Argo CD does: templatePatch merges image inside valuesObject, which Argo CD refuses with "unable to find api field in struct RawExtension"'
         ])
     })
 
@@ -654,8 +691,8 @@ ${template("{{name}}", "charts/app")}`)
           - name: one
 ${template("{{name}}", "charts/app")}`)
         expect(reading.releases).toEqual([])
-        expect(reading.skips[0]).toMatch(
-            /^\/inline\.yaml: ApplicationSet inline leaves out one, as Argo CD does: templatePatch does not parse as YAML/
+        expect(messages(reading)[0]).toMatch(
+            /^ApplicationSet inline leaves out one, as Argo CD does: templatePatch does not parse as YAML/
         )
     })
 

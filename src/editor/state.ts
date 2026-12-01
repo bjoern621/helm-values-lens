@@ -3,6 +3,7 @@ import { releaseTitle, templatePrefix } from "../hints"
 import type { RenderState } from "../markdown"
 import { outermost, type Release } from "../release"
 import { changedResources, type Rendered, type ResourceChanges } from "../render"
+import type { SourceNote } from "../sources/types"
 import type { Discovery, Failure, WorkspaceIndex } from "../workspace"
 import { ALL_RELEASES, FOCUS_KEY } from "./config"
 import { sameFile } from "../paths"
@@ -29,6 +30,7 @@ export interface FileReleases {
 export class LensState implements vscode.Disposable {
     private releaseList: readonly Release[] = []
     private failureList: readonly Failure[] = []
+    private noteList: readonly SourceNote[] = []
     private workspaceIndex: WorkspaceIndex | undefined
     private readonly renders = new Map<string, Rendered>()
     private readonly renderErrors = new Map<string, string>()
@@ -60,6 +62,10 @@ export class LensState implements vscode.Disposable {
 
     get failures(): readonly Failure[] {
         return this.failureList
+    }
+
+    get notes(): readonly SourceNote[] {
+        return this.noteList
     }
 
     get index(): WorkspaceIndex | undefined {
@@ -104,6 +110,7 @@ export class LensState implements vscode.Disposable {
     replace(discovery: Discovery): void {
         this.releaseList = discovery.releases
         this.failureList = discovery.failures
+        this.noteList = discovery.notes
         this.workspaceIndex = discovery.index
         const ids = new Set(this.releaseList.map((release) => release.spec.id))
         for (const id of [...this.renders.keys()]) if (!ids.has(id)) this.renders.delete(id)

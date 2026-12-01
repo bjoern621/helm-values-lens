@@ -575,3 +575,49 @@ describe("publishedBy", () => {
         )
     })
 })
+
+describe("the notes of the readers", () => {
+    const root = mkdtempSync(join(tmpdir(), "notes-test-"))
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    it("hands back each ApplicationSet generator that yields no release with its file and line", async () => {
+        const fsPath = join(root, "set.yaml")
+        writeFileSync(
+            fsPath,
+            `apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: previews
+spec:
+  generators:
+    - pullRequest:
+        github:
+          owner: example
+  template:
+    metadata:
+      name: "preview-{{number}}"
+    spec:
+      source:
+        repoURL: https://example.com/web.git
+        path: chart
+        helm:
+          releaseName: web
+`
+        )
+        const discovery = await discover([root], join(root, "cache"), "/nonexistent/helm")
+        expect(
+            discovery.notes.map(({ fsPath, start, message }) => ({
+                fsPath,
+                line: start.line,
+                message
+            }))
+        ).toEqual([
+            {
+                fsPath,
+                line: 6,
+                message:
+                    "ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace"
+            }
+        ])
+    })
+})

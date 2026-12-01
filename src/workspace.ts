@@ -26,7 +26,7 @@ import { matchesGlob, readApplicationSets } from "./sources/applicationSet"
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
-import type { SourceContext, SourceReader, WorkspaceFile } from "./sources/types"
+import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./sources/types"
 
 /** The files that may describe a release: YAML, Helmfile templates and a kustomization without extension. */
 export const RELEASE_FILE = /(\.ya?ml|\.gotmpl|^Kustomization)$/
@@ -345,7 +345,7 @@ export function findReleases(
 function discoverSpecs(
     roots: readonly string[],
     options: DiscoveryOptions
-): { specs: ReleaseSpec[]; index: WorkspaceIndex; checkoutOf: CheckoutOf } {
+): { specs: ReleaseSpec[]; notes: SourceNote[]; index: WorkspaceIndex; checkoutOf: CheckoutOf } {
     const readText = options.readText ?? readFromDisk
     const index = options.index ?? indexWorkspace(roots, options.exclude)
     const checkoutOf =
@@ -359,7 +359,8 @@ function discoverSpecs(
             // A file that vanished since the walk holds no release.
         }
     }
-    const context: SourceContext = { files, checkoutOf }
+    const notes: SourceNote[] = []
+    const context: SourceContext = { files, checkoutOf, notes }
     const readers = [...DEFAULT_READERS, ...(options.readers ?? [])]
     const specs: ReleaseSpec[] = []
     for (const file of files) {
@@ -372,7 +373,7 @@ function discoverSpecs(
         }
     }
     specs.push(...configuredReleases(options.configured ?? [], roots))
-    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), index, checkoutOf }
+    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), notes, index, checkoutOf }
 }
 
 function configuredReleases(
@@ -586,6 +587,8 @@ export interface Discovery {
     /** The renders that discovery ran to find Applications, by release id. */
     rendered: Map<string, Rendered>
     renderErrors: Map<string, string>
+    /** Why a file yields fewer releases than it describes, such as a generator of an ApplicationSet that reads state outside the workspace. */
+    notes: SourceNote[]
     index: WorkspaceIndex
     /** Whether a download or a render failed since `helmPath` names no program. */
     helmMissing: boolean
@@ -611,7 +614,7 @@ export async function discover(
 ): Promise<Discovery> {
     const readText = options.readText ?? readFromDisk
     const charts = options.charts ?? new Map<string, LoadedChart>()
-    const { specs, index, checkoutOf } = discoverSpecs(roots, options)
+    const { specs, notes, index, checkoutOf } = discoverSpecs(roots, options)
     // A chart of the same name from another project may hold other templates. A failed download falls back to a chart of the project that publishes the repository alone, as `preferWorkspaceCharts` takes one.
     const standIn: StandIn = (repoURL, name) => {
         const chart = index.charts.find(
@@ -624,6 +627,7 @@ export async function discover(
         failures: [],
         rendered: new Map(),
         renderErrors: new Map(),
+        notes,
         index,
         helmMissing: false
     }

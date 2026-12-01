@@ -1,4 +1,4 @@
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
 import { HelmNotFoundError } from "../helmBinary"
@@ -285,14 +285,20 @@ export class Indexer implements vscode.Disposable {
             )
     }
 
-    /** Writes the releases that did not load to the output channel, once per change of the result. */
+    /** Writes the releases that did not load and the notes of the readers to the output channel, once per change of the result. */
     private logSummary(root: string): void {
-        const { releases, failures } = this.state
+        const { releases, failures, notes } = this.state
         const head = `${countOf(releases.length, "release")} loaded, ${failures.length} not loaded`
-        const lines = failures.map(
-            ({ spec, reason }) =>
-                `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${reason}`
-        )
+        const lines = [
+            ...failures.map(
+                ({ spec, reason }) =>
+                    `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${reason}`
+            ),
+            ...notes.map(
+                ({ fsPath, start, message }) =>
+                    `${message} (${relative(root, fsPath)}:${start.line + 1})`
+            )
+        ]
         const summary = [head, ...lines].join("\n")
         if (summary === this.lastSummary) return
         this.lastSummary = summary
