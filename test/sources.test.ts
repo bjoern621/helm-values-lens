@@ -397,6 +397,32 @@ describe("readFluxHelmReleases", () => {
         ])
     })
 
+    it("names the bucket of a chart from a Bucket, which the workspace cannot read", () => {
+        const fsPath = join(FIXTURES, "flux", "bucket", "release.yaml")
+        const bucket: WorkspaceFile = {
+            fsPath: join(FIXTURES, "flux", "bucket", "bucket.yaml"),
+            text: "apiVersion: source.toolkit.fluxcd.io/v1\nkind: Bucket\nmetadata: { name: charts, namespace: flux-system }\nspec: { bucketName: example-charts, endpoint: s3.example.com }\n"
+        }
+        const release = (name: string, sourceName: string) =>
+            `apiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: { name: ${name} }\nspec:\n  chart: { spec: { chart: ./web, valuesFiles: [web/values-prod.yaml], sourceRef: { kind: Bucket, name: ${sourceName}, namespace: flux-system } } }\n`
+        const specs = readText(
+            readFluxHelmReleases,
+            fsPath,
+            [release("web", "charts"), release("api", "absent")].join("---\n"),
+            bucket
+        )
+        const reasons = [
+            "the chart sits in the Bucket example-charts, which the workspace cannot read",
+            "the chart sits in the Bucket absent, which the workspace cannot read"
+        ]
+        expect(specs.map((spec) => spec.chart)).toEqual(
+            reasons.map((reason) => ({ kind: "unresolved", reason }))
+        )
+        expect(specs.map((spec) => spec.layers.map(problemOf))).toEqual(
+            reasons.map((reason) => [reason])
+        )
+    })
+
     it("reads a quoted or literal targetPath value as a string and reports a missing reference unless it is optional", () => {
         const fsPath = join(FIXTURES, "flux", "strings", "release.yaml")
         const configMap: WorkspaceFile = {

@@ -149,9 +149,18 @@ function helmChart(
         valuesFiles: valuesFiles.map((raw) => missingLayer(raw, reason))
     })
 
+    const sourceNamespace = stringAt(sourceRef, "namespace") ?? namespace
+    if (kind === "Bucket") {
+        // Flux reads a Bucket from S3-compatible storage. No field of the Bucket names a folder that the workspace could hold.
+        const bucket = findResource(context, kind, name, sourceNamespace)
+        const bucketName = stringAt(mapAt(bucket?.root, "spec"), "bucketName") ?? name
+        return unreadable(
+            `the chart sits in the Bucket ${bucketName}, which the workspace cannot read`
+        )
+    }
     if (kind !== "HelmRepository" && kind !== "GitRepository")
         return unreadable(`a chart from a ${kind} gets no lookup`)
-    const source = findResource(context, kind, name, stringAt(sourceRef, "namespace") ?? namespace)
+    const source = findResource(context, kind, name, sourceNamespace)
     if (source === undefined) return unreadable(`no ${kind} ${name} in the workspace`)
     const url = stringAt(mapAt(source.root, "spec"), "url") ?? ""
 
