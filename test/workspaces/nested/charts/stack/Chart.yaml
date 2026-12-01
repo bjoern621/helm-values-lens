@@ -1,0 +1,9 @@
+apiVersion: v2
+name: stack
+version: 1.0.0
+dependencies:
+  - name: web
+    version: 0.1.0
+    condition: web.enabled
+  - name: api
+    version: 0.1.0

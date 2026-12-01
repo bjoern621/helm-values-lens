@@ -1,0 +1,11 @@
+apiVersion: v2
+name: web
+version: 0.1.0
+dependencies:
+  - name: cache
+    version: 0.1.0
+    condition: cache.enabled
+  - name: queue
+    version: 0.1.0
+    tags:
+      - queue

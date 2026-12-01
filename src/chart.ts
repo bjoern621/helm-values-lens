@@ -17,18 +17,23 @@ import type { Layer } from "./coalesce"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { type ChartSchema, readSchema } from "./schema"
-import { type KeySite, parseValues, pathKey } from "./yamlPaths"
+import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
 const run = promisify(execFile)
 
-/** A chart in the `charts/` folder of another. */
+/** A chart in the `charts/` folder of another, or in the `charts/` folder of such a dependency. */
 export interface Dependency {
-    /** The key that its values sit under in the parent: its alias or its name. */
+    /** The keys that its values sit under in the chart of the release: the alias or the name of each chart on the way down, such as `["web", "cache"]`. */
+    path: ValuePath
+    /** Names the dependency on screen and in `Release.disabled`: its `path` joined with dots, such as `web.cache`. */
     key: string
     dir: string
     /** The index of its defaults in `LoadedChart.layers`. */
     layerIndex: number
-    /** Paths whose first boolean value turns the dependency on or off. */
+    /**
+     * Paths in the values of the release whose first boolean value turns the dependency on or off.
+     * The `condition` in the Chart.yaml of the parent names each relative to the values of the parent.
+     */
     conditions: string[]
     tags: string[]
 }
@@ -38,7 +43,7 @@ export interface LoadedChart {
     dir: string
     name: string
     version: string
-    /** The defaults of the chart and of each dependency, the dependencies first. */
+    /** The defaults of the chart and of each dependency, each dependency after its own dependencies and before its parent. */
     layers: Layer[]
     dependencies: Dependency[]
     /** The `values.schema.json` of the chart and of each dependency that has one. */
@@ -236,55 +241,80 @@ export async function servesWebPage(url: string): Promise<boolean> {
     }
 }
 
-/** Reads the defaults of a chart and of the charts in its `charts/` folder. */
+/** Reads the defaults of a chart and of the charts in its `charts/` folder, down to the dependencies of each dependency. */
 export function loadChart(dir: string, cacheDir: string): LoadedChart {
-    const meta = (parse(readFileSync(join(dir, "Chart.yaml"), "utf8")) ?? {}) as {
-        name?: string
-        version?: string
-        dependencies?: { name: string; alias?: string; condition?: string; tags?: string[] }[]
+    const meta = chartMeta(dir)
+    const chart: LoadedChart = {
+        dir,
+        name: meta.name ?? dir,
+        version: String(meta.version ?? ""),
+        layers: [],
+        dependencies: [],
+        schemas: []
     }
-    const name = meta.name ?? dir
-    const layers: Layer[] = []
-    const dependencies: Dependency[] = []
-    const schemas: ChartSchema[] = []
+    addDependencies(chart, dir, meta, [], cacheDir)
+    chart.layers.push(defaultsLayer(dir, "chart values.yaml", "chart"))
+    const schema = readSchema(dir, [], "values.schema.json")
+    if (schema !== undefined) chart.schemas.push(schema)
+    return chart
+}
+
+interface ChartMeta {
+    name?: string
+    version?: string
+    dependencies?: { name: string; alias?: string; condition?: string; tags?: string[] }[]
+}
+
+function chartMeta(dir: string): ChartMeta {
+    return (parse(readFileSync(join(dir, "Chart.yaml"), "utf8")) ?? {}) as ChartMeta
+}
+
+/**
+ * Adds the charts in the `charts/` folder of `dir` to `chart`, each after the dependencies in its own `charts/` folder.
+ * `parentPath` names the key path that the values of `dir` sit under in `chart`.
+ */
+function addDependencies(
+    chart: LoadedChart,
+    dir: string,
+    meta: ChartMeta,
+    parentPath: ValuePath,
+    cacheDir: string
+): void {
     const chartsDir = join(dir, "charts")
-    if (existsSync(chartsDir)) {
-        for (const entry of readdirSync(chartsDir, { withFileTypes: true })) {
-            const subDir = entry.isDirectory()
-                ? join(chartsDir, entry.name)
-                : entry.name.endsWith(".tgz")
-                  ? unpackedDependency(join(chartsDir, entry.name), cacheDir)
-                  : undefined
-            if (subDir === undefined || !existsSync(join(subDir, "Chart.yaml"))) continue
-            const subName = String(
-                (parse(readFileSync(join(subDir, "Chart.yaml"), "utf8")) as { name?: string })
-                    .name ?? entry.name
-            )
-            const declared =
-                meta.dependencies?.filter((dependency) => dependency.name === subName) ?? []
-            for (const declaration of declared.length > 0 ? declared : [{ name: subName }]) {
-                const key = declaration.alias ?? declaration.name
-                dependencies.push({
-                    key,
-                    dir: subDir,
-                    layerIndex: layers.length,
-                    conditions: (declaration.condition ?? "")
-                        .split(",")
-                        .map((condition) => condition.trim())
-                        .filter((condition) => condition !== ""),
-                    tags: declaration.tags ?? []
-                })
-                const layer = defaultsLayer(subDir, `${key} chart values.yaml`, "subchart")
-                layers.push(nestedUnder(layer, key))
-                const schema = readSchema(subDir, [key], `${key} values.schema.json`)
-                if (schema !== undefined) schemas.push(schema)
-            }
+    if (!existsSync(chartsDir)) return
+    for (const entry of readdirSync(chartsDir, { withFileTypes: true })) {
+        const subDir = entry.isDirectory()
+            ? join(chartsDir, entry.name)
+            : entry.name.endsWith(".tgz")
+              ? unpackedDependency(join(chartsDir, entry.name), cacheDir)
+              : undefined
+        if (subDir === undefined || !existsSync(join(subDir, "Chart.yaml"))) continue
+        const subMeta = chartMeta(subDir)
+        const subName = String(subMeta.name ?? entry.name)
+        const declared =
+            meta.dependencies?.filter((dependency) => dependency.name === subName) ?? []
+        for (const declaration of declared.length > 0 ? declared : [{ name: subName }]) {
+            const path = [...parentPath, declaration.alias ?? declaration.name]
+            const key = path.join(".")
+            addDependencies(chart, subDir, subMeta, path, cacheDir)
+            chart.dependencies.push({
+                key,
+                path,
+                dir: subDir,
+                layerIndex: chart.layers.length,
+                conditions: (declaration.condition ?? "")
+                    .split(",")
+                    .map((condition) => condition.trim())
+                    .filter((condition) => condition !== "")
+                    .map((condition) => [...parentPath, ...condition.split(".")].join(".")),
+                tags: declaration.tags ?? []
+            })
+            const layer = defaultsLayer(subDir, `${key} chart values.yaml`, "subchart")
+            chart.layers.push(nestedUnder(layer, path))
+            const schema = readSchema(subDir, path, `${key} values.schema.json`)
+            if (schema !== undefined) chart.schemas.push(schema)
         }
     }
-    layers.push(defaultsLayer(dir, "chart values.yaml", "chart"))
-    const schema = readSchema(dir, [], "values.schema.json")
-    if (schema !== undefined) schemas.push(schema)
-    return { dir, name, version: String(meta.version ?? ""), layers, dependencies, schemas }
 }
 
 function defaultsLayer(dir: string, label: string, kind: "chart" | "subchart"): Layer {
@@ -295,13 +325,15 @@ function defaultsLayer(dir: string, label: string, kind: "chart" | "subchart"): 
 }
 
 /**
- * Moves the defaults of a dependency under its key in the parent, its `global` included.
+ * Moves the defaults of a dependency under its key path in the chart of the release, its `global` included.
  * Helm copies the globals of the parent over the globals of the dependency at render time, which the trace leaves out.
  */
-function nestedUnder(layer: Layer, key: string): Layer {
+function nestedUnder(layer: Layer, path: ValuePath): Layer {
     const sites = new Map<string, KeySite>()
-    for (const [path, site] of layer.sites) sites.set(pathKey([key]) + "\u0000" + path, site)
-    return { ...layer, data: { [key]: layer.data ?? {} }, sites }
+    for (const [siteKey, site] of layer.sites) sites.set(pathKey([...path, siteKey]), site)
+    let data: unknown = layer.data ?? {}
+    for (const key of [...path].reverse()) data = { [key]: data }
+    return { ...layer, data, sites }
 }
 
 /**

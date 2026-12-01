@@ -1,0 +1,4 @@
+web:
+  enabled: true
+  cache:
+    ttl: 30

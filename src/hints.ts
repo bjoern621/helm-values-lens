@@ -262,7 +262,7 @@ export function templatePrefix(fsPath: string, release: Release): string[] | und
     const dependency = release.chart.dependencies.find(
         (candidate) => !release.disabled.has(candidate.key) && inTemplates(fsPath, candidate.dir)
     )
-    return dependency === undefined ? undefined : [dependency.key]
+    return dependency === undefined ? undefined : [...dependency.path]
 }
 
 function inTemplates(fsPath: string, chartDir: string): boolean {

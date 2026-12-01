@@ -33,6 +33,15 @@ export function splitPathKey(key: string): string[] {
     return key === "" ? [] : key.split("\u0000")
 }
 
+export function samePath(a: ValuePath, b: ValuePath): boolean {
+    return a.length === b.length && startsWith(a, b)
+}
+
+/** True if `path` equals `prefix` or lies inside it. */
+export function startsWith(path: ValuePath, prefix: ValuePath): boolean {
+    return prefix.length <= path.length && prefix.every((segment, index) => path[index] === segment)
+}
+
 /** Writes a path the way a template reads it: `general.email.smtpHost`. */
 export function dottedPath(path: ValuePath): string {
     return path

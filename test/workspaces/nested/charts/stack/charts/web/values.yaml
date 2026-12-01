@@ -1,0 +1,4 @@
+replicas: 1
+cache:
+  enabled: true
+  size: 2

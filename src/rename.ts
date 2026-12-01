@@ -5,7 +5,15 @@ import { releaseTitle, templateHints, templatePrefix } from "./hints"
 import { type Place, templateDirs } from "./navigation"
 import { type ReadText, type Release, templateFiles } from "./release"
 import { schemaField } from "./schema"
-import { pathKey, type Position, shifted, splitPathKey, type ValuePath } from "./yamlPaths"
+import {
+    pathKey,
+    type Position,
+    samePath,
+    shifted,
+    splitPathKey,
+    startsWith,
+    type ValuePath
+} from "./yamlPaths"
 import { isInside, sameFile } from "./paths"
 
 /** What a rename reads besides the releases that loaded. */
@@ -265,14 +273,13 @@ function refusal(context: RenameContext, index: Index, plan: RenamePlan): string
         const chart = `chart ${release.chart.name}`
         if (path.length === 1 && path[0] === "global")
             return `${cannot(target)}, since Helm hands the values under it to every dependency.`
-        const dependency = release.chart.dependencies.find((each) => each.key === path[0])
-        if (path.length === 1 && dependency !== undefined)
+        if (release.chart.dependencies.some((each) => samePath(each.path, path)))
             return `${cannot(target)}, since ${chart} hands the values under it to a dependency. Change the alias of the dependency in its Chart.yaml.`
         const condition = release.chart.dependencies
             .flatMap((each) => each.conditions)
             .find((each) => startsWith(each.split("."), path))
         if (condition !== undefined)
-            return `${cannot(target)}, since the Chart.yaml of ${chart} turns a dependency on and off with ${quote(condition)}.`
+            return `${cannot(target)}, since a Chart.yaml of ${chart} turns a dependency on and off with ${quote(condition)}.`
         if (schemaField(release.chart.schemas, path) !== undefined)
             return `${cannot(target)}, since a values.schema.json of ${chart} describes it. Rename it in the schema first.`
         const around = (index.reads.get(release.spec.id) ?? []).find(
@@ -351,12 +358,4 @@ function push<T>(map: Map<string, T[]>, key: string, value: T): void {
     const list = map.get(key)
     if (list === undefined) map.set(key, [value])
     else list.push(value)
-}
-
-function samePath(a: ValuePath, b: ValuePath): boolean {
-    return a.length === b.length && startsWith(a, b)
-}
-
-function startsWith(path: ValuePath, prefix: ValuePath): boolean {
-    return prefix.length <= path.length && prefix.every((segment, index) => path[index] === segment)
 }

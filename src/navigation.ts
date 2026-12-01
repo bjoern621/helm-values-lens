@@ -3,7 +3,7 @@ import { join } from "node:path"
 import type { LayerSource, ReleaseSpec } from "./argo"
 import { templateHints } from "./hints"
 import { type Release, templateFiles } from "./release"
-import { pathKey, type Position, shifted, type ValuePath } from "./yamlPaths"
+import { pathKey, type Position, samePath, shifted, startsWith, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
 
 /** A span of a file that the editor jumps to or underlines. */
@@ -173,13 +173,4 @@ function settingPlace(release: Release, layerIndex: number, path: ValuePath): Pl
         start,
         end: { line: start.line, column: start.column + (path.at(-1)?.length ?? 0) }
     }
-}
-
-function samePath(a: ValuePath, b: ValuePath): boolean {
-    return a.length === b.length && startsWith(a, b)
-}
-
-/** True if `path` equals `prefix` or lies inside it. */
-function startsWith(path: ValuePath, prefix: ValuePath): boolean {
-    return prefix.length <= path.length && prefix.every((segment, index) => path[index] === segment)
 }

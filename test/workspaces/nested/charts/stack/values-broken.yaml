@@ -1,0 +1,8 @@
+tags:
+  db: true
+web:
+  cache:
+    size: big
+api:
+  db:
+    port: high

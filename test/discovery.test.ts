@@ -11,7 +11,7 @@ import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { normalizeRepoURL } from "../src/argo"
-import { releaseTitle, targetsAt, valueHints } from "../src/hints"
+import { releaseTitle, targetsAt, templatePrefix, valueHints } from "../src/hints"
 import { type Release, readFromDisk } from "../src/release"
 import {
     checkoutsOf,
@@ -29,6 +29,8 @@ import { hasHelm, oursAndHelms } from "./helmValues"
 const GITOPS = join(__dirname, "workspaces", "gitops")
 /** A chart whose dependency, packaged as `charts/apps-0.1.0.tgz` under the alias `argo`, renders an Application. */
 const PACKAGED = join(__dirname, "workspaces", "packaged")
+/** A chart whose dependencies hold dependencies of their own, as folders and as `.tgz`, turned on and off by conditions and tags. */
+const NESTED = join(__dirname, "workspaces", "nested")
 const CACHE = join(homedir(), ".cache", "helm-values-lens")
 
 describe("templateSkeleton", () => {
@@ -207,6 +209,64 @@ describe.skipIf(!hasHelm)("discover with a packaged dependency", () => {
             line: 13,
             column: 8
         })
+    })
+})
+
+describe.skipIf(!hasHelm)("discover with dependencies of dependencies", () => {
+    let releases: Release[]
+    const stack = (environment: string) =>
+        releases.find((release) => release.spec.name === `stack (${environment})`)!
+    beforeAll(async () => {
+        const discovery = await discover([NESTED], CACHE, "helm")
+        expect(discovery.failures).toEqual([])
+        releases = discovery.releases
+    })
+
+    it("agrees with the COMPUTED VALUES of helm for every release that the schemas accept", () => {
+        const accepted = releases.filter((release) => release.schemaErrors.length === 0)
+        expect(accepted.length).toBe(releases.length - 1)
+        for (const release of accepted) {
+            const { ours, helm } = oursAndHelms(release)
+            expect(ours, release.spec.id).toEqual(helm)
+        }
+    })
+
+    it("turns a dependency of a dependency off through its condition, a tag or its parent", () => {
+        const disabled = (release: Release) => [...release.disabled].sort()
+        const defaults = releases.find((release) => release.spec.name === "stack")!
+        expect(disabled(defaults)).toEqual(["api.db"])
+        expect(disabled(stack("cache-off"))).toEqual(["api.db", "web.cache"])
+        expect(disabled(stack("queue-off"))).toEqual(["api.db", "web.queue"])
+        expect(disabled(stack("web-off"))).toEqual(["api.db", "web", "web.cache", "web.queue"])
+        expect(disabled(stack("db-on"))).toEqual([])
+    })
+
+    it("checks the values of a dependency of a dependency against its values.schema.json", () => {
+        expect(
+            stack("broken")
+                .schemaErrors.map((error) => error.path.join("."))
+                .sort()
+        ).toEqual(["api.db.port", "web.cache.size"])
+    })
+
+    it("reads the templates of a dependency of a dependency under its key path", () => {
+        const release = releases.find((each) => each.spec.name === "stack")!
+        const cache = release.chart.dependencies.find((each) => each.key === "web.cache")!
+        expect(templatePrefix(join(cache.dir, "templates", "configmap.yaml"), release)).toEqual([
+            "web",
+            "cache"
+        ])
+        expect(release.readPaths.has(pathKey(["web", "cache", "ttl"]))).toBe(true)
+    })
+
+    it("finds an Application in a packaged dependency of a dependency", () => {
+        const site = releases.find(
+            (release) => release.spec.name === "site" && release.spec.parent?.name === "stack"
+        )!
+        const parent = releases.find((release) => release.spec.id === site.spec.parent!.id)!
+        const dependency = parent.chart.dependencies.find((each) => each.key === "web.queue")!
+        expect(site.spec.appFile).toBe(join(dependency.dir, "templates", "site.yaml"))
+        expect(site.trace.final).toEqual({ replicas: 2 })
     })
 })
 

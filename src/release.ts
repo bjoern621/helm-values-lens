@@ -5,7 +5,7 @@ import type { Dependency, LoadedChart } from "./chart"
 import { mergeMaps, parametersData } from "./strvals"
 import { coalesce, isPlainMap, type Layer, type Trace, valueAt } from "./coalesce"
 import { type SchemaError, schemaErrors, type SchemaField, schemaField, schemaKeys } from "./schema"
-import { parseValues, pathKey, splitPathKey, type ValuePath } from "./yamlPaths"
+import { parseValues, pathKey, splitPathKey, startsWith, type ValuePath } from "./yamlPaths"
 
 /** A release with its layers merged. */
 export interface Release {
@@ -63,11 +63,7 @@ export function buildRelease(
         return [layer]
     })
     let trace = coalesce([...chart.layers, ...userLayers])
-    const disabled = new Set(
-        chart.dependencies
-            .filter((dependency) => !isEnabled(dependency, trace.final))
-            .map((dependency) => dependency.key)
-    )
+    const disabled = disabledDependencies(chart, trace.final)
     const defaults = chart.layers.filter(
         (_, index) =>
             !chart.dependencies.some(
@@ -75,7 +71,7 @@ export function buildRelease(
             )
     )
     if (disabled.size > 0) trace = coalesce([...defaults, ...userLayers])
-    const schemas = chart.schemas.filter((schema) => !disabled.has(schema.prefix[0] ?? ""))
+    const schemas = chart.schemas.filter((schema) => !disabled.has(schema.prefix.join(".")))
     return {
         spec,
         chart,
@@ -159,17 +155,52 @@ function loadLayer(
 }
 
 /**
- * Decides as Helm does whether a dependency renders, from the values that all layers merge to.
+ * The keys of the dependencies that do not render, from the values that the layers of every dependency merge to.
+ * The dependencies of a dependency that does not render stay off as well.
+ */
+function disabledDependencies(chart: LoadedChart, values: unknown): Set<string> {
+    const off = chart.dependencies.filter((dependency) => !isEnabled(chart, dependency, values))
+    return new Set(
+        chart.dependencies
+            .filter((dependency) => off.some((each) => startsWith(dependency.path, each.path)))
+            .map((dependency) => dependency.key)
+    )
+}
+
+/**
+ * Decides as Helm does whether a dependency renders.
  * The first `condition` path that holds a boolean decides.
  * Without one, a dependency renders when one of its tags is true or none of them is false.
  */
-function isEnabled(dependency: Dependency, values: unknown): boolean {
+function isEnabled(chart: LoadedChart, dependency: Dependency, values: unknown): boolean {
     for (const condition of dependency.conditions) {
         const value = valueAt(values, condition.split("."))
         if (typeof value === "boolean") return value
     }
-    const tags = dependency.tags.map((tag) => valueAt(values, ["tags", tag]))
+    const tags = dependency.tags.map((tag) => tagValue(chart, dependency, values, tag))
     return tags.includes(true) || !tags.includes(false)
+}
+
+/**
+ * Reads a tag of a dependency from `tags` at the top of the values.
+ * For a dependency of a dependency, Helm falls back to `tags` in the defaults of each chart above it, the outermost first.
+ */
+function tagValue(
+    chart: LoadedChart,
+    dependency: Dependency,
+    values: unknown,
+    tag: string
+): unknown {
+    const ancestors = chart.dependencies
+        .filter(
+            (each) =>
+                each.path.length < dependency.path.length && startsWith(dependency.path, each.path)
+        )
+        .sort((a, b) => a.path.length - b.path.length)
+    let value = valueAt(values, ["tags", tag])
+    for (const ancestor of ancestors)
+        value ??= valueAt(chart.layers[ancestor.layerIndex]!.data, [...ancestor.path, "tags", tag])
+    return value
 }
 
 export const VALUES_READ = /\$?\.Values((?:\.[A-Za-z_][\w]*)+)/g
@@ -177,7 +208,7 @@ export const VALUES_READ = /\$?\.Values((?:\.[A-Za-z_][\w]*)+)/g
 /** Collects the `.Values` paths that the templates of a chart and its dependencies read. */
 function templateReads(chart: LoadedChart): Set<string> {
     const paths = new Set<string>()
-    const scan = (dir: string, prefix: string[]) => {
+    const scan = (dir: string, prefix: ValuePath) => {
         for (const file of templateFiles(join(dir, "templates"))) {
             const text = readFileSync(file, "utf8")
             for (const match of text.matchAll(VALUES_READ)) {
@@ -188,7 +219,7 @@ function templateReads(chart: LoadedChart): Set<string> {
         }
     }
     scan(chart.dir, [])
-    for (const dependency of chart.dependencies) scan(dependency.dir, [dependency.key])
+    for (const dependency of chart.dependencies) scan(dependency.dir, dependency.path)
     return paths
 }
 

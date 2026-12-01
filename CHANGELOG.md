@@ -50,6 +50,9 @@
 - A Kustomize chart without `releaseName` renders as `release-name`, as `kustomize build` names it, or as its `nameTemplate` (rendered as the name of the chart).
 - An Argo CD Application that a dependency packaged under `charts/` renders shows up as a release, with its hints on the lines of its template (showed no release).
 - A Flux chart from a Bucket names the bucket that holds it, which the workspace cannot read (said that a Bucket gets no lookup).
+- A dependency of a dependency, such as `charts/web/charts/cache` as a folder or as a `.tgz`, adds its defaults under `web.cache` and checks them against its `values.schema.json` (was left out).
+- A dependency of a dependency turns on and off by its `condition` and `tags`, as Helm decides (was left out).
+- An Argo CD Application that a dependency of a dependency renders shows up as a release (showed no release).
 
 ## v1.14.0 (2026-12-01)
 
