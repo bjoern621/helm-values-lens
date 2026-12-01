@@ -593,6 +593,8 @@ interface State {
     commonLabels: Record<string, string>
     /** The entries of `templates:` by name, a later part or the part after a base winning. */
     templates: Map<string, Placed>
+    /** Why the reader leaves out each template of the caller that `inherits:` takes, by its name. */
+    leftOutTemplates: Map<string, string>
     /** The templates of `defaultInherit`, which every release inherits first. */
     defaultInherit: string[]
     /** What keeps helmfile from reading the state file as the reader does, for each of its releases. */
@@ -674,6 +676,7 @@ function statePass(
         kubeContext: undefined,
         commonLabels: {},
         templates: new Map(),
+        leftOutTemplates: new Map(),
         defaultInherit: [],
         problems: [],
         problemSites: new Map()
@@ -706,7 +709,8 @@ function mergeInherited(state: State, caller: Caller): void {
         if (state.templates.has(name)) continue
         // A placeholder names an expression by its index in the state file that holds it.
         if (JSON.stringify(template.entry.toJSON()).includes(PLACEHOLDER_MARK))
-            state.problems.push(
+            state.leftOutTemplates.set(
+                name,
                 `the reader leaves out the template ${name} of ${relative(state.dir, parent.file.fsPath)}, which holds a template expression`
             )
         else state.templates.set(name, template)
@@ -887,7 +891,8 @@ function templateSources(
             )
         else if (found === undefined)
             problems.push(
-                `helmfile refuses to inherit the template ${template}, which templates: lacks`
+                state.leftOutTemplates.get(template) ??
+                    `helmfile refuses to inherit the template ${template}, which templates: lacks`
             )
         else if (refused !== undefined)
             problems.push(`helmfile refuses ${refused} under except: of the template ${template}`)

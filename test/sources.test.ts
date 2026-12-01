@@ -620,12 +620,17 @@ describe("readHelmfile", () => {
                 "    inherits: [templates]"
             ].join("\n")
         }
-        const text =
-            "releases:\n  - name: web\n    chart: ../../charts/dump\n    inherit: [{ template: base }]\n"
-        const spec = only(readText(readHelmfile, join(dir, "web.yaml"), text, caller))
-        expect(spec.problems).toEqual([
-            "the reader leaves out the template base of helmfile.yaml.gotmpl, which holds a template expression",
-            "helmfile refuses to inherit the template base, which templates: lacks"
+        const text = [
+            "releases:",
+            "  - { name: web, chart: ../../charts/dump, inherit: [{ template: base }] }",
+            "  - { name: api, chart: ../../charts/dump }"
+        ].join("\n")
+        const specs = readText(readHelmfile, join(dir, "web.yaml"), text, caller)
+        expect(specs.map((spec) => spec.problems ?? [])).toEqual([
+            [
+                "the reader leaves out the template base of helmfile.yaml.gotmpl, which holds a template expression"
+            ],
+            []
         ])
     })
 
