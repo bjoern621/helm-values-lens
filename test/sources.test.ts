@@ -417,13 +417,35 @@ describe("readHelmfile", () => {
     it("reads the releases and environment values of each base before those of the part", () => {
         const [web, api] = read(readHelmfile, HELMFILE_BASES)
         const base = join(FIXTURES, "helmfile", "bases", "common", "web.yaml.gotmpl")
-        expect(web).toMatchObject({ id: `${base}:1:web`, appFile: base, namespace: "team-a" })
+        expect(web).toMatchObject({
+            id: `${base}:1:web:${HELMFILE_BASES}`,
+            appFile: base,
+            namespace: "team-a"
+        })
         expect(api).toMatchObject({ appFile: HELMFILE_BASES })
         const release = layer(web!, "values/release.yaml.gotmpl")
         expect(release).toMatchObject({
             fsPath: join(FIXTURES, "helmfile", "bases", "values", "release.yaml.gotmpl"),
             text: "release: web\nregion: eu\ntier: frontend\nzone: eu-1\nowner: team-a\n"
         })
+    })
+
+    it("gives the release of a base one id per state file that names the base", () => {
+        const dir = join(FIXTURES, "helmfile", "shared-base")
+        const base: WorkspaceFile = {
+            fsPath: join(dir, "web.yaml"),
+            text: "releases:\n  - name: web\n    chart: ../../charts/app\n"
+        }
+        const dev = { fsPath: join(dir, "dev", "helmfile.yaml"), text: "bases:\n  - ../web.yaml\n" }
+        const prod = {
+            fsPath: join(dir, "prod", "helmfile.yaml"),
+            text: "bases:\n  - ../web.yaml\n"
+        }
+        const context = contextWith(dev, prod, base)
+        const ids = [dev, prod].flatMap((file) =>
+            readHelmfile(file, context).map((spec) => spec.id)
+        )
+        expect(new Set(ids).size).toBe(2)
     })
 
     it("turns a release into one per environment that a base names", () => {

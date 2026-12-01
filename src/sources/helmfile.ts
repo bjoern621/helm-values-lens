@@ -596,8 +596,10 @@ function readRelease(state: State, placed: Placed): ReleaseSpec {
     const release = releaseFields(state, entry)
     const name = restored(state, release.Name)
     const appLine = lineOf(nodeAt(entry, "name"), at)
+    // Two state files may name one base.
+    const namedBy = file === state.file ? "" : `:${state.file.fsPath}`
     return {
-        id: `${file.fsPath}:${appLine}:${name}`,
+        id: `${file.fsPath}:${appLine}:${name}${namedBy}`,
         name,
         origin: "Helmfile release",
         appFile: file.fsPath,
