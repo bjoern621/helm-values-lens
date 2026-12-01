@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.13.0 (2026-12-01)
+
 ### Changed
 
 - A hint names the final value before the file that sets it: `overridden to 3 by values-production.yaml` (VS Code cuts a long hint at its end, which hid the value).
