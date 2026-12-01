@@ -834,6 +834,22 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("keeps the kube context of the environment from the first part that sets one", () => {
+        const text = [
+            "environments: { default: { kubeContext: first } }",
+            "---",
+            "environments: { default: { kubeContext: second } }",
+            "---",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    valuesTemplate:",
+            "      - context: '{{ .Environment.KubeContext }}'"
+        ].join("\n")
+        const [web] = readText(readHelmfile, HELMFILE_CONDITIONS, text)
+        expect(web!.layers).toMatchObject([{ data: { context: "first" } }])
+    })
+
     it("fills .Release.KubeContext from helmDefaults where the release sets none", () => {
         const text = [
             "helmDefaults:",

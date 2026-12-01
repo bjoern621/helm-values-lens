@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A helmfile state file whose parts each set `kubeContext` for the environment takes the one of the first part, as helmfile does (took the last).
 - A state file run from a `helmfiles:` entry with `inherits:` takes the repositories, `helmDefaults.kubeContext`, common labels and templates of its caller where it lacks its own (named each as left out).
 - A helmfile `helmfiles:` entry with a key under `inherits:` that helmfile refuses, such as `repos`, runs no state file and shows a warning on it that lists the keys helmfile takes (ran the state file).
 - A helmfile values glob such as `values/*.yaml` matches a file that the editor holds unsaved (named the file missing until it got saved).

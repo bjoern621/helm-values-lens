@@ -1083,7 +1083,8 @@ function loadContent(state: State, content: Content): void {
     environment.values = merged(environment.values, values)
     environment.defaults = merged(environment.defaults, added)
     environment.values = merged(environment.values, state.overrides)
-    environment.kubeContext = content.kubeContext ?? environment.kubeContext
+    // `loadEnvValues` of helmfile keeps the kube context of the parts before, where one set it.
+    environment.kubeContext ||= content.kubeContext ?? ""
 }
 
 function addProblem(state: State, message: string, site: Site): void {
