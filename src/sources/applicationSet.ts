@@ -327,7 +327,7 @@ function withItems<T extends YAMLMap | YAMLSeq>(node: T, items: unknown[]): T {
 /**
  * Renders `templatePatch` with the parameters and merges it into the rendered template, as Argo CD applies it with a strategic merge patch.
  * Argo CD applies the patch under fasttemplate as well, although its docs ask for `goTemplate: true`.
- * A patch that the reader cannot render adds a failure and leaves the template as it stands.
+ * A patch that the reader cannot render or apply adds a failure and leaves the template as it stands.
  * Throws a Skip where Argo CD fails the patch and leaves the Application out.
  */
 function patchedTemplate(
@@ -351,7 +351,13 @@ function patchedTemplate(
     const root = document.contents
     if (root === null || isNull(root)) return template
     if (!isMap(root)) throw new Skip("templatePatch holds no map")
-    return mergePatch(template, root, false)
+    try {
+        return mergePatch(template, root, false)
+    } catch (error) {
+        if (!(error instanceof Unevaluable)) throw error
+        failures.push(`templatePatch: ${error.message}`)
+        return template
+    }
 }
 
 const parsedPatches = new Map<string, ReturnType<typeof parseDocument>>()
@@ -398,7 +404,7 @@ function mergePatch(original: YAMLMap, patch: YAMLMap, insideValuesObject: boole
     for (const pair of patch.items) {
         const key = isScalar(pair.key) ? String(pair.key.value) : ""
         if (key.startsWith("$"))
-            throw new Skip(`the reader does not apply the directive ${key} of templatePatch`)
+            throw new Unevaluable(`the reader does not apply the directive ${key}`)
         const index = items.findIndex(
             (item) => isScalar(item.key) && String(item.key.value) === key
         )

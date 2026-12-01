@@ -528,6 +528,61 @@ ${template("{{name}}", "charts/app")}`)
         expect(release!.namespace).toBe("patched")
     })
 
+    it("replaces a value that the template sets and keeps the site of its key", () => {
+        const text = `${header}  goTemplate: true
+  templatePatch: |
+    spec:
+      source:
+        helm:
+          releaseName: "{{ .name }}-patched"
+          valuesObject:
+            replicas: 3
+  generators:
+    - list:
+        elements:
+          - name: one
+  template:
+    metadata:
+      name: "{{ .name }}"
+    spec:
+      destination:
+        namespace: demo
+      source:
+        repoURL: https://example.com/fixtures.git
+        path: charts/app
+        helm:
+          releaseName: web
+          valuesObject:
+            replicas: 1
+`
+        const [release] = readText(text).releases
+        expect(release?.releaseName).toBe("one-patched")
+        const values = layer(release!, "object")
+        expect(values.data).toEqual({ replicas: 3 })
+        expect(values.sites.get(pathKey(["replicas"]))).toEqual({
+            key: { line: text.split("\n").indexOf("            replicas: 1"), column: 12 }
+        })
+    })
+
+    it("gives a release with an unresolved chart where the patch sets a directive that the reader does not apply", () => {
+        const reading = readText(`${header}  templatePatch: |
+    spec:
+      source:
+        $retainKeys: [path]
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{name}}", "charts/app")}`)
+        expect(reading.releases[0]).toMatchObject({
+            name: "one",
+            chart: {
+                kind: "unresolved",
+                reason: "templatePatch: the reader does not apply the directive $retainKeys"
+            }
+        })
+    })
+
     it("applies under fasttemplate, as Argo CD does", () => {
         const reading = readText(`${header}  templatePatch: |
     spec:
