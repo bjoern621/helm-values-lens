@@ -616,6 +616,43 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("notes a helmfiles: selector that helmfile refuses and skips its entry", () => {
+        const text =
+            "helmfiles:\n  - path: apps/helmfile.yaml.gotmpl\n    selectors:\n      - tier = worker\n"
+        expect(helmfileNotes("helmfile.yaml", text)).toEqual([
+            {
+                line: 3,
+                message:
+                    "helmfile refuses the selector label tier = worker without the form key=value or key!=value"
+            }
+        ])
+        const dir = join(FIXTURES, "helmfile", "callers")
+        const caller = {
+            fsPath: join(dir, "helmfile.yaml"),
+            text: text.replace("apps/helmfile.yaml.gotmpl", "web.yaml")
+        }
+        const callee =
+            "releases:\n  - name: web\n    chart: ../../charts/app\n    labels:\n      tier: worker\n"
+        expect(readText(readHelmfile, join(dir, "web.yaml"), callee, caller)).toEqual([])
+    })
+
+    it("notes selectorsInherited: true beside selectors of a helmfiles: entry", () => {
+        const text = [
+            "helmfiles:",
+            "  - path: apps/helmfile.yaml.gotmpl",
+            "    selectorsInherited: true",
+            "    selectors:",
+            "      - tier=worker",
+            ""
+        ].join("\n")
+        expect(helmfileNotes("helmfile.yaml", text)).toEqual([
+            {
+                line: 2,
+                message: "helmfile refuses selectorsInherited: true beside selectors of the entry"
+            }
+        ])
+    })
+
     it("reads the templates that a release inherits or merges through <<", () => {
         const [web, api, worker] = read(readHelmfile, HELMFILE_TEMPLATES)
         const base = join(FIXTURES, "helmfile", "templates", "common", "templates.yaml")

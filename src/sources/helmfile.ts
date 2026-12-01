@@ -258,7 +258,7 @@ function entriesOf(holder: WorkspaceFile, context: SourceContext, visiting: Set<
     visiting.add(holder.fsPath)
     const callers = invocationsOf(holder, context, visiting).flatMap(({ environment, caller }) => {
         const pass = statePass(holder, context, environment, caller && overridesOf(caller))
-        return pass.helmfiles.flatMap((entry) => callerOf(pass.state, entry, caller) ?? [])
+        return pass.helmfiles.flatMap(({ entry }) => callerOf(pass.state, entry, caller) ?? [])
     })
     visiting.delete(holder.fsPath)
     index.set(holder.fsPath, callers)
@@ -266,10 +266,8 @@ function entriesOf(holder: WorkspaceFile, context: SourceContext, visiting: Set<
 }
 
 function callerOf(state: State, entry: Node, parent: Caller | undefined): Caller | undefined {
-    const raw = isScalar(entry) ? entry.value : isMap(entry) ? stringAt(entry, "path") : undefined
-    // The reader leaves out a remote state file, such as `git::https://example.com/web.git@helmfile.yaml`.
-    if (typeof raw !== "string" || raw.includes("::") || unrenderedIn(state, raw) !== undefined)
-        return undefined
+    const raw = entryPath(state, entry)
+    if (raw === undefined || entryProblem(entry) !== undefined) return undefined
     const strings = (key: string) =>
         isMap(entry)
             ? itemsAt(entry, key).flatMap((node) => (isScalar(node) ? [String(node.value)] : []))
@@ -284,6 +282,56 @@ function callerOf(state: State, entry: Node, parent: Caller | undefined): Caller
         inherits: strings("inherits"),
         chain: [...(parent?.chain ?? []), state.file.fsPath]
     }
+}
+
+/** The path of a `helmfiles:` entry as written, or undefined for a remote one or one that the reader cannot render. */
+function entryPath(state: State, entry: Node): string | undefined {
+    const raw = isScalar(entry) ? entry.value : isMap(entry) ? stringAt(entry, "path") : undefined
+    // The reader leaves out a remote state file, such as `git::https://example.com/web.git@helmfile.yaml`.
+    if (typeof raw !== "string" || raw.includes("::") || unrenderedIn(state, raw) !== undefined)
+        return undefined
+    return raw
+}
+
+/** What makes helmfile refuse a `helmfiles:` entry, as `UnmarshalYAML` of `SubHelmfileSpec` and `ParseLabels` of helmfile check it. */
+function entryProblem(entry: Node): { node: Node; message: string } | undefined {
+    if (!isMap(entry)) return undefined
+    const selectors = itemsAt(entry, "selectors")
+    const inherited = entry.items.find(
+        (pair) => isScalar(pair.key) && pair.key.value === "selectorsInherited"
+    )
+    if (
+        inherited !== undefined &&
+        scalarAt(entry, "selectorsInherited") === true &&
+        selectors.length > 0
+    )
+        return {
+            node: inherited.key as Node,
+            message: "helmfile refuses selectorsInherited: true beside selectors of the entry"
+        }
+    for (const node of selectors) {
+        if (!isScalar(node)) continue
+        const text = String(node.value)
+        if (text.includes(PLACEHOLDER_MARK)) continue
+        const label = text.split(",").find((each) => labelTerm(each) === undefined)
+        if (label !== undefined)
+            return {
+                node,
+                message: `helmfile refuses the selector label ${label} without the form key=value or key!=value`
+            }
+    }
+    return undefined
+}
+
+const LABEL_MISMATCH = /^[a-zA-Z0-9_./+-]+!=[a-zA-Z0-9_./+-]+$/
+const LABEL_MATCH = /^[a-zA-Z0-9_./+-]+=[a-zA-Z0-9_./+-]+$/
+
+/** One label of a selector, as `parseOneLabel` of helmfile reads it, or undefined where helmfile refuses it. */
+function labelTerm(label: string): { key: string; value: string; negated: boolean } | undefined {
+    const separator = LABEL_MISMATCH.test(label) ? "!=" : LABEL_MATCH.test(label) ? "=" : undefined
+    if (separator === undefined) return undefined
+    const [key, value] = label.split(separator) as [string, string]
+    return { key, value, negated: separator === "!=" }
 }
 
 /**
@@ -364,13 +412,10 @@ function overridesOf(caller: Caller): Overrides {
 function selected(selectors: string[] | undefined, labels: Record<string, string>): boolean {
     if (selectors === undefined || selectors.length === 0) return true
     return selectors.some((selector) =>
-        selector.split(",").every((term) => {
-            const negated = term.indexOf("!=")
-            if (negated >= 0)
-                return labels[term.slice(0, negated).trim()] !== term.slice(negated + 2).trim()
-            const equals = term.indexOf("=")
-            if (equals < 0) return false
-            return labels[term.slice(0, equals).trim()] === term.slice(equals + 1).trim()
+        selector.split(",").every((each) => {
+            const term = labelTerm(each)
+            if (term === undefined) return false
+            return (labels[term.key] === term.value) !== term.negated
         })
     )
 }
@@ -499,9 +544,9 @@ interface State {
     problemSites: Map<string, Site>
 }
 
-/** A release entry with the file and the positions of the part that holds it. */
-interface Placed {
-    entry: YAMLMap
+/** An entry of `releases:` or `helmfiles:` with the file and the positions of the part that holds it. */
+interface Placed<Entry extends Node = YAMLMap> {
+    entry: Entry
     file: WorkspaceFile
     at: At
 }
@@ -516,7 +561,7 @@ interface Content {
     environmentHandler: string | undefined
     kubeContext: string | undefined
     /** The entries of `helmfiles:`. */
-    helmfiles: Node[]
+    helmfiles: Placed<Node>[]
 }
 
 function emptyContent(): Content {
@@ -534,7 +579,7 @@ function emptyContent(): Content {
 interface StatePass {
     state: State
     releases: Placed[]
-    helmfiles: Node[]
+    helmfiles: Placed<Node>[]
 }
 
 /**
@@ -571,7 +616,7 @@ function statePass(
         problemSites: new Map()
     }
     let releases: Placed[] = []
-    let helmfiles: Node[] = []
+    let helmfiles: Placed<Node>[] = []
     for (const content of partContents(state, file, true)) {
         loadContent(state, content)
         if (content.releases.length > 0) releases = content.releases
@@ -586,7 +631,17 @@ function readState(
     environment: string,
     caller?: Caller
 ): { releases: ReleaseSpec[]; problems: Problem[] } {
-    const { state, releases } = statePass(file, context, environment, caller && overridesOf(caller))
+    const pass = statePass(file, context, environment, caller && overridesOf(caller))
+    const { state, releases } = pass
+    for (const { entry, file: holder, at } of pass.helmfiles) {
+        const problem = entryProblem(entry)
+        if (problem !== undefined)
+            noteOnce(
+                context.notes,
+                { fsPath: holder.fsPath, node: problem.node, at },
+                problem.message
+            )
+    }
     if (caller !== undefined && caller.inherits.length > 0)
         state.problems.push(
             `the reader leaves out what inherits: ${caller.inherits.join(", ")} takes from ${relative(state.dir, caller.state.file.fsPath)}`
@@ -892,7 +947,7 @@ function partContent(
             environmentValues: itemsAt(spec, "values"),
             environmentHandler: stringAt(spec, "missingFileHandler"),
             kubeContext: stringAt(spec, "kubeContext"),
-            helmfiles: itemsAt(root, "helmfiles")
+            helmfiles: itemsAt(root, "helmfiles").map((entry) => ({ entry, file, at }))
         })
     }
     return content
@@ -927,7 +982,7 @@ function baseContent(state: State, base: string, site: Site): Content {
     const environment = state.environment
     state.environment = { ...environment }
     let releases: Placed[] = []
-    let helmfiles: Node[] = []
+    let helmfiles: Placed<Node>[] = []
     for (const part of partContents(state, { fsPath, text }, false)) {
         loadContent(state, part)
         addContent(content, { ...part, releases: [], helmfiles: [] })
