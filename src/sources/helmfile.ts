@@ -1261,7 +1261,9 @@ function valuesEntry(
         return [layer]
     }
     if (!isScalar(node) || typeof node.value !== "string") return []
-    const raw = reading.prefix + renderField(state, node.value, data)
+    // The links of the state file search for the path as written, which lacks the prefix.
+    const written = renderField(state, node.value, data)
+    const raw = reading.prefix + written
     const unread = unrenderedIn(state, raw)
     if (unread !== undefined)
         return [missingLayer(restored(state, raw), `the path holds ${described(unread)}`)]
@@ -1284,14 +1286,14 @@ function valuesEntry(
     if (fsPath === undefined) {
         // Helmfile fails on a missing file under `Error` and skips it under `Warn`, `Info` or `Debug`.
         if (reading.handler !== "Error") return []
-        return [{ kind: "file", label: raw, fsPath: path, raw }]
+        return [{ kind: "file", label: raw, fsPath: path, raw: written }]
     }
-    if (!isTemplated(fsPath)) return [{ kind: "file", label: raw, fsPath, raw }]
+    if (!isTemplated(fsPath)) return [{ kind: "file", label: raw, fsPath, raw: written }]
     const source = readWorkspaceText(fsPath, state.context) ?? ""
     const rendered = render(state, source, data)
     const first = rendered.unread[0]
     if (first !== undefined) return [missingLayer(raw, `holds ${described(first)}`)]
-    if (rendered.text === source) return [{ kind: "file", label: raw, fsPath, raw }]
+    if (rendered.text === source) return [{ kind: "file", label: raw, fsPath, raw: written }]
     return [
         {
             kind: "inline",

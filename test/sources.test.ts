@@ -579,7 +579,10 @@ describe("readHelmfile", () => {
         expect(web!.layers[0]).toMatchObject({ fsPath: join(values, "a.yaml") })
         expect(web!.layers[1]).toMatchObject({ data: { region: "eu", zone: "eu-1" } })
         expect(layerLabels(api!)).toEqual(["file config/values/b.yaml", "object values[1]"])
-        expect(api!.layers[0]).toMatchObject({ fsPath: join(values, "b.yaml") })
+        expect(api!.layers[0]).toMatchObject({
+            fsPath: join(values, "b.yaml"),
+            raw: "values/b.yaml"
+        })
     })
 
     it("names a values glob that matches more than one file", () => {
