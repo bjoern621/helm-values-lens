@@ -22,6 +22,7 @@ import {
 } from "../src/workspace"
 import { applyInsteadOf, parseGitConfig, remoteURLs } from "../src/git"
 import { publishedBy } from "../src/publisher"
+import type { SourceReader } from "../src/sources/types"
 import { pathKey } from "../src/yamlPaths"
 import { hasHelm, oursAndHelms } from "./helmValues"
 
@@ -655,9 +656,28 @@ spec:
         ["gitops", GITOPS],
         ["packaged", PACKAGED],
         ["nested", NESTED]
-    ])("hands back no note for the %s workspace, whose releases all read", async (_, dir) => {
-        const discovery = await discover([dir], join(root, "cache"), "/nonexistent/helm")
-        expect(discovery.notes).toEqual([])
+    ])(
+        "hands back no note and no log for the %s workspace, whose releases all read",
+        async (_, dir) => {
+            const discovery = await discover([dir], join(root, "cache"), "/nonexistent/helm")
+            expect(discovery.notes).toEqual([])
+            expect(discovery.logs).toEqual([])
+        }
+    )
+
+    it("logs a reader that fails with its file and name, and goes on with the other readers", async () => {
+        const failingReader: SourceReader = () => {
+            throw new Error("unexpected node")
+        }
+        const discovery = await discover([GITOPS], join(root, "cache"), "/nonexistent/helm", {
+            readers: [failingReader]
+        })
+        expect(discovery.releases.length).toBeGreaterThan(0)
+        expect(discovery.logs.length).toBeGreaterThan(0)
+        for (const { fsPath, message } of discovery.logs) {
+            expect(fsPath.startsWith(GITOPS)).toBe(true)
+            expect(message).toBe("failingReader failed: unexpected node")
+        }
     })
 
     it("hands back a YAML error of a HelmRelease as a log, without a note", async () => {

@@ -379,8 +379,16 @@ function discoverSpecs(
         for (const reader of readers) {
             try {
                 specs.push(...reader(file, context))
-            } catch {
-                // A file that a reader cannot parse describes no release for that reader.
+            } catch (error) {
+                // A reader that fails on one file leaves the other readers and files to run.
+                const start = { line: 0, column: 0 }
+                const reason = error instanceof Error ? error.message : String(error)
+                logs.push({
+                    fsPath: file.fsPath,
+                    start,
+                    end: start,
+                    message: `${reader.name} failed: ${reason}`
+                })
             }
         }
     }
