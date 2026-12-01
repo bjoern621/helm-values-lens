@@ -280,16 +280,27 @@ function withoutTrailingSlash(url: string): string {
 /** The runs of `helm repo update` by repository name, so that charts pulled at once from one repository share one fresh index. */
 const refreshes = new Map<string, Promise<unknown>>()
 
-/** Downloads the index of the repository `name` into helm's repository cache, where `helm pull <name>/<chart>` reads it. */
+/**
+ * Downloads the index of the repository `name` into helm's repository cache, where `helm pull <name>/<chart>` reads it.
+ * Throws with the output of helm where the index did not download.
+ */
 async function refreshIndex(name: string, helmPath: string): Promise<void> {
     let refresh = refreshes.get(name)
     if (refresh === undefined) {
-        refresh = run(helmPath, ["repo", "update", name], { timeout: PULL_TIMEOUT_MS }).finally(
-            () => refreshes.delete(name)
-        )
+        refresh = updateRepository(name, helmPath).finally(() => refreshes.delete(name))
         refreshes.set(name, refresh)
     }
     await refresh
+}
+
+async function updateRepository(name: string, helmPath: string): Promise<void> {
+    const output = await run(helmPath, ["repo", "update", name], { timeout: PULL_TIMEOUT_MS })
+    // helm 3 exits with 0 where an index did not download, unless `--fail-on-repo-update-fail` sits on its command line.
+    if (output.stdout.includes("Unable to get an update"))
+        throw Object.assign(
+            new Error(`helm repo update ${name} did not download the index`),
+            output
+        )
 }
 
 /** Tells the user how to give helm credentials that the repository or registry accepts. */

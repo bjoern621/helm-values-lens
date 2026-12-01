@@ -235,3 +235,36 @@ describe("an OCI registry that asks for credentials", () => {
         )
     })
 })
+
+describe("helm 3, whose repo update exits with 0 where the index did not download", () => {
+    const home = mkdtempSync(join(tmpdir(), "helm-values-lens-helm3-"))
+    afterAll(() => rmSync(home, { recursive: true, force: true }))
+
+    it("names the entry whose credentials the repository refused", async () => {
+        const repositories = join(home, "repositories.yaml")
+        writeFileSync(
+            repositories,
+            "repositories:\n- name: example\n  url: https://charts.example.com\n  username: reader\n"
+        )
+        const helm = join(home, "helm")
+        writeFileSync(
+            helm,
+            [
+                "#!/usr/bin/env bash",
+                `case "$1" in`,
+                `    env) echo '${repositories}' ;;`,
+                `    repo) printf '%s\\n' '...Unable to get an update from the "example" chart repository (https://charts.example.com):' '\tfailed to fetch https://charts.example.com/index.yaml : 401 Unauthorized' ;;`,
+                `    *) echo "Error: no cached repo found. (try 'helm repo update')" >&2; exit 1 ;;`,
+                "esac",
+                ""
+            ].join("\n"),
+            { mode: 0o755 }
+        )
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { ...ref, repoURL: "https://charts.example.com" }
+        await expect(chart.chartDir(web, cacheDir, helm)).rejects.toThrow(
+            'the repository refused the credentials that helm keeps for "example"'
+        )
+    })
+})
