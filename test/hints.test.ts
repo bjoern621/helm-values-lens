@@ -170,13 +170,12 @@ describe("a chart values.yaml listed again under valueFiles", () => {
         expect(labelsOn("replicas: 1")).toEqual(["overridden: 3 by helm.values"])
     })
 
-    it("shows the user layer of the file in green in the hover, the chart default layer as a link", () => {
+    it("marks the user layer of the file in the hover, the chart default layer as a link", () => {
         const chain = chainMarkdown(twice, ["replicas"], CHART_VALUES)
-        expect(chain.match(/vscode-charts-green/g)).toHaveLength(1)
+        expect(chain.match(/\(this file\)/g)).toHaveLength(1)
         expect(chain).toContain("[chart values.yaml](")
-        expect(chain).toContain(
-            '<span style="color:var(--vscode-charts-green);">values.yaml</span>'
-        )
+        expect(chain).toContain("**values.yaml** (this file)")
+        expect(chain).not.toContain("<span")
     })
 
     it("calls no key of it equal to the chart default or set again by itself", () => {
@@ -187,17 +186,15 @@ describe("a chart values.yaml listed again under valueFiles", () => {
 })
 
 describe("the hover chain", () => {
-    it("colours the layer of the file under the cursor", () => {
+    it("marks the layer of the file under the cursor", () => {
         const chain = chainMarkdown(release, ["replicas"], BASE)
-        expect(chain).toContain(
-            '*overridden* · <span style="color:var(--vscode-charts-green);">values-base.yaml</span>: '
-        )
+        expect(chain).toContain("*overridden* · **values-base.yaml** (this file): ")
         expect(chain).toContain("[helm.values]")
     })
 
     it("marks each setting with what became of it", () => {
         const chain = chainMarkdown(release, ["replicas"], BASE)
-        expect(chain).toContain("$(circle-large-outline) *overridden* · <span")
+        expect(chain).toContain("$(circle-large-outline) *overridden* · **values-base.yaml**")
         expect(chain).toContain("$(verified-filled) *final* · [helm.values]")
         expect(chain).not.toContain("*not set*")
     })

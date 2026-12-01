@@ -12,9 +12,14 @@ import { sameFile } from "./paths"
 /**
  * Writes `text` so that Markdown shows it as written: no link, no HTML, no emphasis and no theme icon.
  * A schema description, a file name or a release name comes from a chart or a repository that the user may not control.
+ * A bare URL, `www.` name or mail address stays text too, since VS Code links each of them on its own.
  */
 export function markdownText(text: string): string {
-    return text.replace(/[\\`*_[\]<>~$&]/g, "\\$&").replace(/^(\s*)([#+=-]|\d+\.)/gm, "$1\\$2")
+    return text
+        .replace(/[\\`*_[\]<>~$&@]/g, "\\$&")
+        .replace(/^(\s*)([#+=-]|\d+\.)/gm, "$1\\$2")
+        .replace(/\b(https?|ftp):/gi, "$1\\:")
+        .replace(/\bwww\./gi, "www\\.")
 }
 
 /** Wraps `text` in a code span whose fence of backticks outlasts each run of backticks inside it. */
@@ -111,10 +116,10 @@ export function chainMarkdown(
     return lines.join("\n\n")
 }
 
-/** Links the name of a layer, or shows it in green without a link for the layer of the open file. */
+/** Links the name of a layer. The layer of the open file shows in bold without a link, marked "this file". */
 function layerLink(name: string, href: string | undefined, open: boolean): string {
     const text = markdownText(name)
-    if (open) return `<span style="color:var(--vscode-charts-green);">${text}</span>`
+    if (open) return `**${text}** (this file)`
     return href === undefined ? text : `[${text}](${href})`
 }
 

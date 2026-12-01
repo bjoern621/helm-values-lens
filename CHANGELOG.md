@@ -6,6 +6,10 @@
 
 - An ApplicationSet with a `clusters` generator shows a release for each cluster Secret in the workspace that its selector matches, plus `in-cluster` where Argo CD adds it (showed none).
 
+### Changed
+
+- The hover names the layer of the open file in bold, marked "(this file)" (showed its name in green).
+
 ### Fixed
 
 - An Argo CD Application with several Helm sources shows a release for each, such as `web/web` and `web/api`, with its code lens on the line of its source (showed the first source alone).
@@ -34,6 +38,7 @@
 - A parameter that Helm refuses, such as an index into a text, names Helm's reason in the release.
 - A hover shows a description from `values.schema.json` as written (rendered its links, images and HTML, which a remote chart controls).
 - A hover or a suggestion shows a value with a backtick in full (cut its code span short).
+- A bare link, `www.` name or mail address in a schema description shows as text (turned into a link).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
 - A checkout whose remote takes a `url.<base>.insteadOf` rule from `~/.gitconfig`, `~/.config/git/config` or a file they include, such as `ex:team/web.git`, serves the Application that names the rewritten URL (found no checkout).

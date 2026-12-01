@@ -175,11 +175,8 @@ function describe(release: Release, path: ValuePath, fsPath: string): vscode.Mar
     return hoverMarkdown(markdownOf(release, path, fsPath))
 }
 
-/** Markdown with theme icons and the HTML that colours the layer of the current file. */
 function hoverMarkdown(text: string): vscode.MarkdownString {
-    const markdown = new vscode.MarkdownString(text, true)
-    markdown.supportHtml = true
-    return markdown
+    return new vscode.MarkdownString(text, true)
 }
 
 function markdownOf(release: Release, path: ValuePath, fsPath: string): string {

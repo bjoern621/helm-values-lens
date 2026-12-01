@@ -35,7 +35,13 @@ describe("text from a chart in a hover", () => {
             enum: undefined
         })
         expect(description).toBe(
-            '\\<img src="https://example.com/a.png"\\> \\[click\\](https://example.com) \\$(trash) \\*x\\*'
+            '\\<img src="https\\://example.com/a.png"\\> \\[click\\](https\\://example.com) \\$(trash) \\*x\\*'
+        )
+    })
+
+    it("keeps a bare URL, a www name and a mail address from turning into links", () => {
+        expect(markdownText("see https://example.com, www.example.com or ops@example.com")).toBe(
+            "see https\\://example.com, www\\.example.com or ops\\@example.com"
         )
     })
 
