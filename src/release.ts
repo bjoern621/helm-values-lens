@@ -28,7 +28,24 @@ export interface Release {
 /** Reads a file, from the editor where it holds unsaved changes. */
 export type ReadText = (fsPath: string) => string
 
-export const readFromDisk: ReadText = (fsPath) => readFileSync(fsPath, "utf8")
+/** The text of each file read from disk, kept while its modification time and size stay the same. */
+const diskTexts = new Map<string, { mtimeMs: number; size: number; text: string }>()
+
+/** Reads a file from disk. A file unchanged since the last read costs a `stat` alone. */
+export const readFromDisk: ReadText = (fsPath) => {
+    const { mtimeMs, size } = statSync(fsPath)
+    const cached = diskTexts.get(fsPath)
+    if (cached !== undefined && cached.mtimeMs === mtimeMs && cached.size === size)
+        return cached.text
+    const text = readFileSync(fsPath, "utf8")
+    diskTexts.set(fsPath, { mtimeMs, size, text })
+    return text
+}
+
+/** Drops every text that `readFromDisk` kept, for Reload Releases. */
+export function forgetDiskTexts(): void {
+    diskTexts.clear()
+}
 
 export function buildRelease(
     spec: ReleaseSpec,

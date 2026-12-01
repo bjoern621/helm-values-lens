@@ -16,8 +16,34 @@ import { sameFile } from "../paths"
 /** Turns a character offset of a parsed text into a zero-based line and column. */
 export type At = (offset: number) => Position
 
-/** The documents of a YAML text whose top level holds a map. Documents with errors get skipped. */
+/**
+ * The parses that `mapDocuments` keeps, by text, oldest first.
+ * Discovery runs after each pause in typing and reads each file again, while most texts stay the same.
+ */
+const parsedTexts = new Map<string, { roots: YAMLMap[]; at: At }>()
+
+/** How many parsed texts `mapDocuments` keeps before it drops the oldest. */
+const PARSED_TEXTS_MAX_COUNT = 1000
+
+/**
+ * The documents of a YAML text whose top level holds a map. Documents with errors get skipped.
+ * The nodes come from a cache shared by every caller, which must not change them.
+ */
 export function mapDocuments(text: string): { roots: YAMLMap[]; at: At } {
+    const cached = parsedTexts.get(text)
+    if (cached !== undefined) {
+        parsedTexts.delete(text)
+        parsedTexts.set(text, cached)
+        return cached
+    }
+    const parsed = parsedMapDocuments(text)
+    parsedTexts.set(text, parsed)
+    if (parsedTexts.size > PARSED_TEXTS_MAX_COUNT)
+        parsedTexts.delete(parsedTexts.keys().next().value!)
+    return parsed
+}
+
+function parsedMapDocuments(text: string): { roots: YAMLMap[]; at: At } {
     const lineCounter = new LineCounter()
     const at: At = (offset) => {
         const { line, col } = lineCounter.linePos(offset)

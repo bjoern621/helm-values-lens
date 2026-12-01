@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
 import { HelmNotFoundError } from "../helmBinary"
 import { releaseTitle } from "../hints"
 import { durationSince } from "../log"
-import type { Release } from "../release"
+import { forgetDiskTexts, readFromDisk, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import { countOf, firstLine } from "../text"
@@ -59,6 +58,7 @@ export class Indexer implements vscode.Disposable {
         this.charts.clear()
         this.walk = undefined
         forgetFailedPulls(join(this.cacheDir, "charts"))
+        forgetDiskTexts()
         this.output.info("Reload Releases: downloads that failed before get tried again")
         this.requestReindex(true)
     }
@@ -302,6 +302,6 @@ export function editorText(fsPath: string): string {
     return (
         vscode.workspace.textDocuments
             .find((document) => sameFile(document.uri.fsPath, fsPath))
-            ?.getText() ?? readFileSync(fsPath, "utf8")
+            ?.getText() ?? readFromDisk(fsPath)
     )
 }
