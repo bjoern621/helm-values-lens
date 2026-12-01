@@ -15,6 +15,7 @@ import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
+import { type CachedHead, checkoutHead } from "./gitHead"
 import { isInside, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
 import { firstLine } from "./text"
@@ -252,13 +253,25 @@ export function checkoutsOf(
     for (const [url, folder] of Object.entries(repositories))
         configured.set(normalizeRepoURL(url), isAbsolute(folder) ? folder : join(root, folder))
     const found = new Map<string, string | undefined>()
-    return (repoURL) => {
+    const lookup = (repoURL: string) => {
         const key = normalizeRepoURL(repoURL)
         if (key === "") return undefined
         if (!found.has(key))
             found.set(key, configured.get(key) ?? byRemote.get(key) ?? folderEndingWith(index, key))
         return found.get(key)
     }
+    return Object.assign(lookup, {
+        headOf: (checkout: string) => checkoutHead(checkout, headCacheOf(index))
+    })
+}
+
+/** The HEAD of each checkout, read once per walk over the workspace. `Reload Releases` walks anew and reads every HEAD again. */
+const headCaches = new WeakMap<WorkspaceIndex, Map<string, CachedHead>>()
+
+function headCacheOf(index: WorkspaceIndex): Map<string, CachedHead> {
+    let cache = headCaches.get(index)
+    if (cache === undefined) headCaches.set(index, (cache = new Map()))
+    return cache
 }
 
 /**
@@ -518,7 +531,10 @@ export async function loadRelease(
         )
     }
     const release = buildRelease(spec, chart, readText)
-    if (fallback !== undefined) release.problems.unshift(fallback)
+    release.problems.unshift(
+        ...(fallback === undefined ? [] : [fallback]),
+        ...(spec.problems ?? [])
+    )
     return release
 }
 

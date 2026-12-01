@@ -1,0 +1,178 @@
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { readApplications } from "../src/argo"
+import { checkoutsOf, loadRelease } from "../src/workspace"
+
+const URL = "https://git.example.com/team/web.git"
+const NO_HELM = "/nonexistent/helm"
+
+/** Runs git in `dir` without the Git config of the machine. */
+function git(dir: string, ...args: string[]): string {
+    return execFileSync(
+        "git",
+        [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            ...args
+        ],
+        {
+            cwd: dir,
+            encoding: "utf8",
+            env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }
+        }
+    ).trim()
+}
+
+/** Changes a file of the checkout and commits it. */
+function commit(dir: string, text: string): string {
+    writeFileSync(join(dir, "chart", "values.yaml"), `replicas: ${text}\n`)
+    git(dir, "add", ".")
+    git(dir, "commit", "-q", "-m", text)
+    return git(dir, "rev-parse", "HEAD")
+}
+
+/** An Application that renders the chart of the checkout at `revision`. */
+function application(revision: string): string {
+    return `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: ${URL}
+    path: chart
+    targetRevision: "${revision}"
+    helm:
+      valueFiles:
+        - values.yaml
+`
+}
+
+describe("targetRevision against the checkout", () => {
+    const root = mkdtempSync(join(tmpdir(), "revision-test-"))
+    const web = join(root, "web")
+    const index = { files: [], charts: [], dirs: [], checkouts: [] }
+    let first = ""
+    let second = ""
+    beforeAll(() => {
+        mkdirSync(join(web, "chart"), { recursive: true })
+        writeFileSync(
+            join(web, "chart", "Chart.yaml"),
+            "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+        )
+        git(web, "init", "-q", "-b", "main")
+        first = commit(web, "1")
+        git(web, "tag", "-a", "v1.0.0", "-m", "v1.0.0")
+        git(web, "tag", "v1.0.1")
+        second = commit(web, "2")
+    })
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    const problems = (text: string, checkout = web) =>
+        readApplications(join(root, "app.yaml"), text, checkoutsOf(index, { [URL]: checkout }))[0]!
+            .problems ?? []
+
+    it("names no problem where the revision names what the checkout holds", () => {
+        expect(problems(application("main"))).toEqual([])
+        expect(problems(application("refs/heads/main"))).toEqual([])
+        expect(problems(application(""))).toEqual([])
+        expect(problems(application("HEAD"))).toEqual([])
+        expect(problems(application(second))).toEqual([])
+        expect(problems(application(second.slice(0, 8)))).toEqual([])
+    })
+
+    it("names the tag, the commit or the constraint that differs from the branch", () => {
+        expect(problems(application("v1.0.0"))).toEqual([
+            "targetRevision v1.0.0 differs from the branch main checked out in web"
+        ])
+        expect(problems(application(first))).toEqual([
+            `targetRevision ${first} differs from the branch main checked out in web`
+        ])
+        expect(problems(application("v1.0.*"))).toEqual([
+            "targetRevision v1.0.* (v1.0.1) differs from the branch main checked out in web"
+        ])
+    })
+
+    it("stays silent about a branch that the checkout never fetched", () => {
+        expect(problems(application("release-2"))).toEqual([])
+    })
+
+    it("reads a new commit on the branch", () => {
+        const checkoutOf = checkoutsOf(index, { [URL]: web })
+        const text = application(second)
+        expect(
+            readApplications(join(root, "app.yaml"), text, checkoutOf)[0]!.problems
+        ).toBeUndefined()
+        commit(web, "3")
+        expect(readApplications(join(root, "app.yaml"), text, checkoutOf)[0]!.problems).toEqual([
+            `targetRevision ${second} differs from the branch main checked out in web`
+        ])
+        git(web, "reset", "-q", "--hard", second)
+    })
+
+    it("names the tag of a detached HEAD, with its refs packed", () => {
+        git(web, "checkout", "-q", "v1.0.0")
+        try {
+            git(web, "gc", "-q")
+            expect(problems(application("v1.0.0"))).toEqual([])
+            expect(problems(application("main"))).toEqual([
+                "targetRevision main differs from the tag v1.0.0 checked out in web"
+            ])
+        } finally {
+            git(web, "checkout", "-q", "main")
+        }
+    })
+
+    it("reads the branch of a worktree and the refs it shares", () => {
+        const feature = join(root, "web-feature")
+        git(web, "worktree", "add", "-q", "-b", "feature", feature)
+        commit(feature, "feature")
+        expect(problems(application("feature"), feature)).toEqual([])
+        expect(problems(application("main"), feature)).toEqual([
+            "targetRevision main differs from the branch feature checked out in web-feature"
+        ])
+    })
+
+    it("compares the revision of a ref source that a values file reads", () => {
+        const text = `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  sources:
+    - repoURL: https://charts.example.com
+      chart: web
+      targetRevision: 1.0.0
+      helm:
+        valueFiles:
+          - $values/chart/values.yaml
+    - repoURL: ${URL}
+      targetRevision: v1.0.0
+      ref: values
+`
+        expect(problems(text)).toEqual([
+            "$values: targetRevision v1.0.0 differs from the branch main checked out in web"
+        ])
+    })
+
+    it("puts the problem into the release", async () => {
+        const [spec] = readApplications(
+            join(root, "app.yaml"),
+            application("v1.0.0"),
+            checkoutsOf(index, { [URL]: web })
+        )
+        const release = await loadRelease(spec!, join(root, "cache"), NO_HELM)
+        expect(release.problems).toContain(
+            "targetRevision v1.0.0 differs from the branch main checked out in web"
+        )
+    })
+})

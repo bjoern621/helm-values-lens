@@ -117,7 +117,7 @@ function includedFile(path: string, from: string, home: string): string {
     return resolve(dirname(from), path)
 }
 
-function mtimeOf(file: string): number {
+export function mtimeOf(file: string): number {
     try {
         return statSync(file).mtimeMs
     } catch {
@@ -125,7 +125,8 @@ function mtimeOf(file: string): number {
     }
 }
 
-function stampsHold(stamps: ReadonlyMap<string, number>): boolean {
+/** True while each file or folder keeps the mtime it had when read, -1 standing for one that did not exist. */
+export function stampsHold(stamps: ReadonlyMap<string, number>): boolean {
     for (const [file, stamp] of stamps) if (mtimeOf(file) !== stamp) return false
     return true
 }

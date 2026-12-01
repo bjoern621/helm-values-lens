@@ -133,6 +133,12 @@ A repository URL resolves to a folder of the workspace in this order:
 2. the Git remotes of each checkout
 3. the one folder whose path ends with the path of the URL
 
+Each checkout shows its files as they stand.
+A release warns where the `targetRevision` of an Application names another revision than the checkout holds, such as `targetRevision v1.2.0 differs from the branch main checked out in web`.
+The extension resolves the revision as Argo CD does: a branch, a tag, a commit or a version constraint such as `1.2.*` over the tags.
+It reads HEAD and the refs from the `.git` folder and starts no `git` process.
+An empty `targetRevision`, `HEAD` and a branch or tag that the checkout lacks give no warning.
+
 Charts from a Helm repository or an OCI registry get pulled once per version into the extension's storage.
 
 A chart of the workspace takes the place of the download where it has the same name and version and comes from the project that publishes the repository.

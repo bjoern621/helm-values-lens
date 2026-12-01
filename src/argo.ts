@@ -1,4 +1,4 @@
-import { join, normalize, resolve } from "node:path"
+import { basename, join, normalize, resolve } from "node:path"
 import {
     isMap,
     isScalar,
@@ -10,6 +10,8 @@ import {
     type YAMLMap
 } from "yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
+import type { CheckoutHead } from "./gitHead"
+import { revisionProblem } from "./revision"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -83,10 +85,16 @@ export interface ReleaseSpec {
     chart: ChartRef
     /** The layers above the defaults of the chart, lowest first. */
     layers: LayerSource[]
+    /** What the description of the release gets wrong before any file gets read, such as a `targetRevision` that the checkout does not hold. */
+    problems?: string[]
 }
 
 /** Maps a `repoURL` of a source to the folder that holds its checkout, or undefined for a repository outside the workspace. */
-export type CheckoutOf = (repoURL: string) => string | undefined
+export interface CheckoutOf {
+    (repoURL: string): string | undefined
+    /** What a checkout holds, to compare with the `targetRevision` of a source. Undefined for a folder without `.git`. */
+    headOf?: (checkout: string) => CheckoutHead | undefined
+}
 
 /**
  * Finds the Argo CD Applications in a YAML text and the layers that each one hands Helm, in Argo CD's order:
@@ -130,7 +138,8 @@ export function readApplications(
                     (scalarAt(mapAt(spec, "destination"), "namespace") as string | undefined) ??
                     undefined,
                 chart: release.chart,
-                layers: release.layers
+                layers: release.layers,
+                ...(release.problems.length > 0 ? { problems: release.problems } : {})
             })
         }
     }
@@ -212,8 +221,26 @@ export function readRelease(
     sources: YAMLMap[],
     checkoutOf: CheckoutOf,
     at: (offset: number) => Position
-): { releaseName: string | undefined; chart: ChartRef; layers: LayerSource[] } {
+): {
+    releaseName: string | undefined
+    chart: ChartRef
+    layers: LayerSource[]
+    problems: string[]
+} {
     const repoURL = String(scalarAt(source, "repoURL") ?? "")
+    const problems: string[] = []
+    const checked = new Set<string>()
+    // Argo CD renders the files of the revision that each source names, so a checkout on another revision shows other values.
+    const checkRevision = (checkout: string, of: YAMLMap, prefix: string) => {
+        const head = checkoutOf.headOf?.(checkout)
+        const revision = String(scalarAt(of, "targetRevision") ?? "")
+        const key = `${checkout}\0${revision}`
+        if (head === undefined || checked.has(key)) return
+        checked.add(key)
+        const tagPrefix = String(scalarAt(of, "tagPrefix") ?? "")
+        const problem = revisionProblem(revision, head, basename(checkout), tagPrefix)
+        if (problem !== undefined) problems.push(prefix + problem)
+    }
     const chartName = scalarAt(source, "chart")
     const sourcePath = scalarAt(source, "path")
     let chart: ChartRef
@@ -228,6 +255,7 @@ export function readRelease(
     } else if (sourcePath !== undefined) {
         const checkout = checkoutOf(repoURL)
         chartDir = checkout === undefined ? undefined : resolve(checkout, String(sourcePath))
+        if (checkout !== undefined) checkRevision(checkout, source, "")
         chart =
             chartDir === undefined
                 ? { kind: "unresolved", reason: `${repoURL} is not checked out in the workspace` }
@@ -239,9 +267,12 @@ export function readRelease(
     const helm = mapAt(source, "helm")
     const layers: LayerSource[] = []
     const refs = new Map<string, string>()
+    const refSources = new Map<string, YAMLMap>()
     for (const other of sources) {
         const ref = scalarAt(other, "ref")
-        if (ref !== undefined) refs.set(String(ref), String(scalarAt(other, "repoURL") ?? ""))
+        if (ref === undefined) continue
+        refs.set(String(ref), String(scalarAt(other, "repoURL") ?? ""))
+        refSources.set(String(ref), other)
     }
 
     const valueFiles = helm?.get("valueFiles", true)
@@ -251,6 +282,10 @@ export function readRelease(
             if (!isScalar(item)) continue
             const raw = String(item.value)
             const layer = valueFileLayer(raw, refs, chartDir, checkoutOf)
+            const ref = /^\$([^/]+)\//.exec(raw)?.[1]
+            const refSource = ref === undefined ? undefined : refSources.get(ref)
+            const refCheckout = refSource === undefined ? undefined : checkoutOf(refs.get(ref!)!)
+            if (refCheckout !== undefined) checkRevision(refCheckout, refSource!, `$${ref}: `)
             if (layer.kind === "file") {
                 layer.span = scalarSpan(item, at)
                 layer.optional = ignoreMissing
@@ -312,7 +347,8 @@ export function readRelease(
     return {
         releaseName: releaseName === undefined ? undefined : String(releaseName),
         chart,
-        layers
+        layers,
+        problems
     }
 }
 
