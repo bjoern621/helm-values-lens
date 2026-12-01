@@ -323,7 +323,7 @@ function folderEndingWith(index: WorkspaceIndex, key: string): string | undefine
 }
 
 const argoReader: SourceReader = (file, context) =>
-    readApplications(file.fsPath, file.text, context.checkoutOf)
+    readApplications(file.fsPath, file.text, context.checkoutOf, context.notes)
 
 const DEFAULT_READERS: readonly SourceReader[] = [
     argoReader,

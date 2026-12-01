@@ -12,6 +12,8 @@ import {
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
 import type { CheckoutHead } from "./gitHead"
 import { revisionProblem } from "./revision"
+import type { SourceNote } from "./sources/types"
+import { addNote } from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -100,11 +102,13 @@ export interface CheckoutOf {
  * Finds the Argo CD Applications in a YAML text and the layers that each one hands Helm, in Argo CD's order:
  * `valueFiles` in their order, then `values`, then `valuesObject`, then `parameters`.
  * `valuesObject` takes the place of `values` once both are set.
+ * An Application that yields no release for want of a field goes into `notes`.
  */
 export function readApplications(
     fsPath: string,
     text: string,
-    checkoutOf: CheckoutOf
+    checkoutOf: CheckoutOf,
+    notes?: SourceNote[]
 ): ReleaseSpec[] {
     if (!text.includes("argoproj.io") || !/kind:\s*Application\b/.test(text)) return []
     const { documents, lineCounter } = parsedFile(fsPath, text)
@@ -120,11 +124,27 @@ export function readApplications(
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const metadata = mapAt(root, "metadata")
         const spec = mapAt(root, "spec")
-        if (metadata === undefined || spec === undefined) continue
+        const kindNode = root.get("kind", true) as Node | undefined
+        if (metadata === undefined) {
+            addNote(notes, fsPath, kindNode, at, "the Application sets no metadata")
+            continue
+        }
         const name = String(scalarAt(metadata, "name") ?? "")
+        if (spec === undefined) {
+            addNote(notes, fsPath, kindNode, at, `Application ${name} sets no spec`)
+            continue
+        }
         const nameNode = metadata.get("name", true) as Node | undefined
         const nameLine = nameNode?.range ? at(nameNode.range[0]).line : 0
         const sources = sourcesOf(spec)
+        if (sources.length === 0 && spec.get("sourceHydrator") === undefined)
+            addNote(
+                notes,
+                fsPath,
+                nameNode ?? kindNode,
+                at,
+                `Application ${name} sets neither spec.source nor spec.sources`
+            )
         for (const helmSource of helmSourcesOf(sources)) {
             const release = readRelease(fsPath, text, helmSource.source, sources, checkoutOf, at)
             releases.push({

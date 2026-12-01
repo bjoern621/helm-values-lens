@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { readApplications, type ReleaseSpec } from "../src/argo"
+import type { SourceNote } from "../src/sources/types"
 import type { SetSyntax } from "../src/strvals"
 import { valueFileLinks } from "../src/navigation"
 import { helmArgs } from "../src/render"
@@ -71,6 +72,42 @@ describe("an Application with several Helm sources", () => {
         const one = TWO_CHARTS.split("    - repoURL: https://git.example.com/api.git")[0]!
         const [spec] = readApplications(APP, one, checkoutOf)
         expect(spec).toMatchObject({ id: `${APP}:3:web`, name: "web", appLine: 3 })
+    })
+})
+
+describe("an Application that yields no release", () => {
+    function notesOf(text: string): { line: number; column: number; message: string }[] {
+        const notes: SourceNote[] = []
+        expect(readApplications(APP, text, checkoutOf, notes)).toEqual([])
+        return notes.map(({ fsPath, start, message }) => {
+            expect(fsPath).toBe(APP)
+            return { ...start, message }
+        })
+    }
+
+    it("notes an Application without spec at its kind", () => {
+        const text = "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\n"
+        expect(notesOf(text)).toEqual([
+            { line: 1, column: 6, message: "Application web sets no spec" }
+        ])
+    })
+
+    it("notes an Application without source or sources at its name", () => {
+        const text =
+            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  destination:\n    namespace: web\n"
+        expect(notesOf(text)).toEqual([
+            {
+                line: 3,
+                column: 8,
+                message: "Application web sets neither spec.source nor spec.sources"
+            }
+        ])
+    })
+
+    it("keeps silent about an Application whose sources hand Helm no chart", () => {
+        const text =
+            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  source:\n    repoURL: https://git.example.com/web.git\n    path: manifests\n"
+        expect(notesOf(text)).toEqual([])
     })
 })
 
