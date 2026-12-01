@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
-import { parse, stringify } from "yaml"
+import { parse } from "yaml"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { setArgument } from "./strvals"
 import type { Release } from "./release"
@@ -18,7 +18,9 @@ export interface Rendered {
 
 /**
  * Builds the arguments that hand Helm the layers of a release in the order that Argo CD passes them.
- * Inline values and `valuesObject` go to files in `scratch`. Parameters go as `--set` and `--set-string`.
+ * Inline values and `valuesObject` go to files in `scratch`, written as JSON.
+ * Helm reads YAML 1.1, which would turn a plain `off`, `on`, `yes` or `no` into a boolean.
+ * Parameters go as `--set` and `--set-string`.
  */
 export function helmArgs(release: Release, scratch: string): string[] {
     const args: string[] = [release.spec.releaseName, release.chart.dir]
@@ -28,7 +30,7 @@ export function helmArgs(release: Release, scratch: string): string[] {
             args.push("--values", layer.fsPath)
         } else if (layer.kind === "inline" || layer.kind === "object") {
             const file = join(scratch, `${index}.yaml`)
-            writeFileSync(file, stringify(layer.data ?? {}))
+            writeFileSync(file, JSON.stringify(layer.data ?? {}))
             args.push("--values", file)
         }
     })

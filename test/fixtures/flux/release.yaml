@@ -36,3 +36,4 @@ spec:
       tag: "6.0"
     podAnnotations:
       team: web
+      sidecar: "off"
