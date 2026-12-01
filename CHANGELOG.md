@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A state file run from a `helmfiles:` entry with `inherits: [environments]` starts from the environment values, the top-level values and the kube context of its caller and runs in an environment that it does not declare itself (named the environments as left out).
 - A helmfile state file whose parts each set `kubeContext` for the environment takes the one of the first part, as helmfile does (took the last).
 - A state file run from a `helmfiles:` entry with `inherits:` takes the repositories, `helmDefaults.kubeContext`, common labels and templates of its caller where it lacks its own (named each as left out).
 - A helmfile `helmfiles:` entry with a key under `inherits:` that helmfile refuses, such as `repos`, runs no state file and shows a warning on it that lists the keys helmfile takes (ran the state file).

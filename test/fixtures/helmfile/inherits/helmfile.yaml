@@ -1,0 +1,17 @@
+values:
+  - top: caller
+environments:
+  default:
+    values:
+      - { region: eu, size: 1 }
+  prod:
+    kubeContext: prod-cluster
+    values:
+      - { region: us }
+helmfiles:
+  - path: web.yaml.gotmpl
+    inherits: [environments]
+    values:
+      - size: 3
+  - path: jobs.yaml.gotmpl
+    inherits: [environments]

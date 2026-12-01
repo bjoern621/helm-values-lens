@@ -23,6 +23,7 @@ const HELMFILE_NESTED = join(FIXTURES, "helmfile", "nested", "helmfile.yaml")
 const HELMFILE_NESTED_APPS = join(FIXTURES, "helmfile", "nested", "apps", "helmfile.yaml.gotmpl")
 const HELMFILE_NESTED_WORKERS = join(FIXTURES, "helmfile", "nested", "workers", "queue.yaml")
 const HELMFILE_CHAIN = join(FIXTURES, "helmfile", "chain")
+const HELMFILE_INHERITS = join(FIXTURES, "helmfile", "inherits")
 const HELMFILE_TEMPLATES = join(FIXTURES, "helmfile", "templates", "helmfile.yaml")
 const HELMFILE_CONDITIONS = join(FIXTURES, "helmfile", "conditions", "helmfile.yaml")
 const HELMFILE_GLOBS = join(FIXTURES, "helmfile", "globs", "helmfile.yaml.gotmpl")
@@ -582,6 +583,27 @@ describe("readHelmfile", () => {
         expect(specs.slice(1).map((spec) => spec.chart)).toMatchObject([
             { repoURL: "https://charts.example.com" },
             { repoURL: "https://own.example.com" }
+        ])
+    })
+
+    it("loads a state file that inherits the environments on top of those of the caller", () => {
+        const data = (name: string) =>
+            read(readHelmfile, join(HELMFILE_INHERITS, name)).map((spec) => [
+                spec.id.split(":").pop(),
+                spec.layers[0]?.kind === "object" ? spec.layers[0].data : spec.layers[0]?.kind,
+                spec.problems ?? []
+            ])
+        expect(data("web.yaml.gotmpl")).toEqual([
+            ["default", { region: "eu", size: 3, top: "caller", own: "web", context: "own" }, []],
+            [
+                "prod",
+                { region: "us", size: 3, top: "caller", own: "web", context: "prod-cluster" },
+                []
+            ]
+        ])
+        expect(data("jobs.yaml.gotmpl")).toEqual([
+            ["default", { region: "eu", top: "caller" }, []],
+            ["prod", { region: "us", top: "caller" }, []]
         ])
     })
 
@@ -1651,6 +1673,21 @@ describe("the layers render as the tool renders them", () => {
             ].flatMap((fsPath) => read(readHelmfile, fsPath))
             const args = ["-f", join(HELMFILE_CHAIN, "helmfile.yaml"), "template", "--skip-deps"]
             expect(await renderedByHelm(specs)).toEqual(renderedByTool("helmfile", args))
+        }
+    )
+
+    it.skipIf(!hasHelmfile)(
+        "for helmfile template with helmfiles that inherit the environments",
+        async () => {
+            const specs = ["web.yaml.gotmpl", "jobs.yaml.gotmpl"].flatMap((name) =>
+                read(readHelmfile, join(HELMFILE_INHERITS, name))
+            )
+            for (const environment of ["default", "prod"]) {
+                const helmfile = join(HELMFILE_INHERITS, "helmfile.yaml")
+                const args = ["-f", helmfile, "-e", environment, "template", "--skip-deps"]
+                const ours = specs.filter((spec) => spec.id.endsWith(`:${environment}`))
+                expect(await renderedByHelm(ours)).toEqual(renderedByTool("helmfile", args))
+            }
         }
     )
 

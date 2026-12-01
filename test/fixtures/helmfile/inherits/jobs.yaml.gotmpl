@@ -1,0 +1,6 @@
+releases:
+  - name: jobs
+    chart: ../../charts/dump
+    values:
+      - region: {{ .Values | get "region" "unset" }}
+        top: {{ .Values | get "top" "unset" }}

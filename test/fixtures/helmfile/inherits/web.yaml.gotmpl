@@ -1,0 +1,18 @@
+environments:
+  default:
+    kubeContext: own
+    values:
+      - { size: 2, own: web }
+  prod:
+    values:
+      - { own: web }
+---
+releases:
+  - name: web
+    chart: ../../charts/dump
+    values:
+      - region: {{ .Values | get "region" "unset" }}
+        size: {{ .Values | get "size" "unset" }}
+        top: {{ .Values | get "top" "unset" }}
+        own: {{ .Values | get "own" "unset" }}
+        context: '{{ .Environment.KubeContext }}'

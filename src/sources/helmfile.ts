@@ -178,7 +178,10 @@ function invocationsOf(
     return environmentNames(file, context).map((environment) => ({ environment }))
 }
 
-/** Helmfile skips a state file that lacks the environment of its caller, unless it names no environment and the entry passes values. */
+/**
+ * Helmfile skips a state file that lacks the environment of its caller.
+ * It runs one that names no environment where the entry passes values or inherits the environments.
+ */
 function callerInvocations(
     file: WorkspaceFile,
     context: SourceContext,
@@ -190,7 +193,8 @@ function callerInvocations(
         const runs =
             environment === DEFAULT_ENVIRONMENT ||
             declared.includes(environment) ||
-            (declared.length === 0 && caller.values.length > 0)
+            (declared.length === 0 &&
+                (caller.values.length > 0 || caller.inherits.includes("environments")))
         return runs ? [{ environment, caller }] : []
     })
 }
@@ -648,16 +652,20 @@ function statePass(
 ): StatePass {
     const overrides =
         caller === undefined ? { values: {}, incomplete: undefined } : overridesOf(caller)
+    // Helmfile loads the first part on top of the environment of the caller, as on top of a part before it.
+    const inherited = caller?.inherits.includes("environments")
+        ? caller.state.environment
+        : undefined
     const state: State = {
         file,
         context,
         dir: dirname(file.fsPath),
         environment: {
             name: environment,
-            kubeContext: "",
-            values: overrides.values,
-            defaults: {},
-            incomplete: overrides.incomplete
+            kubeContext: inherited?.kubeContext ?? "",
+            values: merged(inherited?.values ?? {}, overrides.values),
+            defaults: inherited?.defaults ?? {},
+            incomplete: overrides.incomplete ?? inherited?.incomplete
         },
         overrides: overrides.values,
         unread: [],
@@ -722,10 +730,6 @@ function readState(
                 problem.message
             )
     }
-    if (caller?.inherits.includes("environments"))
-        state.problems.push(
-            `the reader leaves out what inherits: environments takes from ${relative(state.dir, caller.state.file.fsPath)}`
-        )
     const problems = state.problems.map((message) => ({
         message,
         site: state.problemSites.get(message)
