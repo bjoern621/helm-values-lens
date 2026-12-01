@@ -596,6 +596,31 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("names the environment variable of each entry of the legacy env field", () => {
+        const text = [
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    set:",
+            "      - { name: replicas, value: 2 }",
+            "    env:",
+            "      - { name: image.tag, value: IMAGE_TAG }",
+            "    setString:",
+            "      - { name: owner, value: team }"
+        ].join("\n")
+        const [web] = readText(readHelmfile, HELMFILE_GLOBS, text)
+        expect(web!.layers).toMatchObject([
+            { label: "set" },
+            {
+                label: "image.tag",
+                fsPath: undefined,
+                problem:
+                    "helmfile sets it from the environment variable IMAGE_TAG, which the trace leaves out"
+            },
+            { label: "setString" }
+        ])
+    })
+
     it("leaves out a release whose condition or installedTemplate turns it off", () => {
         const names = read(readHelmfile, HELMFILE_CONDITIONS).map((spec) => spec.name)
         expect(names).toEqual(["web", "cache"])

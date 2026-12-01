@@ -60,6 +60,7 @@ const LEFT_OUT = "which the trace leaves out"
  * - `secrets`, which helm-secrets decrypts and the trace leaves out.
  * - `setTemplate` and `set` as `--set`, then `setString` as `--set-string`, then each `set` entry with a `file` as `--set-file`.
  *   Helm applies the flags in that order, whatever their order on the command line.
+ * - `env`, which sets each key from an environment variable of the shell that runs helmfile and which the trace leaves out.
  *
  * Helmfile reads a state file in two passes, which the reader follows:
  * - The state pass renders each part of a state file ending in `.gotmpl` as a Go template.
@@ -1205,12 +1206,23 @@ function valueLayers(state: State, sources: Source[], data: TemplateData): Layer
             "set",
             set.settings.filter((each) => !files.includes(each))
         ),
+        ...itemsOf(sources, "env").map(({ node }) => environmentLayer(node)),
         ...parametersLayers("setString", setString.settings),
         ...parametersLayers("set file", files),
         ...set.problems,
         ...setString.problems
     )
     return layers
+}
+
+/** An entry of the legacy `env` field, which helmfile passes as `--set name=$value` after every other `--set`. */
+function environmentLayer(node: Node): LayerSource {
+    const name = isMap(node) ? stringAt(node, "name") : undefined
+    const variable = isMap(node) ? stringAt(node, "value") : undefined
+    return missingLayer(
+        name ?? "env",
+        `helmfile sets it from the environment variable ${variable ?? "that value names"}, ${LEFT_OUT}`
+    )
 }
 
 /** What reading the layers of one release needs. */
