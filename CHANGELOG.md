@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A values file or a file parameter whose path leads to a folder shows the problem `the path leads to a folder` on its release (dropped the release with `EISDIR`).
 - A helmfile `helmfiles:` glob such as `work*` that matches a folder shows the releases of each `*.y*ml` and `*.y*ml.gotmpl` file in it, as helmfile reads them (showed none).
 - A file such as `helmfile.d/values.gotmpl` shows no releases, as helmfile reads `*.y*ml` and `*.y*ml.gotmpl` files of `helmfile.d` alone (read it as a state file).
 - A helmfile `helmfiles:` entry whose path matches no file or folder shows the warning `no matches for path: missing/*.yaml` on it, as helmfile stops with that error (showed nothing).

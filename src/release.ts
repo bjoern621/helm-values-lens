@@ -85,6 +85,11 @@ export function buildRelease(
     }
 }
 
+/** Whether a path leads to a folder, which Helm refuses as a file with `is a directory`. */
+function isFolder(fsPath: string): boolean {
+    return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
+}
+
 function loadLayer(
     source: LayerSource,
     problems: string[],
@@ -96,6 +101,10 @@ function loadLayer(
             if (source.fsPath === undefined || !existsSync(source.fsPath)) {
                 if (source.optional === true && source.fsPath !== undefined) return undefined
                 problems.push(`${source.raw}: ${source.problem ?? "the file does not exist"}`)
+                return undefined
+            }
+            if (isFolder(source.fsPath)) {
+                problems.push(`${source.raw}: the path leads to a folder`)
                 return undefined
             }
             const parsed = parseValues(readText(source.fsPath))
@@ -135,6 +144,10 @@ function loadLayer(
                 if (parameter.file === undefined) return [parameter]
                 if (!existsSync(parameter.file)) {
                     problems.push(`${source.label}: ${parameter.name}: the file does not exist`)
+                    return []
+                }
+                if (isFolder(parameter.file)) {
+                    problems.push(`${source.label}: ${parameter.name}: the path leads to a folder`)
                     return []
                 }
                 return [{ ...parameter, value: readText(parameter.file), forceString: true }]

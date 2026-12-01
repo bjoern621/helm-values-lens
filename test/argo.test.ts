@@ -282,6 +282,16 @@ ${helm}`
         expect(release.problems).toEqual(["values-missing.yaml: the file does not exist"])
     })
 
+    it("names a values file and a file parameter that lead to a folder", async () => {
+        const release = await load(
+            "      valueFiles: [files]\n      fileParameters:\n        - name: config\n          path: files\n"
+        )
+        expect(release.problems).toEqual([
+            "files: the path leads to a folder",
+            "helm.fileParameters: config: the path leads to a folder"
+        ])
+    })
+
     it("sets the text of a file parameter as a string", async () => {
         const release = await load(
             "      fileParameters:\n        - name: config\n          path: files/config.json\n"
