@@ -29,6 +29,7 @@
 - A hover or a suggestion shows a value with a backtick in full (cut its code span short).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
+- A checkout whose remote takes a `url.<base>.insteadOf` rule from `~/.gitconfig`, `~/.config/git/config` or a file they include, such as `ex:team/web.git`, serves the Application that names the rewritten URL (found no checkout).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).
 - A Kustomize chart without `releaseName` renders as `release-name`, as `kustomize build` names it, or as its `nameTemplate` (rendered as the name of the chart).
 - An Argo CD Application that a dependency packaged under `charts/` renders shows up as a release, with its hints on the lines of its template (showed no release).

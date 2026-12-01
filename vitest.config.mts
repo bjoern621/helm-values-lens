@@ -1,3 +1,7 @@
+import { devNull } from "node:os"
 import { defineConfig } from "vitest/config"
 
-export default defineConfig({ test: { include: ["test/**/*.test.ts"] } })
+// The tests read no global Git config of the machine that runs them.
+export default defineConfig({
+    test: { include: ["test/**/*.test.ts"], env: { GIT_CONFIG_GLOBAL: devNull } }
+})

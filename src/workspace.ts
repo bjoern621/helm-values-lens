@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
 import { parseDocument } from "yaml"
@@ -14,6 +14,7 @@ import type { LoadedChart } from "./chart"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
+import { remotesOf } from "./git"
 import { firstLine } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Rendered } from "./render"
@@ -216,64 +217,6 @@ export function rendersApplications(chart: LoadedChart): boolean {
 
 function holdsApplication(text: string): boolean {
     return text.includes("argoproj.io") && /kind:\s*Application\b/.test(text)
-}
-
-const remotes = new Map<string, { stamp: number; urls: string[] }>()
-
-/**
- * The remote URLs of a checkout, read from the `config` of its Git folder once the file changes.
- * Reading the file spares a `git` process per checkout, which held the extension host on each start.
- */
-function remotesOf(checkout: string): string[] {
-    const config = gitConfigOf(checkout)
-    if (config === undefined) return []
-    let stamp: number
-    try {
-        stamp = statSync(config).mtimeMs
-    } catch {
-        return []
-    }
-    const known = remotes.get(checkout)
-    if (known !== undefined && known.stamp === stamp) return known.urls
-    const urls = remoteURLs(readFileSync(config, "utf8"))
-    remotes.set(checkout, { stamp, urls })
-    return urls
-}
-
-/**
- * The `config` file of a checkout.
- * A worktree or a submodule names its Git folder in a `.git` file.
- * A worktree shares the config of its main checkout.
- */
-function gitConfigOf(checkout: string): string | undefined {
-    const dotGit = join(checkout, ".git")
-    try {
-        if (statSync(dotGit).isDirectory()) return join(dotGit, "config")
-        const gitDir = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1]
-        if (gitDir === undefined) return undefined
-        const dir = resolve(checkout, gitDir)
-        const common = join(dir, "commondir")
-        const shared = existsSync(common) ? resolve(dir, readFileSync(common, "utf8").trim()) : dir
-        return join(shared, "config")
-    } catch {
-        return undefined
-    }
-}
-
-/** The `url` and `pushurl` of each `[remote "…"]` section of a Git config. */
-export function remoteURLs(config: string): string[] {
-    const urls: string[] = []
-    let inRemote = false
-    for (const line of config.split(/\r?\n/)) {
-        const section = /^\s*\[([^\]]+)\]/.exec(line)
-        if (section !== null) {
-            inRemote = /^remote\s+"/.test(section[1]!)
-            continue
-        }
-        const url = inRemote ? /^\s*(?:push)?url\s*=\s*(.+?)\s*$/i.exec(line) : null
-        if (url !== null) urls.push(url[1]!.replace(/^"(.*)"$/, "$1"))
-    }
-    return urls
 }
 
 /**

@@ -1,7 +1,15 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+    appendFileSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    utimesSync,
+    writeFileSync
+} from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { normalizeRepoURL } from "../src/argo"
 import { releaseTitle, targetsAt, valueHints } from "../src/hints"
 import type { Release } from "../src/release"
@@ -10,9 +18,9 @@ import {
     discover,
     findReleases,
     indexWorkspace,
-    remoteURLs,
     templateSkeleton
 } from "../src/workspace"
+import { applyInsteadOf, parseGitConfig, remoteURLs } from "../src/git"
 import { pathKey } from "../src/yamlPaths"
 import { hasHelm, oursAndHelms } from "./helmValues"
 
@@ -239,5 +247,106 @@ describe("the remotes of a checkout", () => {
         )
         const index = { files: [], charts: [], checkouts: [worktree], dirs: [root, worktree] }
         expect(checkoutsOf(index)("https://git.example.com/team/web.git")).toBe(worktree)
+    })
+})
+
+describe("insteadOf rules of the global Git config", () => {
+    const root = mkdtempSync(join(tmpdir(), "insteadof-test-"))
+    const home = join(root, "home")
+    const saved = { ...process.env }
+    beforeAll(() => {
+        delete process.env.GIT_CONFIG_GLOBAL
+        delete process.env.XDG_CONFIG_HOME
+        process.env.HOME = home
+        mkdirSync(home)
+    })
+    afterAll(() => {
+        process.env = saved
+        rmSync(root, { recursive: true, force: true })
+    })
+
+    /** A workspace of one checkout whose remote `origin` has the URL `url`. */
+    const checkout = (name: string, url: string) => {
+        const dir = join(root, name)
+        mkdirSync(join(dir, ".git"), { recursive: true })
+        writeFileSync(join(dir, ".git", "config"), `[remote "origin"]\n\turl = ${url}\n`)
+        return { files: [], charts: [], checkouts: [dir], dirs: [root, dir] }
+    }
+
+    it("rewrites a remote by the longest prefix of ~/.gitconfig and the files it includes", () => {
+        writeFileSync(
+            join(home, ".gitconfig"),
+            '[url "ssh://git@mirror.example.com/"]\n\tinsteadOf = ex:\n[include]\n\tpath = ~/.gitconfig-team\n'
+        )
+        writeFileSync(
+            join(home, ".gitconfig-team"),
+            '[url "https://git.example.com/team/"]\n\tinsteadOf = ex:team/\n'
+        )
+        const index = checkout("first", "ex:team/web.git")
+        expect(checkoutsOf(index)("https://git.example.com/team/web.git")).toBe(index.checkouts[0])
+    })
+
+    it("reads the rules of $XDG_CONFIG_HOME/git/config", () => {
+        const xdg = join(root, "xdg")
+        mkdirSync(join(xdg, "git"), { recursive: true })
+        writeFileSync(
+            join(xdg, "git", "config"),
+            '[url "https://git.example.com/"]\n\tinsteadOf = xdg:\n'
+        )
+        process.env.XDG_CONFIG_HOME = xdg
+        try {
+            const index = checkout("second", "xdg:team/api.git")
+            expect(checkoutsOf(index)("https://git.example.com/team/api.git")).toBe(
+                index.checkouts[0]
+            )
+        } finally {
+            delete process.env.XDG_CONFIG_HOME
+        }
+    })
+
+    it("takes a rule added to ~/.gitconfig after the first read", () => {
+        const index = checkout("third", "later:team/worker.git")
+        expect(checkoutsOf(index)("https://git.example.com/team/worker.git")).toBeUndefined()
+        const file = join(home, ".gitconfig")
+        appendFileSync(file, '[url "https://git.example.com/"]\n\tinsteadOf = later:\n')
+        utimesSync(file, new Date(), new Date(Date.now() + 5000))
+        expect(checkoutsOf(index)("https://git.example.com/team/worker.git")).toBe(
+            index.checkouts[0]
+        )
+    })
+})
+
+describe("applyInsteadOf", () => {
+    it("takes the longest matching prefix and leaves a URL without a match alone", () => {
+        const rules = [
+            { base: "https://git.example.com/", prefix: "ex:" },
+            { base: "https://mirror.example.com/team/", prefix: "ex:team/" }
+        ]
+        expect(applyInsteadOf("ex:team/web.git", rules)).toBe(
+            "https://mirror.example.com/team/web.git"
+        )
+        expect(applyInsteadOf("ex:ops/api.git", rules)).toBe("https://git.example.com/ops/api.git")
+        expect(applyInsteadOf("https://example.com/web.git", rules)).toBe(
+            "https://example.com/web.git"
+        )
+    })
+})
+
+describe("parseGitConfig", () => {
+    it("reads quotes, escapes, comments and the old section form", () => {
+        expect(
+            parseGitConfig(
+                '[URL "https://git.example.com/"]\n\tInsteadOf = "ex:" # short form\n[remote.origin]\n\turl = a\\\\b ; comment\n\tbare\n'
+            )
+        ).toEqual([
+            {
+                section: "url",
+                subsection: "https://git.example.com/",
+                key: "insteadof",
+                value: "ex:"
+            },
+            { section: "remote", subsection: "origin", key: "url", value: "a\\b" },
+            { section: "remote", subsection: "origin", key: "bare", value: "true" }
+        ])
     })
 })
