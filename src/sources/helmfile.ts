@@ -323,6 +323,20 @@ function entryProblem(entry: Node): { node: Node; message: string } | undefined 
     return undefined
 }
 
+/**
+ * A `helmfiles:` entry whose path matches no file or folder, as `ExpandedHelmfiles` of helmfile words it.
+ * The reader counts the unsaved files of the workspace as well.
+ */
+function missingEntry(state: State, entry: Node): { node: Node; message: string } | undefined {
+    const raw = entryPath(state, entry)
+    if (raw === undefined) return undefined
+    const path = normalize(isAbsolute(raw) ? raw : join(state.dir, raw))
+    if (state.context.files.some((each) => names(path, each.fsPath))) return undefined
+    if (globMatches(path).length > 0) return undefined
+    const node = isMap(entry) ? (nodeAt(entry, "path") ?? entry) : entry
+    return { node, message: `no matches for path: ${raw}` }
+}
+
 const LABEL_MISMATCH = /^[a-zA-Z0-9_./+-]+!=[a-zA-Z0-9_./+-]+$/
 const LABEL_MATCH = /^[a-zA-Z0-9_./+-]+=[a-zA-Z0-9_./+-]+$/
 
@@ -634,7 +648,7 @@ function readState(
     const pass = statePass(file, context, environment, caller && overridesOf(caller))
     const { state, releases } = pass
     for (const { entry, file: holder, at } of pass.helmfiles) {
-        const problem = entryProblem(entry)
+        const problem = entryProblem(entry) ?? missingEntry(state, entry)
         if (problem !== undefined)
             noteOnce(
                 context.notes,

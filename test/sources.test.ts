@@ -636,6 +636,22 @@ describe("readHelmfile", () => {
         expect(readText(readHelmfile, join(dir, "web.yaml"), callee, caller)).toEqual([])
     })
 
+    it("notes a helmfiles: path that matches no file or folder", () => {
+        const text =
+            "helmfiles:\n  - path: missing/*.yaml\n  - apps/helmfile.yaml.gotmpl\n  - workers\n"
+        expect(helmfileNotes("helmfile.yaml", text)).toEqual([
+            { line: 1, message: "no matches for path: missing/*.yaml" }
+        ])
+        const notes: SourceNote[] = []
+        const file = { fsPath: join(FIXTURES, "helmfile", "nested", "helmfile.yaml"), text }
+        const unsaved = {
+            fsPath: join(FIXTURES, "helmfile", "nested", "missing", "web.yaml"),
+            text: ""
+        }
+        readHelmfile(file, { ...contextWith(file, unsaved), notes })
+        expect(notes).toEqual([])
+    })
+
     it("notes selectorsInherited: true beside selectors of a helmfiles: entry", () => {
         const text = [
             "helmfiles:",

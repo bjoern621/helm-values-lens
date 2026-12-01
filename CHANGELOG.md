@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- A helmfile `helmfiles:` entry whose path matches no file or folder shows the warning `no matches for path: missing/*.yaml` on it, as helmfile stops with that error (showed nothing).
 - A helmfile `helmfiles:` entry with a selector label that helmfile refuses, such as `tier = worker`, or with `selectorsInherited: true` beside `selectors` shows a warning on it and runs no state file (matched the label with its blanks trimmed, or took the selectors of the entry).
 - A helmfile state file that a `helmfiles:` entry names two levels down or deeper shows its releases with the values and the selectors handed down the chain, as helmfile runs it (showed releases that the selectors drop, without the values of the state files further up).
 - A helmfile `helmfiles:` entry with `selectors: []` shows every release of the state file it names, as helmfile filters by a list with selectors alone (showed none).
