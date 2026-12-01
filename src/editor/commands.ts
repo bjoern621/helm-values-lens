@@ -72,6 +72,10 @@ async function pickRelease(
     state: LensState,
     workingFile: WorkingFile
 ): Promise<Release | undefined> {
+    if (state.releases.length === 0) {
+        explainNoReleases(state)
+        return undefined
+    }
     const first = new Set(activeCandidates(state, workingFile))
     const releases = [...state.releases].sort((a, b) => Number(first.has(b)) - Number(first.has(a)))
     const root = firstRoot()
@@ -87,6 +91,10 @@ async function selectRelease(state: LensState, workingFile: WorkingFile): Promis
     const file = workingFile.fsPath
     const choices = file === undefined ? [] : state.choices(file)
     const releases = choices.length > 0 ? choices : state.releases
+    if (releases.length === 0) {
+        explainNoReleases(state)
+        return
+    }
     const root = firstRoot()
     const all: ReleaseItem = {
         label: "All releases",
@@ -106,6 +114,24 @@ async function selectRelease(state: LensState, workingFile: WorkingFile): Promis
         matchOnDetail: true
     })
     if (picked !== undefined) await state.setFocus(picked.id)
+}
+
+/** Tells why a command that needs a release has none to offer, and how to add one. */
+function explainNoReleases(state: LensState): void {
+    if (state.progress !== undefined) {
+        void vscode.window.showInformationMessage(
+            "Helm Values Lens is still reading the releases. Try again in a moment."
+        )
+        return
+    }
+    void vscode.window
+        .showInformationMessage(
+            "No Helm release found in this workspace. Add one from a chart and its values files.",
+            "Add Release"
+        )
+        .then((action) => {
+            if (action === "Add Release") void addRelease(state)
+        })
 }
 
 /** Moves the entry that the hints follow to the top, under a separator labelled "current". */
@@ -153,14 +179,19 @@ async function addRelease(state: LensState): Promise<void> {
         void vscode.window.showWarningMessage("Open a folder to add a release.")
         return
     }
+    const charts = index.charts.filter((candidate) => !candidate.library)
+    if (charts.length === 0) {
+        void vscode.window.showWarningMessage(
+            "No chart in this workspace. A release needs a folder with a Chart.yaml."
+        )
+        return
+    }
     const chart = await vscode.window.showQuickPick(
-        index.charts
-            .filter((candidate) => !candidate.library)
-            .map((candidate) => ({
-                label: candidate.name,
-                description: `${candidate.version} in ${relative(root, candidate.dir) || "."}`,
-                chart: candidate
-            })),
+        charts.map((candidate) => ({
+            label: candidate.name,
+            description: `${candidate.version} in ${relative(root, candidate.dir) || "."}`,
+            chart: candidate
+        })),
         { placeHolder: "Chart of the release" }
     )
     if (chart === undefined) return

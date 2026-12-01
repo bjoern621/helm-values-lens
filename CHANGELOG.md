@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- The release pickers say why they hold no release and offer to add one (opened empty).
 - On Windows, adding a release lists the values files near the chart first.
 - On Windows, a refused rename names the chart that holds the key.
 

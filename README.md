@@ -84,6 +84,12 @@ Elsewhere, set its path in `helmValuesLens.helmPath`.
 For any other setup, add a release to the `helmValuesLens.releases` setting.
 The [reference](docs/reference.md) lists every feature, command and setting, the fields that each tool's files may use and the cases that the trace leaves out.
 
+## When nothing shows up
+
+The output channel `Helm Values Lens` lists each release found and each chart that failed to load.
+A values file that no release reads gets no hints.
+To add a release for it, run `Helm Values Lens: Add Release from a Chart and Values Files`.
+
 ## License
 
 MIT
