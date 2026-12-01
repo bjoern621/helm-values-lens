@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { readApplications, type ReleaseSpec } from "../src/argo"
-import type { SetSyntax } from "../src/coalesce"
+import type { SetSyntax } from "../src/strvals"
 import { valueFileLinks } from "../src/navigation"
 import { helmArgs } from "../src/render"
 import { hasHelm, oursAndHelms } from "./helmValues"
@@ -190,32 +190,8 @@ describe("the --set syntax of each tool", () => {
     writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
     afterAll(() => rmSync(chart, { recursive: true, force: true }))
 
-    const load = (syntax: SetSyntax, values: Record<string, string>) => {
-        const spec: ReleaseSpec = {
-            id: `web:${syntax}`,
-            name: "web",
-            origin: "test",
-            appFile: join(chart, "release.yaml"),
-            appLine: 0,
-            releaseName: "web",
-            namespace: undefined,
-            chart: { kind: "directory", dir: chart },
-            layers: [
-                {
-                    kind: "parameters",
-                    label: "set",
-                    fsPath: join(chart, "release.yaml"),
-                    parameters: Object.entries(values).map(([name, value]) => ({
-                        name,
-                        value,
-                        syntax
-                    })),
-                    sites: new Map()
-                }
-            ]
-        }
-        return loadRelease(spec, join(chart, ".cache"), "helm")
-    }
+    const load = (syntax: SetSyntax, values: Record<string, string>) =>
+        loadRelease(withParameters(chart, syntax, values), join(chart, ".cache"), "helm")
 
     const values = { zones: "{a,b}", note: "a,b", escaped: "c\\,d", path: "C:\\web" }
 
@@ -224,12 +200,15 @@ describe("the --set syntax of each tool", () => {
         expect(release.trace.final).toMatchObject(values)
     })
 
-    it("reads a Flux value in braces as a list and reports a bare comma", async () => {
-        const release = await load("raw", values)
-        expect(release.trace.final).toMatchObject({ zones: ["a", "b"], escaped: "c,d" })
-        expect(release.problems).toEqual([
-            "set: note holds a comma, at which Helm splits it, which the trace leaves out"
-        ])
+    it("reads a Flux value in braces as a list and a bare comma as the start of a setting", async () => {
+        const release = await load("raw", { ...values, split: "a,extra=2" })
+        expect(release.trace.final).toMatchObject({
+            zones: ["a", "b"],
+            escaped: "c,d",
+            split: "a",
+            extra: 2
+        })
+        expect(release.problems).toEqual(['set: Helm refuses note (key "b" has no value)'])
     })
 
     it.skipIf(!hasHelm)("sets the same values as helm for a Helmfile value", async () => {
@@ -237,12 +216,106 @@ describe("the --set syntax of each tool", () => {
         expect(ours).toEqual(helm)
     })
 
-    it.skipIf(!hasHelm)(
-        "sets the same values as helm for a Flux value without a bare comma",
-        async () => {
-            const { note: _, ...rest } = values
-            const { ours, helm } = oursAndHelms(await load("raw", rest))
-            expect(ours).toEqual(helm)
-        }
-    )
+    it.skipIf(!hasHelm)("sets the same values as helm for a Flux value", async () => {
+        const { note: _, ...rest } = values
+        const { ours, helm } = oursAndHelms(await load("raw", { ...rest, split: "a,extra=2" }))
+        expect(ours).toEqual(helm)
+    })
 })
+
+describe("a --set name with a list index", () => {
+    const chart = mkdtempSync(join(tmpdir(), "set-index-test-"))
+    writeFileSync(join(chart, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+    writeFileSync(join(chart, "values.yaml"), "hosts: [default]\nports: [80, 443]\n")
+    writeFileSync(
+        join(chart, "user.yaml"),
+        "zones: [east, west]\nroutes: [{ path: /, port: 80 }]\nhost: example.com\n"
+    )
+    afterAll(() => rmSync(chart, { recursive: true, force: true }))
+
+    const load = (values: Record<string, string>) => {
+        const spec = withParameters(chart, "argo", values)
+        const file = join(chart, "user.yaml")
+        spec.layers.unshift({ kind: "file", label: "user.yaml", fsPath: file, raw: file })
+        return loadRelease(spec, join(chart, ".cache"), "helm")
+    }
+
+    const indexes = {
+        "zones[1]": "south",
+        "hosts[1]": "api.example.com",
+        "routes[0].port": "8080",
+        "extra[0]": "1",
+        "extra[2]": "3",
+        "nested[0]": "{a,b}",
+        "grid[0][1]": "x"
+    }
+
+    it("writes into the list of the values files and leaves the chart defaults out", async () => {
+        const release = await load(indexes)
+        expect(release.trace.final).toMatchObject({
+            zones: ["east", "south"],
+            hosts: [null, "api.example.com"],
+            routes: [{ path: "/", port: 8080 }],
+            extra: [1, null, 3],
+            nested: [["a", "b"]],
+            grid: [[null, "x"]],
+            ports: [80, 443]
+        })
+        expect(release.problems).toEqual([])
+    })
+
+    it.skipIf(!hasHelm)("sets the same values as helm", async () => {
+        const { ours, helm } = oursAndHelms(await load(indexes))
+        expect(ours).toEqual(helm)
+    })
+
+    it.skipIf(!hasHelm)("applies every --set before every --set-string, as helm does", async () => {
+        const spec = withParameters(chart, "argo", { tier: "2" })
+        const layer = spec.layers[0]!
+        if (layer.kind !== "parameters") throw new Error("expected a parameters layer")
+        layer.parameters = [
+            { name: "tier", value: "2", forceString: true },
+            { name: "tier", value: "3" }
+        ]
+        const release = await loadRelease(spec, join(chart, ".cache"), "helm")
+        expect(release.trace.final).toMatchObject({ tier: "2" })
+        const { ours, helm } = oursAndHelms(release)
+        expect(ours).toEqual(helm)
+    })
+
+    it("reports an index into a value that holds no list", async () => {
+        const release = await load({ "host[0]": "x", replicas: "2" })
+        expect(release.trace.final).toMatchObject({ host: "example.com", replicas: 2 })
+        expect(release.problems).toEqual(["set: Helm refuses host[0] (host holds no list)"])
+    })
+})
+
+function withParameters(
+    chart: string,
+    syntax: SetSyntax,
+    values: Record<string, string>
+): ReleaseSpec {
+    return {
+        id: `web:${syntax}`,
+        name: "web",
+        origin: "test",
+        appFile: join(chart, "release.yaml"),
+        appLine: 0,
+        releaseName: "web",
+        namespace: undefined,
+        chart: { kind: "directory", dir: chart },
+        layers: [
+            {
+                kind: "parameters",
+                label: "set",
+                fsPath: join(chart, "release.yaml"),
+                parameters: Object.entries(values).map(([name, value]) => ({
+                    name,
+                    value,
+                    syntax
+                })),
+                sites: new Map()
+            }
+        ]
+    }
+}

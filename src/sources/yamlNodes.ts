@@ -9,6 +9,7 @@ import {
     type YAMLMap
 } from "yaml"
 import type { LayerSource } from "../argo"
+import { settingPath } from "../strvals"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "../yamlPaths"
 import type { SourceContext, WorkspaceFile } from "./types"
 import { sameFile } from "../paths"
@@ -120,8 +121,7 @@ export function parameterSite(
     at: At
 ): void {
     if (!node?.range) return
-    const path = name.split(/(?<!\\)\./).map((segment) => segment.replace(/\\\./g, "."))
-    sites.set(pathKey(path), { key: at(node.range[0]), valueEnd: undefined })
+    sites.set(pathKey(settingPath(name)), { key: at(node.range[0]), valueEnd: undefined })
 }
 
 /**

@@ -20,7 +20,10 @@
 - An Argo CD parameter or a Flux `targetPath` value in braces, such as `{a,b}`, shows up as a list, as Helm reads it (showed the text).
 - An Argo CD parameter with a comma, such as `a,b`, renders as one value, as Argo CD passes it (the render failed with `key "b" has no value`).
 - A Helmfile `set` value keeps its braces, commas and backslashes, as Helmfile passes it (the render read `{a,b}` as a list and failed on `a,b`).
-- A Flux `targetPath` value with a bare comma names the problem in the release (showed the text, which Flux fails to apply).
+- A Flux `targetPath` value with a bare comma, such as `a,replicas=2`, sets both values, as Flux hands them to Helm (showed the text).
+- A parameter with a list index, such as `hosts[1]`, sets that item of the list from the values files, as Helm does (left the parameter out).
+- An Argo CD parameter with `forceString: true` wins over a plain parameter of the same name, since Helm applies every `--set-string` after every `--set` (the lower parameter won).
+- A parameter that Helm refuses, such as an index into a text, names Helm's reason in the release.
 - A hover shows a description from `values.schema.json` as written (rendered its links, images and HTML, which a remote chart controls).
 - A hover or a suggestion shows a value with a backtick in full (cut its code span short).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).

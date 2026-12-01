@@ -10,7 +10,7 @@ import {
     type YAMLMap
 } from "yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
-import type { SetSyntax } from "./coalesce"
+import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
 export type ChartRef =
@@ -334,8 +334,10 @@ function parametersLayer(
         const nameNode = item.get("name", true) as Node | undefined
         parameters.push({ name, ...fields(item) })
         if (nameNode?.range) {
-            const path = name.split(/(?<!\\)\./).map((segment) => segment.replace(/\\\./g, "."))
-            sites.set(pathKey(path), { key: at(nameNode.range[0]), valueEnd: undefined })
+            sites.set(pathKey(settingPath(name)), {
+                key: at(nameNode.range[0]),
+                valueEnd: undefined
+            })
         }
     }
     return { kind: "parameters", label: `helm.${key}`, fsPath, parameters, sites }

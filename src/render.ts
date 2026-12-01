@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { parse, stringify } from "yaml"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
-import type { SetSyntax } from "./coalesce"
+import { setArgument } from "./strvals"
 import type { Release } from "./release"
 
 const run = promisify(execFile)
@@ -49,18 +49,6 @@ export function helmArgs(release: Release, scratch: string): string[] {
         }
     }
     return args
-}
-
-/**
- * Writes `name=value` for `--set` the way the tool of the release does.
- * Argo CD puts a backslash before each comma outside braces, since Helm splits a value at a comma.
- * A value in braces, such as `{a,b}`, keeps its commas, since Helm reads it as a list.
- */
-export function setArgument(name: string, value: string, syntax: SetSyntax = "argo"): string {
-    if (syntax === "raw") return `${name}=${value}`
-    if (syntax === "verbatim") return `${name}=${value.replace(/[\\,[\]{}]/g, "\\$&")}`
-    if (value.startsWith("{") && value.endsWith("}")) return `${name}=${value}`
-    return `${name}=${value.replace(/(?<!\\),/g, "\\,")}`
 }
 
 /** Renders a release with `helm template`. Throws with the message of helm once the render fails. */

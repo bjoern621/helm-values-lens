@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { LayerSource, ReleaseSpec } from "./argo"
 import type { Dependency, LoadedChart } from "./chart"
-import { coalesce, isPlainMap, type Layer, parametersData, type Trace, valueAt } from "./coalesce"
+import { mergeMaps, parametersData } from "./strvals"
+import { coalesce, isPlainMap, type Layer, type Trace, valueAt } from "./coalesce"
 import { type SchemaError, schemaErrors, type SchemaField, schemaField, schemaKeys } from "./schema"
 import { parseValues, pathKey, splitPathKey, type ValuePath } from "./yamlPaths"
 
@@ -53,9 +54,13 @@ export function buildRelease(
     readText: ReadText = readFromDisk
 ): Release {
     const problems: string[] = []
+    // Helm parses each --set into the values that the user layers below merge to. Chart defaults stay out of them.
+    let below: Record<string, unknown> = {}
     const userLayers = spec.layers.flatMap((source) => {
-        const layer = loadLayer(source, problems, readText)
-        return layer === undefined ? [] : [layer]
+        const layer = loadLayer(source, problems, readText, below)
+        if (layer === undefined) return []
+        if (isPlainMap(layer.data)) below = mergeMaps(below, layer.data)
+        return [layer]
     })
     let trace = coalesce([...chart.layers, ...userLayers])
     const disabled = new Set(
@@ -84,7 +89,12 @@ export function buildRelease(
     }
 }
 
-function loadLayer(source: LayerSource, problems: string[], readText: ReadText): Layer | undefined {
+function loadLayer(
+    source: LayerSource,
+    problems: string[],
+    readText: ReadText,
+    below: Record<string, unknown>
+): Layer | undefined {
     switch (source.kind) {
         case "file": {
             if (source.fsPath === undefined || !existsSync(source.fsPath)) {
@@ -133,9 +143,9 @@ function loadLayer(source: LayerSource, problems: string[], readText: ReadText):
                 }
                 return [{ ...parameter, value: readText(parameter.file), forceString: true }]
             })
-            const { data, unsupported } = parametersData(parameters)
-            for (const { name, reason } of unsupported)
-                problems.push(`${source.label}: ${name} ${reason}, which the trace leaves out`)
+            const { data, refused } = parametersData(parameters, below)
+            for (const { name, reason } of refused)
+                problems.push(`${source.label}: Helm refuses ${name} (${reason})`)
             return {
                 kind: "parameters",
                 label: source.label,
