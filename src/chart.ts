@@ -107,11 +107,13 @@ export async function chartDir(
     ref: ChartRef,
     cacheDir: string,
     helmPath: string,
-    log: Log = SILENT
+    log: Log = SILENT,
+    onDownload?: OnDownload
 ): Promise<string> {
     if (ref.kind === "directory") return ref.dir
     if (ref.kind === "unresolved") throw new Error(ref.reason)
-    if (!EXACT_VERSION.test(ref.version)) return rangeChartDir(ref, cacheDir, helmPath, log)
+    if (!EXACT_VERSION.test(ref.version))
+        return rangeChartDir(ref, cacheDir, helmPath, log, onDownload)
     const target = versionFolder(cacheDir, ref)
     const chartFolder = join(target, ref.chart)
     if (existsSync(join(chartFolder, "Chart.yaml"))) return chartFolder
@@ -123,7 +125,9 @@ export async function chartDir(
         )
     let pull = pulls.get(target)
     if (pull === undefined) {
-        pull = loggedPull(ref, target, helmPath, log).finally(() => pulls.delete(target))
+        pull = loggedPull(ref, target, helmPath, log, onDownload).finally(() =>
+            pulls.delete(target)
+        )
         pulls.set(target, pull)
     }
     await pull
@@ -131,6 +135,9 @@ export async function chartDir(
 }
 
 type RepositoryChart = { repoURL: string; chart: string; version: string }
+
+/** Gets each call of `helm pull` with the chart and its version, such as `web 1.2.0`. A chart in the cache or a remembered failure calls none. */
+export type OnDownload = (chart: string, download: Promise<unknown>) => void
 
 /** The folder that holds the download of one version of a chart, or of a range in the cache from before ranges resolved. */
 function versionFolder(cacheDir: string, ref: RepositoryChart): string {
@@ -156,7 +163,8 @@ async function rangeChartDir(
     ref: RepositoryChart,
     cacheDir: string,
     helmPath: string,
-    log: Log
+    log: Log,
+    onDownload: OnDownload | undefined
 ): Promise<string> {
     const target = rangeFolder(cacheDir, ref)
     readResolutions(cacheDir)
@@ -182,7 +190,9 @@ async function rangeChartDir(
     }
     let resolve = resolving.get(target)
     if (resolve === undefined) {
-        resolve = resolveRange(ref, target, helmPath, log).finally(() => resolving.delete(target))
+        resolve = resolveRange(ref, target, helmPath, log, onDownload).finally(() =>
+            resolving.delete(target)
+        )
         resolving.set(target, resolve)
     }
     try {
@@ -198,9 +208,10 @@ async function resolveRange(
     ref: RepositoryChart,
     target: string,
     helmPath: string,
-    log: Log
+    log: Log,
+    onDownload: OnDownload | undefined
 ): Promise<string> {
-    await loggedPull(ref, target, helmPath, log)
+    await loggedPull(ref, target, helmPath, log, onDownload)
     const cacheDir = dirname(target)
     const version = String(chartMeta(join(target, ref.chart)).version ?? "")
     moveToVersionFolder(target, cacheDir, { ...ref, version })
@@ -268,14 +279,17 @@ async function loggedPull(
     ref: { repoURL: string; chart: string; version: string },
     target: string,
     helmPath: string,
-    log: Log
+    log: Log,
+    onDownload: OnDownload | undefined
 ): Promise<string> {
     const cacheDir = dirname(target)
     const name = `${ref.chart} ${ref.version}`
     const started = Date.now()
     log.info(`Pulling ${name} from ${ref.repoURL}`)
     try {
-        const dir = await pullChart(ref, target, helmPath)
+        const pull = pullChart(ref, target, helmPath)
+        onDownload?.(name.trim(), pull)
+        const dir = await pull
         log.info(`Pulled ${name} in ${durationSince(started)}`)
         if (failedPulls.delete(target)) writeFailures(cacheDir)
         return dir

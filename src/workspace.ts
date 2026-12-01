@@ -9,7 +9,7 @@ import {
     readApplications,
     type ReleaseSpec
 } from "./argo"
-import { chartDir, loadChart } from "./chart"
+import { chartDir, loadChart, type OnDownload } from "./chart"
 import type { LoadedChart } from "./chart"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle } from "./hints"
@@ -553,9 +553,10 @@ export async function loadRelease(
     helmPath: string,
     readText: ReadText = readFromDisk,
     charts: Map<string, LoadedChart> = new Map(),
-    log: Log = SILENT
+    log: Log = SILENT,
+    onDownload?: OnDownload
 ): Promise<Release> {
-    const dir = await chartDir(spec.chart, join(cacheDir, "charts"), helmPath, log)
+    const dir = await chartDir(spec.chart, join(cacheDir, "charts"), helmPath, log, onDownload)
     let chart = charts.get(dir)
     if (chart === undefined) {
         const started = Date.now()
@@ -651,7 +652,15 @@ export async function discover(
     const visit = async (spec: ReleaseSpec, depth: number): Promise<ReleaseSpec[]> => {
         let release: Release
         try {
-            release = await loadRelease(spec, cacheDir, helmPath, readText, charts, options.log)
+            release = await loadRelease(
+                spec,
+                cacheDir,
+                helmPath,
+                readText,
+                charts,
+                options.log,
+                (name, download) => track({ kind: "download", name }, download)
+            )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
             discovery.failures.push({ spec, reason: firstLine(error) })

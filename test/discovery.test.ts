@@ -571,6 +571,56 @@ spec:
         expect(published.release).toBeUndefined()
         expect(published.failure).toBeDefined()
     })
+
+    describe("the downloads that discovery reports", () => {
+        /** A helm whose `pull` writes a chart `web` 1.0.0 into the folder after `--untardir`. */
+        const pullingHelm = join(root, "pulling-helm")
+        writeFileSync(
+            pullingHelm,
+            [
+                "#!/usr/bin/env bash",
+                'while [ $# -gt 0 ]; do [ "$1" = --untardir ] && dir="$2"; shift; done',
+                'mkdir -p "$dir/web"',
+                "printf 'apiVersion: v2\\nname: web\\nversion: 1.0.0\\n' > \"$dir/web/Chart.yaml\"",
+                ""
+            ].join("\n"),
+            { mode: 0o755 }
+        )
+        const reported = async (dir: string, helmPath: string) => {
+            const events: string[] = []
+            await discover([dir], join(dir, "cache"), helmPath, {
+                onActivity: (activity, phase) =>
+                    events.push(`${phase} ${activity.kind} ${activity.name}`)
+            })
+            return events
+        }
+
+        it("reports a download around the pull and nothing once the chart sits in the cache", async () => {
+            const { dir } = workspace(
+                "download-reported",
+                "registry.example.com/charts",
+                "https://git.example.com/team/web.git"
+            )
+            expect(await reported(dir, pullingHelm)).toEqual([
+                "start download web 1.0.0",
+                "end download web 1.0.0"
+            ])
+            expect(await reported(dir, pullingHelm)).toEqual([])
+        })
+
+        it("reports a failed download once and nothing while the failure holds", async () => {
+            const { dir } = workspace(
+                "download-failed",
+                "registry.example.com/charts",
+                "https://git.example.com/team/web.git"
+            )
+            expect(await reported(dir, "false")).toEqual([
+                "start download web 1.0.0",
+                "end download web 1.0.0"
+            ])
+            expect(await reported(dir, "false")).toEqual([])
+        })
+    })
 })
 
 describe("publishedBy", () => {

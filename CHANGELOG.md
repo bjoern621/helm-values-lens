@@ -16,7 +16,8 @@
 
 ### Changed
 
-- While a chart renders to find the Argo CD Applications in its output, the status bar names its release and how many releases it read, such as `Rendering platform (+1) · 3/7 releases`. The tooltip lists each running render with its time (showed `Reading releases 3/7` throughout).
+- The status bar names the chart that downloads or the release that renders while the extension reads the releases, such as `Downloading web 1.2.0 (+2) · 12/40 releases` (showed `Reading releases 12/40` throughout).
+- The tooltip of the status bar lists each running download and render with its time.
 - A render of `helm template` survives an update of the extension and serves every window that holds the release, a window without a folder included (rendered every release again after each update and once per workspace).
 - A relative path in the settings of a `.code-workspace` file starts from the folder of that file, as the `folders` of that file do (started from the first workspace folder, which `${workspaceFolder}/` in front of the path keeps).
 - In a workspace of several folders, `Add Release from a Chart and Values Files` writes each path from `${workspaceFolder:name}`.
