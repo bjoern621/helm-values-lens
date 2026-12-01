@@ -596,6 +596,28 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("fills .Release.KubeContext from helmDefaults where the release sets none", () => {
+        const text = [
+            "helmDefaults:",
+            "  kubeContext: staging",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    valuesTemplate:",
+            "      - context: '{{ .Release.KubeContext }}'",
+            "  - name: api",
+            "    chart: ../../charts/dump",
+            "    kubeContext: production",
+            "    valuesTemplate:",
+            "      - context: '{{ .Release.KubeContext }}'"
+        ].join("\n")
+        const specs = readText(readHelmfile, HELMFILE_CONDITIONS, text)
+        expect(specs.map((spec) => spec.layers[0])).toMatchObject([
+            { data: { context: "staging" } },
+            { data: { context: "production" } }
+        ])
+    })
+
     it("names the environment variable of each entry of the legacy env field", () => {
         const text = [
             "releases:",

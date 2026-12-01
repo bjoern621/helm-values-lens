@@ -381,6 +381,8 @@ interface State {
     unread: UnreadAction[]
     repositories: Map<string, Repository>
     missingFileHandler: string | undefined
+    /** `helmDefaults.kubeContext`, which a release without a `kubeContext` of its own takes. */
+    kubeContext: string | undefined
     commonLabels: Record<string, string>
     /** The entries of `templates:` by name, a later part or the part after a base winning. */
     templates: Map<string, Placed>
@@ -454,6 +456,7 @@ function statePass(
         unread: [],
         repositories: new Map(),
         missingFileHandler: undefined,
+        kubeContext: undefined,
         commonLabels: {},
         templates: new Map(),
         defaultInherit: [],
@@ -793,6 +796,8 @@ function partContent(
             })
         }
         state.missingFileHandler = stringAt(root, "missingFileHandler") ?? state.missingFileHandler
+        state.kubeContext =
+            stringAt(mapAt(root, "helmDefaults"), "kubeContext") ?? state.kubeContext
         const labels = nodeAt(root, "commonLabels")
         if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels.toJSON()))
         for (const pair of mapAt(root, "templates")?.items ?? []) {
@@ -1094,7 +1099,7 @@ function releaseFields(state: State, sources: Source[]): ReleaseFields {
         },
         Chart: chart,
         ChartVersion: stringOf(sources, "version") ?? "",
-        KubeContext: stringOf(sources, "kubeContext") ?? ""
+        KubeContext: stringOf(sources, "kubeContext") ?? state.kubeContext ?? ""
     }
     for (let pass = 0; pass < RELEASE_PASSES_MAX_COUNT; pass++) {
         const data = releaseData(state, fields)

@@ -57,6 +57,7 @@
 - A Helmfile values path with a glob, such as `values/web*.yaml`, reads the file that it matches (warned that the file does not exist).
 - A Helmfile glob under the `values` of an environment reads each file that it matches (left the environment values unread).
 - A Helmfile values glob of a release that matches several files shows a problem, as Helmfile refuses it.
+- A Helmfile values template that reads `.Release.KubeContext` gets `helmDefaults.kubeContext` where the release sets none, as Helmfile fills it (got an empty text).
 - An entry of the legacy Helmfile field `env` shows up as a layer that names its environment variable, such as `IMAGE_TAG`, which the trace leaves out (left the entry out without a word).
 - A Helmfile `set` entry in a state file without `.gotmpl` passes `{{ }}` as written, as Helmfile does (rendered it).
 - The problem of a Helmfile layer that the trace leaves out names why, such as "which reads the environment variable REGION" or "which fails, since nothing sets .Values.region".
