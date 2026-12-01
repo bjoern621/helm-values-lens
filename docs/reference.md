@@ -60,6 +60,9 @@ While it reads or renders, the status bar counts the releases done, such as `Rea
 The output channel `Helm Values Lens` logs each step with its time: the releases read, each chart download and the renders, with how long each took.
 To see each chart read and each render as well, run `Developer: Set Log Level` and pick `Debug` for `Helm Values Lens`.
 
+Without helm, the hints of a chart in the workspace still work.
+A remote chart and the rendered manifests need helm: a message then offers to install it or to set `helmValuesLens.helmPath`.
+
 A chart download that failed, such as one from a registry out of reach, fails again without a new try for an hour, across restarts of VS Code.
 To try every failed download again, run `Reload Releases`.
 

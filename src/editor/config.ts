@@ -10,6 +10,8 @@ export const FOCUS_KEY = "helmValuesLens.focus"
 /** The focus value under which the hints show every release that reads a file. */
 export const ALL_RELEASES = "*"
 
+export const HELM_INSTALL_URL = "https://helm.sh/docs/intro/install/"
+
 export const REINDEX_DELAY_MS = 300
 export const RENDER_DELAY_MS = 800
 export const CHANGE_MESSAGE_DURATION_MS = 8000

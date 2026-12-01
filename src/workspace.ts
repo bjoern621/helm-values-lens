@@ -12,6 +12,7 @@ import {
 } from "./argo"
 import { chartDir, loadChart } from "./chart"
 import type { LoadedChart } from "./chart"
+import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { firstLine } from "./text"
@@ -487,6 +488,8 @@ export interface Discovery {
     rendered: Map<string, Rendered>
     renderErrors: Map<string, string>
     index: WorkspaceIndex
+    /** Whether a download or a render failed since `helmPath` names no program. */
+    helmMissing: boolean
 }
 
 /**
@@ -515,7 +518,8 @@ export async function discover(
         failures: [],
         rendered: new Map(),
         renderErrors: new Map(),
-        index
+        index,
+        helmMissing: false
     }
     const seen = new Set<string>()
     const progress = { done: 0, total: 0 }
@@ -535,6 +539,7 @@ export async function discover(
                 options.log
             )
         } catch (error) {
+            if (error instanceof HelmNotFoundError) discovery.helmMissing = true
             discovery.failures.push({ spec, reason: firstLine(error) })
             return []
         }
@@ -547,6 +552,7 @@ export async function discover(
         try {
             rendered ??= await cachedRender(release, helmPath, options.cache, options.log)
         } catch (error) {
+            if (error instanceof HelmNotFoundError) discovery.helmMissing = true
             discovery.renderErrors.set(spec.id, (error as Error).message)
             return []
         }

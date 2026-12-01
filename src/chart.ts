@@ -14,6 +14,7 @@ import { promisify } from "node:util"
 import { parse } from "yaml"
 import type { ChartRef } from "./argo"
 import type { Layer } from "./coalesce"
+import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { type ChartSchema, readSchema } from "./schema"
 import { type KeySite, parseValues, pathKey } from "./yamlPaths"
@@ -117,6 +118,11 @@ async function loggedPull(
         return dir
     } catch (error) {
         const { message } = error as Error
+        // Installing helm or fixing the setting has to work at once, without waiting for the retry.
+        if (error instanceof HelmNotFoundError) {
+            log.warn(message)
+            throw error
+        }
         failedPulls.set(target, { at: Date.now(), message })
         writeFailures(cacheDir)
         log.warn(
@@ -178,6 +184,7 @@ async function pullChart(
         await run(helmPath, args, { timeout: PULL_TIMEOUT_MS })
     } catch (error) {
         rmSync(partial, { recursive: true, force: true })
+        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
         const { stderr, killed } = error as { stderr?: string; killed?: boolean }
         const reason = killed
             ? `no answer within ${PULL_TIMEOUT_MS / 1000} s`

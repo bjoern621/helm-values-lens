@@ -70,8 +70,9 @@ Search for Helm Values Lens in the Extensions view or run:
 code --install-extension bjoern621.helm-values-lens
 ```
 
-`helm` must sit on your `PATH`.
+Remote charts and rendered manifests need `helm` on your `PATH`.
 Elsewhere, set its path in `helmValuesLens.helmPath`.
+The hints of a chart in your workspace work without it.
 
 ## Where it works
 

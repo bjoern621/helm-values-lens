@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { parse, stringify } from "yaml"
+import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import type { Release } from "./release"
 
 const run = promisify(execFile)
@@ -56,6 +57,7 @@ export async function renderRelease(
         })
         return { manifests: stdout, resources: resourcesOf(stdout) }
     } catch (error) {
+        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
         const stderr = (error as { stderr?: string }).stderr
         throw new Error(stderr?.trim() || String(error))
     } finally {

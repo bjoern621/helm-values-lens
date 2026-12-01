@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { join, sep } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
+import { HelmNotFoundError } from "../helmBinary"
 import { releaseTitle } from "../hints"
 import { durationSince } from "../log"
 import type { Release } from "../release"
@@ -11,6 +12,7 @@ import { countOf, firstLine } from "../text"
 import { discover, inBatches, indexWorkspaceInBackground, type WorkspaceIndex } from "../workspace"
 import {
     CHANGE_MESSAGE_DURATION_MS,
+    HELM_INSTALL_URL,
     readSettings,
     REINDEX_DELAY_MS,
     RENDER_DELAY_MS
@@ -36,6 +38,8 @@ export class Indexer implements vscode.Disposable {
     private readonly charts = new Map<string, LoadedChart>()
     /** The last walk over the workspace folders, which a reindex while typing reuses. A created or deleted file drops it. */
     private walk: { key: string; index: WorkspaceIndex } | undefined
+    /** The helm paths that the missing-helm message named, to show it once per path. */
+    private readonly warnedHelmPaths = new Set<string>()
 
     constructor(
         private readonly state: LensState,
@@ -113,6 +117,7 @@ export class Indexer implements vscode.Disposable {
                     CHANGE_MESSAGE_DURATION_MS
                 )
         } catch (error) {
+            if (error instanceof HelmNotFoundError) this.warnHelmMissing(helmPath)
             this.state.storeRenderError(id, (error as Error).message)
             this.output.warn(`${title}: helm template failed: ${firstLine(error)}`)
             if (announce)
@@ -154,6 +159,7 @@ export class Indexer implements vscode.Disposable {
             note(
                 `Read ${countOf(discovery.releases.length + discovery.failures.length, "release")} in ${durationSince(started)}`
             )
+            if (discovery.helmMissing) this.warnHelmMissing(settings.helmPath)
             this.state.replace(discovery)
             for (const [id, rendered] of discovery.rendered) {
                 const release = this.state.byId(id)
@@ -180,6 +186,29 @@ export class Indexer implements vscode.Disposable {
         const index = await indexWorkspaceInBackground(folders)
         this.walk = { key, index }
         return index
+    }
+
+    /** Tells once per helm path that helm did not start, with the way to install it or point the setting at it. */
+    private warnHelmMissing(helmPath: string): void {
+        if (this.warnedHelmPaths.has(helmPath)) return
+        this.warnedHelmPaths.add(helmPath)
+        const message = new HelmNotFoundError(helmPath).message
+        this.output.error(message)
+        void vscode.window
+            .showWarningMessage(
+                `${message} The hints work without it. Remote charts and rendered manifests need it.`,
+                "Install Helm",
+                "Open Settings"
+            )
+            .then((action) => {
+                if (action === "Install Helm")
+                    void vscode.env.openExternal(vscode.Uri.parse(HELM_INSTALL_URL))
+                if (action === "Open Settings")
+                    void vscode.commands.executeCommand(
+                        "workbench.action.openSettings",
+                        "helmValuesLens.helmPath"
+                    )
+            })
     }
 
     private renderedSoFar(): Map<string, Rendered> {

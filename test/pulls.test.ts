@@ -42,9 +42,18 @@ describe("a failed chart download", () => {
         const chart = await freshChartModule()
         chart.forgetFailedPulls(cacheDir)
         expect(existsSync(join(cacheDir, "failed-pulls.json"))).toBe(false)
-        const error = await chart.chartDir(ref, cacheDir, "no-such-helm").catch((e: Error) => e)
+        const error = await chart.chartDir(ref, cacheDir, FAILING_HELM).catch((e: Error) => e)
         expect(String(error)).toContain("did not download")
         expect(String(error)).not.toContain("Last try")
+    })
+
+    it("keeps no failure where helm is missing, so that installing it helps at once", async () => {
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        await expect(chart.chartDir(ref, cacheDir, "no-such-helm")).rejects.toThrow(
+            'No helm binary at "no-such-helm"'
+        )
+        expect(existsSync(join(cacheDir, "failed-pulls.json"))).toBe(false)
     })
 
     it("writes the start and the failure of the download to the log", async () => {

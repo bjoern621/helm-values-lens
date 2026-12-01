@@ -6,6 +6,8 @@
 
 - The search for releases runs in the background (froze the window in a workspace of many folders).
 - Typing reuses the last search for releases until a file gets created or deleted (searched every folder again on each pause).
+- A missing helm binary shows one message with buttons to install Helm or open `helmValuesLens.helmPath` (each release showed `spawn helm ENOENT`).
+- A remote chart downloads as soon as helm works (waited an hour after a missing helm).
 - The release pickers say why they hold no release and offer to add one (opened empty).
 - On Windows, adding a release lists the values files near the chart first.
 - On Windows, a refused rename names the chart that holds the key.
