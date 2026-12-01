@@ -124,6 +124,11 @@ describe("an unknown key", () => {
         ])
     })
 
+    it("gets quoted where helm would read the new name as a boolean", () => {
+        const text = "tracing:\n  enable: true\n"
+        expect(renameKeyEdit(text, ["tracing", "enable"], "on")?.text).toBe('"on"')
+    })
+
     it("gets renamed in place", () => {
         const text = "image:\n  tga: v2 # pinned\n"
         expect(apply(text, [renameKeyEdit(text, ["image", "tga"], "tag")!])).toBe(
@@ -190,6 +195,12 @@ describe("a key that the chart of some release ignores", () => {
         )
         expect(apply(text, [insertKeyEdit(text, ["service", "port"], 80)!])).toBe(
             "image:\n    tag: v1\nservice:\n    port: 80\n"
+        )
+    })
+
+    it("quotes a string that helm would read as a boolean", () => {
+        expect(insertKeyEdit("", ["sidecar", "mode"], "off")?.text).toBe(
+            'sidecar:\n  mode: "off"\n'
         )
     })
 

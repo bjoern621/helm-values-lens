@@ -28,6 +28,7 @@
 - A Flux HelmRelease without `metadata` or `spec` shows a warning on its `kind`, such as `HelmRelease web sets no spec` (showed nothing).
 - A kustomize `helmCharts` entry that holds no map, or a `helmCharts` that holds no list, shows a warning on it (showed nothing).
 - A plain `off`, `on`, `yes`, `no`, `y` or `n` in a values file shows as a boolean in the hints and the trace, the way Helm reads it (showed the text).
+- A quick fix that moves or renames a key, and a value completion, quote a string such as `"off"` that Helm would read as a boolean (wrote it bare).
 - The render keeps a string `"off"`, `"on"`, `"yes"` or `"no"` from inline values, `valuesObject` or Flux `values` a string (turned it into a boolean).
 - An ApplicationSet that yields fewer Applications than it describes shows why, as a warning on the generator or on the name of the set, such as `ApplicationSet previews, generator 0: the pullRequest generator reads state outside the workspace` (showed nothing, in the editor and in the output).
 - An ApplicationSet generator with a `selector` shows a release for each parameter set that the selector matches, inside a matrix as well (showed no release).

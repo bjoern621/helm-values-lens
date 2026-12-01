@@ -18,7 +18,8 @@
                 }
             }
         },
-        "resources": { "$ref": "#/definitions/resources" }
+        "resources": { "$ref": "#/definitions/resources" },
+        "tracing": { "enum": ["on", "off"] }
     },
     "definitions": {
         "resources": {

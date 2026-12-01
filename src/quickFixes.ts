@@ -2,7 +2,14 @@ import { isMap, isScalar, type Node, type Pair, parseDocument, stringify, type Y
 import { coalesce, isPlainMap, type Layer, sameValue, settingOf, valueAt } from "./coalesce"
 import { type SettingSite, settingSites, siteEnd } from "./hints"
 import { chartDefault, isUnknownKey, knownKeys, type Release } from "./release"
-import { type Offset, pathKey, type Position, splitPathKey, type ValuePath } from "./yamlPaths"
+import {
+    helmYaml,
+    type Offset,
+    pathKey,
+    type Position,
+    splitPathKey,
+    type ValuePath
+} from "./yamlPaths"
 import { sameFile } from "./paths"
 
 /** Replaces the text between two offsets of a document. */
@@ -315,7 +322,7 @@ function distance(a: string, b: string): number {
  * Undefined where a path sits in a flow map, such as `{a: 1}`, or nowhere in the text.
  */
 export function removeKeysEdits(text: string, paths: readonly ValuePath[]): TextEdit[] | undefined {
-    const document = parseDocument(text)
+    const document = parseDocument(text, helmYaml)
     if (!isMap(document.contents)) return undefined
     const wanted = new Set(paths.map(pathKey))
     const found = new Set<string>()
@@ -377,7 +384,7 @@ function pairLines(text: string, pair: Pair): { start: number; end: number } | u
 
 /** The edit that renames the key at `path`, quoting a name that YAML would read otherwise. */
 export function renameKeyEdit(text: string, path: ValuePath, name: string): TextEdit | undefined {
-    const document = parseDocument(text)
+    const document = parseDocument(text, helmYaml)
     let node: unknown = document.contents
     let pair: Pair | undefined
     for (const segment of path) {
@@ -387,7 +394,7 @@ export function renameKeyEdit(text: string, path: ValuePath, name: string): Text
         node = pair.value
     }
     if (pair === undefined || !isScalar(pair.key) || !pair.key.range) return undefined
-    const plain = /^[A-Za-z_][\w.-]*$/.test(name)
+    const plain = /^[A-Za-z_][\w.-]*$/.test(name) && stringify(name, helmYaml) === `${name}\n`
     return {
         start: pair.key.range[0],
         end: pair.key.range[1],
@@ -401,7 +408,7 @@ export function renameKeyEdit(text: string, path: ValuePath, name: string): Text
  * Undefined where the text sets the path or puts something other than a block map at one of its parents.
  */
 export function insertKeyEdit(text: string, path: ValuePath, value: unknown): TextEdit | undefined {
-    const document = parseDocument(text)
+    const document = parseDocument(text, helmYaml)
     let map: unknown = document.contents
     if (map !== null && !isMap(map)) return undefined
     let depth = 0
@@ -427,7 +434,7 @@ export function insertKeyEdit(text: string, path: ValuePath, value: unknown): Te
         indent = last.key.range[0] - (text.lastIndexOf("\n", last.key.range[0] - 1) + 1)
     }
     const unit = depth > 0 ? Math.max(1, Math.round(indent / depth)) : indentUnit(text)
-    const lines = stringify(nested, { indent: unit })
+    const lines = stringify(nested, { ...helmYaml, indent: unit })
         .split("\n")
         .filter((line) => line !== "")
         .map((line) => " ".repeat(indent) + line)

@@ -5,7 +5,7 @@ import { codeSpan, markdownText, schemaMarkdown } from "./markdown"
 import { valuesRegion } from "./quickFixes"
 import { type KnownKey, knownKeys, type Release } from "./release"
 import { schemaField } from "./schema"
-import { dottedPath, type Position, type ValuePath } from "./yamlPaths"
+import { dottedPath, helmYaml, type Position, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
 
 /** What a completed key takes after its colon: a nested map, a list or a scalar on the same line. */
@@ -140,7 +140,7 @@ function valueCompletions(release: Release, parent: ValuePath, key: KnownKey): R
         const label = typeof value === "string" ? value : JSON.stringify(value)
         if (seen.has(label)) return []
         seen.add(label)
-        const text = stringify(value, { lineWidth: 0 }).trimEnd()
+        const text = stringify(value, { ...helmYaml, lineWidth: 0 }).trimEnd()
         const path = [...parent, key.name]
         return [{ kind: "value", label, text, path, shape: "scalar", detail, documentation }]
     })

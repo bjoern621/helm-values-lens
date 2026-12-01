@@ -89,6 +89,11 @@ describe("value completion", () => {
         expect(tag).toMatchObject({ label: "1.0", text: '"1.0"' })
     })
 
+    it("quotes a string that helm would read as a boolean", () => {
+        const found = suggest("tracing: ‸")
+        expect(found.map((c) => c.text)).toEqual(['"on"', '"off"'])
+    })
+
     it("offers true and false for a boolean default", () => {
         expect(labels(suggest("legacy:\n  enabled: ‸"))).toEqual(["false", "true"])
     })
