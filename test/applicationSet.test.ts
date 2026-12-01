@@ -404,14 +404,14 @@ ${template("{{name}}", "charts/app")}`)
     - list:
         elements:
           - name: one
-${template("{{ .name }}", '{{ printf \\"charts/%s\\" .name }}')}`)
+${template("{{ .name }}", "charts/{{ .name | sha256sum }}")}`)
         expect(reading.releases).toHaveLength(1)
         expect(reading.releases[0]).toMatchObject({
             name: "one",
             layers: [],
             chart: {
                 kind: "unresolved",
-                reason: expect.stringContaining("the reader does not know the function printf")
+                reason: expect.stringContaining("the reader does not know the function sha256sum")
             }
         })
     })
@@ -460,15 +460,203 @@ ${template("{{ .name }}", "charts/app", "\n      labels:\n        team: '{{ .tea
 ${template("{{name}}-{{unknown}}", "charts/app")}`)
         expect(reading.releases[0]?.name).toBe("one-{{unknown}}")
     })
+})
 
-    it("skips an ApplicationSet with a templatePatch", () => {
-        const reading = readText(`${header}  templatePatch: "spec: {}"
+describe("a templatePatch", () => {
+    const fsPath = join(import.meta.dirname, "workspaces/patch/applicationsets.yaml")
+    const file = { fsPath, text: readFileSync(fsPath, "utf8") }
+    const context = { files: [], checkoutOf: fixtureCheckout }
+    const reading = readApplicationSetsWithSkips(file, context)
+    const byName = new Map(reading.releases.map((release) => [release.name, release]))
+
+    it("replaces valueFiles with the list that the patch renders for each element", () => {
+        expect(reading.skips).toEqual([])
+        expect(reading.releases.map((release) => release.name)).toEqual([
+            "web-prod",
+            "web-staging",
+            "api-prod"
+        ])
+        expect(labels(byName.get("web-prod")!)).toEqual([
+            "values-base.yaml",
+            "values.yaml",
+            "helm.parameters"
+        ])
+        expect(labels(byName.get("web-staging")!)).toEqual(["values.yaml", "helm.parameters"])
+        expect(layer(byName.get("web-staging")!, "file").fsPath).toBe(join(CHART, "values.yaml"))
+    })
+
+    it("keeps the fields of the template that the patch leaves out", () => {
+        expect(parameterValues(byName.get("web-staging")!)).toEqual({ cluster: "staging" })
+    })
+
+    it("merges the keys that toYaml adds into valuesObject and keeps the sites of the template", () => {
+        const values = layer(byName.get("api-prod")!, "object")
+        expect(values.data).toEqual({
+            image: { tag: "stable" },
+            ingress: { host: "api.example.com" },
+            replicas: 3
+        })
+        expect(values.sites.get(pathKey(["image", "tag"]))?.key.line).toBe(
+            file.text.split("\n").findIndex((line) => line.includes("tag: stable"))
+        )
+        expect(values.sites.has(pathKey(["replicas"]))).toBe(false)
+    })
+
+    it("gives the same releases when it reads the file again", () => {
+        expect(readApplicationSetsWithSkips(file, context)).toEqual(reading)
+    })
+
+    it("deletes a key that the patch sets to null and replaces a map marked $patch: replace", () => {
+        const reading = readText(`${header}  templatePatch: |
+    spec:
+      source:
+        helm:
+          values: null
+          parameters:
+            - name: replicas
+              value: "2"
+      destination:
+        $patch: replace
+        namespace: patched
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{name}}", "charts/app")}`)
+        const [release] = reading.releases
+        expect(labels(release!)).toEqual(["helm.parameters"])
+        expect(release!.namespace).toBe("patched")
+    })
+
+    it("applies under fasttemplate, as Argo CD does", () => {
+        const reading = readText(`${header}  templatePatch: |
+    spec:
+      destination:
+        namespace: "{{name}}-patched"
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{name}}", "charts/app")}`)
+        expect(reading.releases[0]?.namespace).toBe("one-patched")
+    })
+
+    it("leaves out the Application where the patch merges a map inside valuesObject, as Argo CD refuses it", () => {
+        const reading = readText(`${header}  goTemplate: true
+  templatePatch: |
+    spec:
+      source:
+        helm:
+          valuesObject:
+            image:
+              tag: "{{ .name }}"
+  generators:
+    - list:
+        elements:
+          - name: one
+  template:
+    metadata:
+      name: "{{ .name }}"
+    spec:
+      destination:
+        namespace: demo
+      source:
+        repoURL: https://example.com/fixtures.git
+        path: charts/app
+        helm:
+          valuesObject:
+            image:
+              repository: web
+`)
+        expect(reading.releases).toEqual([])
+        expect(reading.skips).toEqual([
+            '/inline.yaml: ApplicationSet inline leaves out one, as Argo CD does: templatePatch merges image inside valuesObject, which Argo CD refuses with "unable to find api field in struct RawExtension"'
+        ])
+    })
+
+    it("leaves out the Application where the rendered patch does not parse", () => {
+        const reading = readText(`${header}  templatePatch: "spec: [a"
   generators:
     - list:
         elements:
           - name: one
 ${template("{{name}}", "charts/app")}`)
         expect(reading.releases).toEqual([])
-        expect(reading.skips[0]).toContain("templatePatch")
+        expect(reading.skips[0]).toMatch(
+            /^\/inline\.yaml: ApplicationSet inline leaves out one, as Argo CD does: templatePatch does not parse as YAML/
+        )
+    })
+
+    it("gives a release with an unresolved chart where the reader cannot render the patch", () => {
+        const reading = readText(`${header}  goTemplate: true
+  templatePatch: |
+    spec:
+      source:
+        path: {{ .name | sha256sum }}
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{ .name }}", "charts/app")}`)
+        expect(reading.releases[0]).toMatchObject({
+            name: "one",
+            chart: {
+                kind: "unresolved",
+                reason: "templatePatch: cannot evaluate the patch (the reader does not know the function sha256sum)"
+            }
+        })
+    })
+})
+
+describe("Go templates", () => {
+    const name = (expression: string, element: string) =>
+        readText(`${header}  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - ${element}
+${template(expression.replaceAll('"', '\\"'), "charts/app")}`).releases[0]?.name
+
+    it("takes the branch of if, else if and else that Go takes", () => {
+        const choice = '{{ if eq .env "prod" }}p{{ else if .canary }}c{{ else }}o{{ end }}'
+        expect(name(choice, "{ env: prod }")).toBe("p")
+        expect(name(choice, "{ env: dev, canary: true }")).toBe("c")
+        expect(name(choice, "{ env: dev }")).toBe("o")
+    })
+
+    it("ranges over a map in key order with two variables and over a missing key zero times", () => {
+        expect(
+            name(
+                "{{ range $k, $v := .tiers }}{{ $k }}{{ $v }}{{ end }}",
+                "{ tiers: { b: 2, a: 1 } }"
+            )
+        ).toBe("a1b2")
+        expect(name("x{{ range .missing }}y{{ else }}z{{ end }}", "{ env: dev }")).toBe("xz")
+    })
+
+    it("rebinds the dot in with and range and reads $ for the parameters", () => {
+        expect(
+            name(
+                "{{ with .app }}{{ .name }}-{{ $.env }}{{ end }}",
+                "{ env: dev, app: { name: web } }"
+            )
+        ).toBe("web-dev")
+        expect(
+            name("{{ range .apps }}{{ . }}{{ $.env }}{{ end }}", "{ env: x, apps: [a, b] }")
+        ).toBe("axbx")
+    })
+
+    it("declares and sets variables and evaluates parentheses, and, or and printf", () => {
+        expect(
+            name(
+                '{{ $n := .env }}{{ $n = printf "%s-%d" $n 2 }}{{ $n }}-{{ (index .apps 1) | upper }}-{{ and .env (or .none "y") }}',
+                "{ env: dev, apps: [a, b] }"
+            )
+        ).toBe("dev-2-B-y")
+    })
+
+    it("writes toJson with the keys in order and indents with nindent", () => {
+        expect(name("{{ .labels | toJson }}", "{ labels: { b: 1, a: x } }")).toBe('{"a":"x","b":1}')
+        expect(name('{{ "a" | nindent 2 | trim }}', "{ env: dev }")).toBe("a")
     })
 })

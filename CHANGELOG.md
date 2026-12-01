@@ -5,6 +5,7 @@
 ### Added
 
 - An ApplicationSet with a `clusters` generator shows a release for each cluster Secret in the workspace that its selector matches, plus `in-cluster` where Argo CD adds it (showed none).
+- An ApplicationSet with a `templatePatch` shows the value files and values that the patch sets for each element (showed no release).
 
 - An Argo CD Application whose `targetRevision` names another branch, tag or commit than its checkout holds shows a problem, such as `targetRevision v1.2.0 differs from the branch main checked out in web` (showed the values of the checkout as those of the release).
 

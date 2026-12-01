@@ -8,6 +8,8 @@ import {
     Pair,
     parse,
     parseAllDocuments,
+    parseDocument,
+    stringify,
     type Node,
     type YAMLMap,
     type YAMLSeq
@@ -97,9 +99,11 @@ export function readApplicationSetsWithSkips(
             reading.skips.push(`${fsPath}: ApplicationSet ${setName} has no template.metadata.name`)
             continue
         }
-        if (spec.has("templatePatch")) {
+        const patchNode = spec.get("templatePatch", true)
+        const patch = isScalar(patchNode) ? String(patchNode.value ?? "") : undefined
+        if (patchNode !== undefined && patch === undefined) {
             reading.skips.push(
-                `${fsPath}: ApplicationSet ${setName} sets templatePatch, which the reader does not apply`
+                `${fsPath}: ApplicationSet ${setName} sets a templatePatch that holds no text`
             )
             continue
         }
@@ -125,18 +129,18 @@ export function readApplicationSetsWithSkips(
             }
             for (const note of notes) reading.skips.push(prefix + note)
         }
-        const appLine = nameNode.range ? at(nameNode.range[0]).line : 0
+        const set: TemplateSet = {
+            name: setName,
+            template,
+            patch,
+            mode,
+            appLine: nameNode.range ? at(nameNode.range[0]).line : 0,
+            at,
+            skips: reading.skips
+        }
         const ids = new Set<string>()
         for (const params of paramSets) {
-            for (const release of generatedReleases(
-                file,
-                context,
-                template,
-                params,
-                mode,
-                appLine,
-                at
-            )) {
+            for (const release of generatedReleases(file, context, set, params)) {
                 if (ids.has(release.id)) {
                     reading.skips.push(
                         `${fsPath}: ApplicationSet ${setName} generates ${release.name} twice, the reader keeps the first`
@@ -175,17 +179,39 @@ export function clearApplicationSetCache(): void {
 }
 
 /** Renders the template with one parameter set and reads each of its Helm sources. Empty for an Application without one. */
+/** What every Application of one ApplicationSet shares. */
+interface TemplateSet {
+    name: string
+    template: YAMLMap
+    /** The text of `templatePatch`, if the ApplicationSet sets one. */
+    patch: string | undefined
+    mode: Mode
+    appLine: number
+    at: (offset: number) => Position
+    skips: string[]
+}
+
 function generatedReleases(
     file: WorkspaceFile,
     context: SourceContext,
-    template: YAMLMap,
-    params: Params,
-    mode: Mode,
-    appLine: number,
-    at: (offset: number) => Position
+    set: TemplateSet,
+    params: Params
 ): ReleaseSpec[] {
+    const { mode, appLine, at } = set
     const failures: string[] = []
-    const rendered = renderNode(template, params, mode, [], failures)
+    let rendered = renderNode(set.template, params, mode, [], failures)
+    if (set.patch !== undefined) {
+        try {
+            rendered = patchedTemplate(rendered, set.patch, params, mode, failures)
+        } catch (error) {
+            if (!(error instanceof Skip)) throw error
+            const name = String(scalarAt(mapAt(rendered, "metadata"), "name") ?? "")
+            set.skips.push(
+                `${file.fsPath}: ApplicationSet ${set.name} leaves out ${name}, as Argo CD does: ${error.message}`
+            )
+            return []
+        }
+    }
     const metadata = mapAt(rendered, "metadata")
     const spec = mapAt(rendered, "spec")
     if (spec === undefined) return []
@@ -201,8 +227,11 @@ function generatedReleases(
         namespace:
             (scalarAt(mapAt(spec, "destination"), "namespace") as string | undefined) ?? undefined
     }
-    const decisive = failures.find((failure) =>
-        DECISIVE_FIELDS.some((field) => failure.startsWith(`template.${field}`))
+    // A patch that the reader cannot render may set any field.
+    const decisive = failures.find(
+        (failure) =>
+            failure.startsWith("templatePatch") ||
+            DECISIVE_FIELDS.some((field) => failure.startsWith(`template.${field}`))
     )
     if (decisive !== undefined)
         return [
@@ -291,6 +320,138 @@ function withItems<T extends YAMLMap | YAMLSeq>(node: T, items: unknown[]): T {
     const copy = shallowCopy(node)
     copy.items = items as T["items"]
     return copy
+}
+
+// Template patches
+
+/**
+ * Renders `templatePatch` with the parameters and merges it into the rendered template, as Argo CD applies it with a strategic merge patch.
+ * Argo CD applies the patch under fasttemplate as well, although its docs ask for `goTemplate: true`.
+ * A patch that the reader cannot render adds a failure and leaves the template as it stands.
+ * Throws a Skip where Argo CD fails the patch and leaves the Application out.
+ */
+function patchedTemplate(
+    template: YAMLMap,
+    patch: string,
+    params: Params,
+    mode: Mode,
+    failures: string[]
+): YAMLMap {
+    let text: string
+    try {
+        text = render(patch, params, mode)
+    } catch (error) {
+        if (!(error instanceof Unevaluable)) throw error
+        failures.push(`templatePatch: cannot evaluate the patch (${error.message})`)
+        return template
+    }
+    const document = parsedPatch(text)
+    if (document.errors.length > 0)
+        throw new Skip(`templatePatch does not parse as YAML (${document.errors[0]!.message})`)
+    const root = document.contents
+    if (root === null || isNull(root)) return template
+    if (!isMap(root)) throw new Skip("templatePatch holds no map")
+    return mergePatch(template, root, false)
+}
+
+const parsedPatches = new Map<string, ReturnType<typeof parseDocument>>()
+
+/**
+ * Parses a rendered patch once per text.
+ * Its nodes lose their ranges, since those point into the rendered text, which no file holds.
+ */
+function parsedPatch(text: string): ReturnType<typeof parseDocument> {
+    let document = parsedPatches.get(text)
+    if (document === undefined) {
+        document = parseDocument(text)
+        dropRanges(document.contents)
+        if (parsedPatches.size >= 1000) parsedPatches.clear()
+        parsedPatches.set(text, document)
+    }
+    return document
+}
+
+function dropRanges(node: unknown): void {
+    if (isScalar(node) || isMap(node) || isSeq(node)) node.range = undefined
+    if (isMap(node))
+        for (const pair of node.items) {
+            dropRanges(pair.key)
+            dropRanges(pair.value)
+        }
+    if (isSeq(node)) for (const item of node.items) dropRanges(item)
+}
+
+/**
+ * Merges a patch map into a map the way Kubernetes' strategic merge patch does for an Application.
+ * Two maps merge key by key. A null deletes its key.
+ * Every other value replaces the one before it, lists included.
+ * `$patch: replace` and `$patch: delete` replace or empty the map that holds them.
+ * Copies each map that changes. The template and the patch stay untouched.
+ */
+function mergePatch(original: YAMLMap, patch: YAMLMap, insideValuesObject: boolean): YAMLMap {
+    const directive = patch.get("$patch")
+    if (directive === "replace") return withoutDirectives(patch) as YAMLMap
+    if (directive === "delete") return withItems(original, [])
+    if (directive !== undefined)
+        throw new Skip(`templatePatch sets $patch: ${String(directive)}, which Kubernetes refuses`)
+    const items = [...original.items]
+    for (const pair of patch.items) {
+        const key = isScalar(pair.key) ? String(pair.key.value) : ""
+        if (key.startsWith("$"))
+            throw new Skip(`the reader does not apply the directive ${key} of templatePatch`)
+        const index = items.findIndex(
+            (item) => isScalar(item.key) && String(item.key.value) === key
+        )
+        if (isNull(pair.value)) {
+            if (index !== -1) items.splice(index, 1)
+            continue
+        }
+        const before = index === -1 ? undefined : items[index]!.value
+        if (
+            insideValuesObject &&
+            ((isMap(before) && isMap(pair.value)) || (isSeq(before) && isSeq(pair.value)))
+        )
+            // valuesObject holds raw JSON, for which the strategic merge patch finds no field to merge.
+            throw new Skip(
+                `templatePatch merges ${key} inside valuesObject, which Argo CD refuses with "unable to find api field in struct RawExtension"`
+            )
+        const value =
+            isMap(before) && isMap(pair.value)
+                ? mergePatch(before, pair.value, key === "valuesObject")
+                : withoutDirectives(pair.value)
+        if (index === -1 && value !== undefined) items.push(new Pair(pair.key, value))
+        else if (value !== undefined) items[index] = new Pair(items[index]!.key, value)
+        else if (index !== -1) items.splice(index, 1)
+    }
+    return withItems(original, items)
+}
+
+/** A patch value as Kubernetes adds it where the key is new: without null entries and `$patch` keys. A map with `$patch: delete` yields nothing. */
+function withoutDirectives(node: unknown): unknown {
+    if (isMap(node)) {
+        if (node.get("$patch") === "delete") return undefined
+        const items = node.items.flatMap((pair) => {
+            const key = isScalar(pair.key) ? String(pair.key.value) : ""
+            if (key === "$patch" || isNull(pair.value)) return []
+            const value = withoutDirectives(pair.value)
+            if (value === undefined) return []
+            return [value === pair.value ? pair : new Pair(pair.key, value)]
+        })
+        return withItems(node, items)
+    }
+    if (isSeq(node)) {
+        const items = node.items.flatMap((item) => {
+            if (isNull(item)) return []
+            const value = withoutDirectives(item)
+            return value === undefined ? [] : [value]
+        })
+        return withItems(node, items)
+    }
+    return node
+}
+
+function isNull(node: unknown): boolean {
+    return node === null || node === undefined || (isScalar(node) && node.value === null)
 }
 
 function render(text: string, params: Params, mode: Mode): string {
@@ -915,17 +1076,68 @@ function scalarAt(map: YAMLMap | undefined, key: string): unknown {
 // Go templates
 
 /**
- * Renders the subset of Go's text/template that ApplicationSets use for names and paths:
- * field chains (`.path.basename`), literals, pipelines and a few Sprig functions.
+ * Renders the subset of Go's text/template that ApplicationSets use:
+ * field chains (`.path.basename`), variables, literals, pipelines, parentheses, `if`, `range`, `with` and a set of Sprig functions.
  * A missing last key of a field chain prints `<no value>`. It throws under `missingKeyError`, as `missingkey=error` fails in Argo CD.
  * A missing key inside the chain, such as `a` of `.a.b`, throws either way, as Go does.
  */
 function renderGoTemplate(text: string, params: Params, missingKeyError: boolean): string {
-    let output = ""
+    const output: string[] = []
+    execute(parsedTemplate(text), { dot: params, vars: [["$", params]], missingKeyError }, output)
+    return output.join("")
+}
+
+const parsedTemplates = new Map<string, TemplateNode[]>()
+
+/** Parses a template once per text, since each pass renders the same scalars again. */
+function parsedTemplate(text: string): TemplateNode[] {
+    let nodes = parsedTemplates.get(text)
+    if (nodes === undefined) {
+        nodes = parseTemplate(text)
+        if (parsedTemplates.size >= 1000) parsedTemplates.clear()
+        parsedTemplates.set(text, nodes)
+    }
+    return nodes
+}
+
+type TemplateNode =
+    | { kind: "text"; text: string }
+    | { kind: "action"; pipe: Pipe }
+    | { kind: "if" | "with" | "range"; pipe: Pipe; body: TemplateNode[]; else: TemplateNode[] }
+
+interface Pipe {
+    /** The variables that `$x :=` or `$k, $v :=` declare, or that `$x =` sets. */
+    variables: string[]
+    assigns: boolean
+    commands: Operand[][]
+}
+
+type Operand =
+    | { kind: "field"; path: string[] }
+    | { kind: "variable"; name: string; path: string[] }
+    | { kind: "literal"; value: string | number | boolean | null }
+    | { kind: "function"; name: string }
+    | { kind: "group"; pipe: Pipe; path: string[] }
+
+interface Scope {
+    dot: unknown
+    /** The variables in scope, innermost last. `$` holds the parameters. */
+    vars: [string, unknown][]
+    missingKeyError: boolean
+}
+
+type Segment = { kind: "text"; text: string } | { kind: "action"; source: string }
+
+/** Splits a template into its text and its actions, with the blanks that `{{-` and `-}}` trim taken out. */
+function segments(text: string): Segment[] {
+    const parts: Segment[] = []
     let index = 0
     for (;;) {
         const open = text.indexOf("{{", index)
-        if (open === -1) return output + text.slice(index)
+        if (open === -1) {
+            parts.push({ kind: "text", text: text.slice(index) })
+            return parts
+        }
         let literal = text.slice(index, open)
         let start = open + 2
         if (text[start] === "-" && /\s/.test(text[start + 1] ?? "")) {
@@ -939,7 +1151,8 @@ function renderGoTemplate(text: string, params: Params, missingKeyError: boolean
             end = close - 1
             trimAfter = true
         }
-        output += literal + evaluateAction(text.slice(start, end).trim(), params, missingKeyError)
+        parts.push({ kind: "text", text: literal })
+        parts.push({ kind: "action", source: text.slice(start, end).trim() })
         index = close + 2
         if (trimAfter) while (/\s/.test(text[index] ?? "")) index++
     }
@@ -958,50 +1171,65 @@ function closingBraces(text: string, start: number): number {
     throw new Unevaluable("an action misses its closing }}")
 }
 
-type Token =
-    | { kind: "field"; path: string[] }
-    | { kind: "literal"; value: string | number | boolean }
-    | { kind: "name"; name: string }
-    | { kind: "pipe" }
+/** Keywords of text/template that the reader does not run. */
+const UNSUPPORTED_KEYWORDS = ["define", "template", "block", "break", "continue"]
 
-const KEYWORDS = [
-    "if",
-    "else",
-    "end",
-    "range",
-    "with",
-    "define",
-    "template",
-    "block",
-    "break",
-    "continue"
-]
-
-function evaluateAction(source: string, params: Params, missingKeyError: boolean): string {
-    if (/^\/\*[\s\S]*\*\/$/.test(source)) return ""
-    const commands: Token[][] = [[]]
-    for (const token of tokenize(source)) {
-        if (token.kind === "pipe") commands.push([])
-        else commands[commands.length - 1]!.push(token)
-    }
-    let value: unknown
-    commands.forEach((command, position) => {
-        const [head, ...rest] = command
-        if (head === undefined) throw new Unevaluable("an empty command")
-        const piped = position === 0 ? [] : [value]
-        if (head.kind === "name") {
-            value = callFunction(head.name, [
-                ...rest.map((token) => operand(token, params, missingKeyError)),
-                ...piped
-            ])
-            return
+function parseTemplate(text: string): TemplateNode[] {
+    const parts = segments(text)
+    let index = 0
+    type List = { nodes: TemplateNode[]; end: "end" | "else" | "eof"; elseRest: string }
+    const parseList = (): List => {
+        const nodes: TemplateNode[] = []
+        while (index < parts.length) {
+            const part = parts[index++]!
+            if (part.kind === "text") {
+                if (part.text !== "") nodes.push(part)
+                continue
+            }
+            if (/^\/\*[\s\S]*\*\/$/.test(part.source)) continue
+            const [, word = "", rest = ""] =
+                /^([a-z]+)(?![\w.])\s*([\s\S]*)$/.exec(part.source) ?? []
+            if (word === "end") return { nodes, end: "end", elseRest: "" }
+            if (word === "else") return { nodes, end: "else", elseRest: rest }
+            if (word === "if" || word === "with" || word === "range")
+                nodes.push(parseBlock(word, rest))
+            else if (UNSUPPORTED_KEYWORDS.includes(word))
+                throw new Unevaluable(`the reader does not run ${word}`)
+            else nodes.push({ kind: "action", pipe: parsePipe(part.source) })
         }
-        if (rest.length > 0 || piped.length > 0)
-            throw new Unevaluable(`${source} passes arguments to a value`)
-        value = operand(head, params, missingKeyError)
-    })
-    return printed(value)
+        return { nodes, end: "eof", elseRest: "" }
+    }
+    const parseBlock = (word: "if" | "with" | "range", source: string): TemplateNode => {
+        const pipe = parsePipe(source)
+        const body = parseList()
+        if (body.end === "eof") throw new Unevaluable(`${word} misses its end`)
+        let otherwise: TemplateNode[] = []
+        if (body.end === "else") {
+            // `else if` and `else with` open a block that shares the end of this one.
+            const [, chained, rest = ""] =
+                /^(if|with)(?![\w.])\s*([\s\S]*)$/.exec(body.elseRest) ?? []
+            if (chained === "if" || chained === "with") otherwise = [parseBlock(chained, rest)]
+            else if (body.elseRest !== "")
+                throw new Unevaluable(`the reader does not run else ${body.elseRest}`)
+            else {
+                const after = parseList()
+                if (after.end !== "end") throw new Unevaluable(`${word} misses its end`)
+                otherwise = after.nodes
+            }
+        }
+        return { kind: word, pipe, body: body.nodes, else: otherwise }
+    }
+    const list = parseList()
+    if (list.end !== "eof") throw new Unevaluable(`an ${list.end} without a block`)
+    return list.nodes
 }
+
+type Token =
+    | { kind: "field"; path: string[]; joined: boolean }
+    | { kind: "variable"; name: string; path: string[] }
+    | { kind: "literal"; value: string | number | boolean | null }
+    | { kind: "name"; name: string }
+    | { kind: "punct"; text: "|" | "(" | ")" | ":=" | "=" | "," }
 
 function tokenize(source: string): Token[] {
     const tokens: Token[] = []
@@ -1014,60 +1242,230 @@ function tokenize(source: string): Token[] {
             continue
         }
         let match: RegExpExecArray | null
-        if (rest.startsWith("|")) {
-            tokens.push({ kind: "pipe" })
-            index++
+        if ((match = /^(:=|[|(),=])/.exec(rest)) !== null) {
+            tokens.push({ kind: "punct", text: match[0] as ":=" })
         } else if ((match = /^"(?:[^"\\]|\\.)*"/.exec(rest)) !== null) {
             tokens.push({ kind: "literal", value: JSON.parse(match[0]) as string })
-            index += match[0].length
         } else if ((match = /^`[^`]*`/.exec(rest)) !== null) {
             tokens.push({ kind: "literal", value: match[0].slice(1, -1) })
-            index += match[0].length
-        } else if ((match = /^-?\d+(?![\w.])/.exec(rest)) !== null) {
+        } else if ((match = /^-?\d+(?:\.\d+)?(?![\w.])/.exec(rest)) !== null) {
             tokens.push({ kind: "literal", value: Number(match[0]) })
-            index += match[0].length
+        } else if ((match = /^\$(\w*)((?:\.[A-Za-z_]\w*)*)/.exec(rest)) !== null) {
+            const path = match[2] === "" ? [] : match[2]!.slice(1).split(".")
+            tokens.push({ kind: "variable", name: `$${match[1]}`, path })
         } else if ((match = /^(?:\.[A-Za-z_]\w*)+|^\./.exec(rest)) !== null) {
             const path = match[0] === "." ? [] : match[0].slice(1).split(".")
-            tokens.push({ kind: "field", path })
-            index += match[0].length
+            // A chain right after `)` reads a field of the group: `(index .a 0).name`.
+            tokens.push({ kind: "field", path, joined: index > 0 && source[index - 1] === ")" })
         } else if ((match = /^[A-Za-z_]\w*/.exec(rest)) !== null) {
             const name = match[0]
-            if (KEYWORDS.includes(name)) throw new Unevaluable(`the reader does not run ${name}`)
             if (name === "true" || name === "false")
                 tokens.push({ kind: "literal", value: name === "true" })
+            else if (name === "nil") tokens.push({ kind: "literal", value: null })
             else tokens.push({ kind: "name", name })
-            index += name.length
         } else {
             throw new Unevaluable(
                 `the reader does not take ${JSON.stringify(rest[0])} in an action`
             )
         }
+        index += match[0].length
     }
     return tokens
 }
 
-function operand(token: Token, params: Params, missingKeyError: boolean): unknown {
-    if (token.kind === "literal") return token.value
-    if (token.kind === "field") {
-        let value: unknown = params
-        token.path.forEach((segment, index) => {
-            if (!isObject(value)) throw new Unevaluable("a key is missing")
-            if (Object.hasOwn(value, segment)) value = value[segment]
-            else if (missingKeyError || index < token.path.length - 1)
-                throw new Unevaluable("a key is missing")
-            else value = undefined
-        })
-        return value
+function parsePipe(source: string): Pipe {
+    const tokens = tokenize(source)
+    let index = 0
+    const variables: string[] = []
+    let assigns = false
+    const declaration = tokens.findIndex(
+        (token) => token.kind === "punct" && (token.text === ":=" || token.text === "=")
+    )
+    if (declaration !== -1) {
+        for (const token of tokens.slice(0, declaration)) {
+            if (token.kind === "variable" && token.path.length === 0) variables.push(token.name)
+            else if (!(token.kind === "punct" && token.text === ",")) {
+                variables.length = 0
+                break
+            }
+        }
+        if (variables.length > 0) {
+            assigns = (tokens[declaration] as { text: string }).text === "="
+            index = declaration + 1
+        }
     }
-    if (token.kind === "name") return callFunction(token.name, [])
-    throw new Unevaluable("a pipe stands where a value belongs")
+    const pipe = (): Pipe => {
+        const commands: Operand[][] = [[]]
+        while (index < tokens.length) {
+            const token = tokens[index]!
+            if (token.kind === "punct" && token.text === ")") break
+            index++
+            const command = commands[commands.length - 1]!
+            if (token.kind === "punct" && token.text === "|") commands.push([])
+            else if (token.kind === "punct" && token.text === "(") {
+                const inner = pipe()
+                if (tokens[index]?.kind !== "punct") throw new Unevaluable("a ( misses its )")
+                index++
+                const next = tokens[index]
+                const path = next?.kind === "field" && next.joined ? next.path : []
+                if (path.length > 0) index++
+                command.push({ kind: "group", pipe: inner, path })
+            } else if (token.kind === "punct")
+                throw new Unevaluable(`the reader does not take ${token.text} here`)
+            else if (token.kind === "name") command.push({ kind: "function", name: token.name })
+            else if (token.kind === "field") command.push({ kind: "field", path: token.path })
+            else command.push(token)
+        }
+        if (commands.some((command) => command.length === 0))
+            throw new Unevaluable("an empty command")
+        return { variables: [], assigns: false, commands }
+    }
+    const result = pipe()
+    if (index < tokens.length) throw new Unevaluable("a ) without its (")
+    return { ...result, variables, assigns }
 }
 
-function callFunction(name: string, args: unknown[]): unknown {
+function execute(nodes: readonly TemplateNode[], scope: Scope, output: string[]): void {
+    for (const node of nodes) {
+        if (node.kind === "text") output.push(node.text)
+        else if (node.kind === "action") {
+            const value = evaluatePipe(node.pipe, scope)
+            if (node.pipe.variables.length === 0) output.push(printed(value))
+            else bind(node.pipe, [value], scope)
+        } else if (node.kind === "range") executeRange(node, scope, output)
+        else {
+            const depth = scope.vars.length
+            const value = evaluatePipe(node.pipe, scope)
+            bind(node.pipe, [value], scope)
+            const dot = node.kind === "with" ? value : scope.dot
+            if (truthy(value)) execute(node.body, { ...scope, dot }, output)
+            else execute(node.else, scope, output)
+            scope.vars.length = depth
+        }
+    }
+}
+
+function executeRange(
+    node: { pipe: Pipe; body: TemplateNode[]; else: TemplateNode[] },
+    scope: Scope,
+    output: string[]
+): void {
+    const value = evaluatePipe({ ...node.pipe, variables: [] }, scope)
+    let entries: [unknown, unknown][]
+    if (Array.isArray(value)) entries = value.map((item, index) => [index, item])
+    else if (isObject(value))
+        entries = Object.keys(value)
+            .sort(compareText)
+            .map((key) => [key, value[key]])
+    else if (typeof value === "number" && Number.isInteger(value))
+        entries = Array.from({ length: Math.max(value, 0) }, (_, index) => [index, index])
+    // Go ranges over a missing value zero times.
+    else if (value === undefined || value === null) entries = []
+    else throw new Unevaluable(`range cannot iterate over ${printedType(value)}`)
+    if (entries.length === 0) {
+        execute(node.else, scope, output)
+        return
+    }
+    for (const [key, item] of entries) {
+        const depth = scope.vars.length
+        const values = node.pipe.variables.length === 2 ? [key, item] : [item]
+        bind({ ...node.pipe, assigns: false }, values, scope)
+        execute(node.body, { ...scope, dot: item }, output)
+        scope.vars.length = depth
+    }
+}
+
+/** Declares or sets the variables of a pipe. */
+function bind(pipe: Pipe, values: unknown[], scope: Scope): void {
+    pipe.variables.forEach((name, position) => {
+        const value = values[position]
+        if (!pipe.assigns) {
+            scope.vars.push([name, value])
+            return
+        }
+        const slot = variable(scope, name)
+        if (slot === undefined) throw new Unevaluable(`${name} is not declared`)
+        slot[1] = value
+    })
+}
+
+/** The innermost variable of that name. */
+function variable(scope: Scope, name: string): [string, unknown] | undefined {
+    for (let index = scope.vars.length - 1; index >= 0; index--)
+        if (scope.vars[index]![0] === name) return scope.vars[index]
+    return undefined
+}
+
+function evaluatePipe(pipe: Pipe, scope: Scope): unknown {
+    let value: unknown
+    pipe.commands.forEach((command, position) => {
+        const [head, ...rest] = command
+        const piped = position === 0 ? [] : [() => value]
+        if (head!.kind === "function") {
+            const args = [...rest.map((operand) => () => evaluateOperand(operand, scope)), ...piped]
+            value = callFunction(head!.name, args)
+            return
+        }
+        if (rest.length > 0 || piped.length > 0)
+            throw new Unevaluable("an action passes arguments to a value")
+        value = evaluateOperand(head!, scope)
+    })
+    return value
+}
+
+function evaluateOperand(operand: Operand, scope: Scope): unknown {
+    switch (operand.kind) {
+        case "literal":
+            return operand.value
+        case "field":
+            return fieldOf(scope.dot, operand.path, scope.missingKeyError)
+        case "variable": {
+            const slot = variable(scope, operand.name)
+            if (slot === undefined) throw new Unevaluable(`${operand.name} is not declared`)
+            return fieldOf(slot[1], operand.path, scope.missingKeyError)
+        }
+        case "group":
+            return fieldOf(evaluatePipe(operand.pipe, scope), operand.path, scope.missingKeyError)
+        case "function":
+            return callFunction(operand.name, [])
+    }
+}
+
+function fieldOf(value: unknown, path: readonly string[], missingKeyError: boolean): unknown {
+    path.forEach((segment, index) => {
+        if (!isObject(value)) throw new Unevaluable("a key is missing")
+        if (Object.hasOwn(value, segment)) value = value[segment]
+        else if (missingKeyError || index < path.length - 1)
+            throw new Unevaluable("a key is missing")
+        else value = undefined
+    })
+    return value
+}
+
+/** Whether `if` and `with` take the branch: Go skips false, 0, "", a missing value and an empty list or map. */
+function truthy(value: unknown): boolean {
+    return !isEmpty(value)
+}
+
+/** Calls a function of text/template or Sprig. Each argument comes as a thunk, since `and` and `or` stop at the first value that decides. */
+function callFunction(name: string, thunks: (() => unknown)[]): unknown {
+    if (name === "and" || name === "or") {
+        let value: unknown
+        for (const thunk of thunks) {
+            value = thunk()
+            if (truthy(value) !== (name === "and")) return value
+        }
+        return value
+    }
+    const args = thunks.map((thunk) => thunk())
     // Go refuses a missing value as the argument of a function that takes a string.
     const text = (value: unknown): string => {
         if (value === undefined || value === null) throw new Unevaluable("a key is missing")
         return printed(value)
+    }
+    const number = (value: unknown): number => {
+        if (typeof value !== "number") throw new Unevaluable(`${name} takes numbers`)
+        return value
     }
     switch (name) {
         case "index": {
@@ -1091,6 +1489,81 @@ function callFunction(name: string, args: unknown[]): unknown {
             const [fallback, value] = args
             return isEmpty(value) ? fallback : value
         }
+        case "empty":
+            return isEmpty(args[0])
+        case "coalesce":
+            return args.find((value) => !isEmpty(value))
+        case "ternary":
+            return truthy(args[2]) ? args[0] : args[1]
+        case "not":
+            return !truthy(args[0])
+        case "eq":
+            return args.slice(1).some((value) => equal(args[0], value))
+        case "ne":
+            return !equal(args[0], args[1])
+        case "lt":
+        case "le":
+        case "gt":
+        case "ge":
+            return compare(name, args[0], args[1])
+        case "len": {
+            const [value] = args
+            if (typeof value === "string") return Buffer.byteLength(value)
+            if (Array.isArray(value)) return value.length
+            if (isObject(value)) return Object.keys(value).length
+            throw new Unevaluable(`len of ${printedType(value)}`)
+        }
+        case "list":
+            return args
+        case "dict": {
+            const map: Record<string, unknown> = {}
+            for (let index = 0; index < args.length; index += 2)
+                map[text(args[index])] = args[index + 1] ?? ""
+            return map
+        }
+        case "hasKey":
+            return isObject(args[0]) && Object.hasOwn(args[0], text(args[1]))
+        case "print":
+            return args
+                .map((value, index) =>
+                    index > 0 && typeof value !== "string" && typeof args[index - 1] !== "string"
+                        ? ` ${printed(value)}`
+                        : printed(value)
+                )
+                .join("")
+        case "printf":
+            return formatted(text(args[0]), args.slice(1))
+        case "toString":
+            return printed(args[0])
+        case "quote":
+            return args
+                .filter((value) => value !== undefined && value !== null)
+                .map((value) => JSON.stringify(printed(value)))
+                .join(" ")
+        case "squote":
+            return args
+                .filter((value) => value !== undefined && value !== null)
+                .map((value) => `'${printed(value)}'`)
+                .join(" ")
+        case "toJson":
+            return goJson(args[0])
+        case "toYaml":
+            return args[0] === undefined || args[0] === null
+                ? "null"
+                : stringify(args[0], { sortMapEntries: true }).replace(/\n$/, "")
+        case "indent":
+            return indented(number(args[0]), text(args[1]))
+        case "nindent":
+            return "\n" + indented(number(args[0]), text(args[1]))
+        case "join":
+            if (!Array.isArray(args[1])) throw new Unevaluable("join takes a list")
+            return args[1].map(printed).join(text(args[0]))
+        case "contains":
+            return text(args[1]).includes(text(args[0]))
+        case "hasPrefix":
+            return text(args[1]).startsWith(text(args[0]))
+        case "hasSuffix":
+            return text(args[1]).endsWith(text(args[0]))
         case "lower":
             return text(args[0]).toLowerCase()
         case "upper":
@@ -1120,6 +1593,57 @@ function callFunction(name: string, args: unknown[]): unknown {
         default:
             throw new Unevaluable(`the reader does not know the function ${name}`)
     }
+}
+
+/** Compares as Go's `eq` does: a missing value equals nothing but another missing value. */
+function equal(a: unknown, b: unknown): boolean {
+    if (a === undefined || a === null || b === undefined || b === null)
+        return (a ?? undefined) === (b ?? undefined)
+    if (typeof a === "object" || typeof b === "object")
+        throw new Unevaluable("eq cannot compare a list or a map")
+    return a === b
+}
+
+function compare(name: "lt" | "le" | "gt" | "ge", a: unknown, b: unknown): boolean {
+    if (!(typeof a === typeof b && (typeof a === "number" || typeof a === "string")))
+        throw new Unevaluable(`${name} compares two numbers or two texts`)
+    const order = (a as number | string) < (b as number | string) ? -1 : a === b ? 0 : 1
+    return { lt: order < 0, le: order <= 0, gt: order > 0, ge: order >= 0 }[name]
+}
+
+/** Sprig's `indent`: puts `width` blanks before each line. */
+function indented(width: number, text: string): string {
+    const pad = " ".repeat(width)
+    return pad + text.replaceAll("\n", "\n" + pad)
+}
+
+/** Formats as Go's `fmt.Sprintf` does for `%s`, `%d`, `%v`, `%q` and `%%`. */
+function formatted(format: string, args: unknown[]): string {
+    let next = 0
+    return format.replace(/%([%sdvq])/g, (_, verb: string) => {
+        if (verb === "%") return "%"
+        if (next >= args.length) return `%!${verb}(MISSING)`
+        const value = args[next++]
+        return verb === "q" ? JSON.stringify(printed(value)) : printed(value)
+    })
+}
+
+/** Writes JSON as Go's `encoding/json` does: map keys in order, `<`, `>` and `&` escaped. */
+function goJson(value: unknown): string {
+    const sorted = (data: unknown): unknown =>
+        Array.isArray(data)
+            ? data.map(sorted)
+            : isObject(data)
+              ? Object.fromEntries(
+                    Object.keys(data)
+                        .sort(compareText)
+                        .map((key) => [key, sorted(data[key])])
+                )
+              : data
+    return (JSON.stringify(sorted(value ?? null)) ?? "null")
+        .replaceAll("<", "\\u003c")
+        .replaceAll(">", "\\u003e")
+        .replaceAll("&", "\\u0026")
 }
 
 function isEmpty(value: unknown): boolean {

@@ -1,0 +1,85 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: web
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - cluster: prod
+            autoSync: true
+            prune: true
+            valueFiles:
+              - values-base.yaml
+              - values.yaml
+          - cluster: staging
+            valueFiles:
+              - values.yaml
+  template:
+    metadata:
+      name: "web-{{ .cluster }}"
+    spec:
+      project: default
+      source:
+        repoURL: https://example.com/fixtures.git
+        targetRevision: HEAD
+        path: charts/app
+        helm:
+          valueFiles:
+            - values-base.yaml
+          parameters:
+            - name: cluster
+              value: "{{ .cluster }}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: web
+  templatePatch: |
+    spec:
+      source:
+        helm:
+          valueFiles:
+          {{- range $valueFile := .valueFiles }}
+            - {{ $valueFile }}
+          {{- end }}
+    {{- if .autoSync }}
+      syncPolicy:
+        automated:
+          prune: {{ .prune }}
+    {{- end }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: api
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - env: prod
+            settings:
+              replicas: 3
+              ingress:
+                host: api.example.com
+  template:
+    metadata:
+      name: "api-{{ .env }}"
+    spec:
+      project: default
+      source:
+        repoURL: https://example.com/fixtures.git
+        path: charts/app
+        helm:
+          valuesObject:
+            image:
+              tag: stable
+      destination:
+        namespace: api
+  templatePatch: |
+    spec:
+      source:
+        helm:
+          valuesObject: {{- .settings | toYaml | nindent 12 }}
