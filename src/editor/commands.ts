@@ -3,7 +3,8 @@ import { basename, dirname, join, relative, sep } from "node:path"
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
 import type { Release } from "../release"
-import { addConfiguredRelease, ALL_RELEASES } from "./config"
+import { pathForSetting } from "../settingPaths"
+import { addConfiguredRelease, ALL_RELEASES, settingBases } from "./config"
 import { firstRoot, roots, where } from "./folders"
 import type { Indexer } from "./indexer"
 import type { LensState } from "./state"
@@ -220,10 +221,11 @@ async function addRelease(state: LensState): Promise<void> {
         value: chart.chart.name
     })
     if (name === undefined || name === "") return
+    const bases = settingBases()
     await addConfiguredRelease({
         name,
-        chart: relative(root, chartDir) || ".",
-        valueFiles: picked.map((item) => relative(root, item.fsPath))
+        chart: pathForSetting(chartDir, bases),
+        valueFiles: picked.map((item) => pathForSetting(item.fsPath, bases))
     })
     const action = await vscode.window.showInformationMessage(
         `Added the release ${name} to helmValuesLens.releases. Reorder its valueFiles there to change which file wins.`,

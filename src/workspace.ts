@@ -63,17 +63,31 @@ export interface WorkspaceIndex {
     checkouts: string[]
 }
 
-/** A release that the `helmValuesLens.releases` setting describes. */
+/**
+ * A release that the `helmValuesLens.releases` setting describes.
+ * `resolvedReleases` turns each path into a path of the disk before discovery reads it.
+ */
 export interface ConfiguredRelease {
     name: string
-    /** A chart folder, relative to the first workspace folder. */
+    /** A chart folder. A relative path starts from the first workspace folder. */
     chart: string
-    /** Values files in the order that Helm takes them, relative to the first workspace folder. */
+    /** Values files in the order that Helm takes them. A relative path starts from the first workspace folder. */
     valueFiles?: string[]
     /** Values as `--set` passes them, keyed by their dotted path. */
     set?: Record<string, string | number | boolean>
     namespace?: string
     releaseName?: string
+    /** The paths of the disk that `resolvedReleases` gives the entry. */
+    resolved?: ResolvedPaths
+}
+
+/** The paths of the disk behind a release of the setting, whose own text the hover and the problems keep showing. */
+export interface ResolvedPaths {
+    chart: string
+    /** One path per entry of `valueFiles`, in the same order. */
+    valueFiles: string[]
+    /** The file that holds the setting, which the `set` values link to. Undefined for the user settings. */
+    settingsFile: string | undefined
 }
 
 export interface DiscoveryOptions {
@@ -358,10 +372,11 @@ function configuredReleases(
     const inRoot = (path: string) => (isAbsolute(path) ? path : normalize(join(root, path)))
     const settingsFile = join(root, ".vscode", "settings.json")
     return configured.map((entry, index) => {
-        const layers: LayerSource[] = (entry.valueFiles ?? []).map((raw) => ({
+        const chartDir = entry.resolved?.chart ?? inRoot(entry.chart)
+        const layers: LayerSource[] = (entry.valueFiles ?? []).map((raw, at) => ({
             kind: "file",
             label: raw,
-            fsPath: inRoot(raw),
+            fsPath: entry.resolved?.valueFiles[at] ?? inRoot(raw),
             raw
         }))
         const set = Object.entries(entry.set ?? {})
@@ -369,7 +384,7 @@ function configuredReleases(
             layers.push({
                 kind: "parameters",
                 label: "set",
-                fsPath: settingsFile,
+                fsPath: entry.resolved?.settingsFile ?? settingsFile,
                 parameters: set.map(([name, value]) => ({ name, value: String(value) })),
                 sites: new Map()
             })
@@ -377,11 +392,11 @@ function configuredReleases(
             id: `setting:${index}:${entry.name}`,
             name: entry.name,
             origin: "helmValuesLens.releases setting",
-            appFile: join(inRoot(entry.chart), "Chart.yaml"),
+            appFile: join(chartDir, "Chart.yaml"),
             appLine: 0,
             releaseName: entry.releaseName ?? entry.name,
             namespace: entry.namespace,
-            chart: { kind: "directory", dir: inRoot(entry.chart) },
+            chart: { kind: "directory", dir: chartDir },
             layers
         }
     })

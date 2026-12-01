@@ -6,11 +6,13 @@
 
 - An ApplicationSet with a `clusters` generator shows a release for each cluster Secret in the workspace that its selector matches, plus `in-cluster` where Argo CD adds it (showed none).
 - An ApplicationSet with a `templatePatch` shows the value files and values that the patch sets for each element (showed no release).
-
 - An Argo CD Application whose `targetRevision` names another branch, tag or commit than its checkout holds shows a problem, such as `targetRevision v1.2.0 differs from the branch main checked out in web` (showed the values of the checkout as those of the release).
+- A path in `helmValuesLens.releases` or `helmValuesLens.repositories` may start with `${workspaceFolder}` or `${workspaceFolder:api}`.
 
 ### Changed
 
+- A relative path in the settings of a `.code-workspace` file starts from the folder of that file, as the `folders` of that file do (started from the first workspace folder, which `${workspaceFolder}/` in front of the path keeps).
+- In a workspace of several folders, `Add Release from a Chart and Values Files` writes each path from `${workspaceFolder:name}`.
 - The hover names the layer of the open file in bold, marked "(this file)" (showed its name in green).
 
 ### Fixed

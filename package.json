@@ -114,7 +114,7 @@
                 "helmValuesLens.releases": {
                     "type": "array",
                     "default": [],
-                    "markdownDescription": "Releases that no Argo CD, Helmfile, Flux or Kustomize file describes. Each takes a chart folder and its values files in the order that Helm merges them, the last one winning. Paths are relative to the first workspace folder. The command `Helm Values Lens: Add Release from a Chart and Values Files` adds one.",
+                    "markdownDescription": "Releases that no Argo CD, Helmfile, Flux or Kustomize file describes. Each takes a chart folder and its values files in the order that Helm merges them, the last one winning. A relative path starts from the first workspace folder, or from the folder of the `.code-workspace` file for a setting in that file. `${workspaceFolder}` stands for the first workspace folder, `${workspaceFolder:api}` for the folder named `api`. The command `Helm Values Lens: Add Release from a Chart and Values Files` adds one.",
                     "items": {
                         "type": "object",
                         "required": [
@@ -129,14 +129,14 @@
                             },
                             "chart": {
                                 "type": "string",
-                                "description": "Chart folder, relative to the first workspace folder."
+                                "description": "Chart folder, as a relative path, an absolute path or a path from ${workspaceFolder:name}."
                             },
                             "valueFiles": {
                                 "type": "array",
                                 "items": {
                                     "type": "string"
                                 },
-                                "description": "Values files, lowest first, relative to the first workspace folder."
+                                "description": "Values files, lowest first, as relative paths, absolute paths or paths from ${workspaceFolder:name}."
                             },
                             "set": {
                                 "type": "object",
@@ -167,7 +167,7 @@
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "markdownDescription": "Repository URLs mapped to folders, relative to the first workspace folder. Needed for a repository whose checkout has no remote with that URL and whose folder path does not end with the path of the URL. Example: `{ \"https://git.example.com/acme/gitops.git\": \"gitops\" }`.",
+                    "markdownDescription": "Repository URLs mapped to folders. A relative path starts from the first workspace folder, or from the folder of the `.code-workspace` file for a setting in that file. `${workspaceFolder}` stands for the first workspace folder, `${workspaceFolder:api}` for the folder named `api`. Needed for a repository whose checkout has no remote with that URL and whose folder path does not end with the path of the URL. Example: `{ \"https://git.example.com/acme/gitops.git\": \"gitops\" }`.",
                     "scope": "window"
                 },
                 "helmValuesLens.exclude": {

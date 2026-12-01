@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import { resolvedReleases, resolvedRepositories, type SettingBases } from "../settingPaths"
 import type { ConfiguredRelease } from "../workspace"
 
 export const SETTINGS_SECTION = "helmValuesLens"
@@ -36,19 +37,37 @@ export interface Settings {
     diagnostics: boolean
 }
 
-/** Reads the settings of the extension, each with its default from `package.json`. */
+/**
+ * Reads the settings of the extension, each with its default from `package.json`.
+ * Each path of `releases` and `repositories` comes back as a path of the disk.
+ */
 export function readSettings(): Settings {
     const config = vscode.workspace.getConfiguration(SETTINGS_SECTION)
+    const bases = settingBases()
     return {
         helmPath: config.get("helmPath", "helm"),
         renderOnSave: config.get("renderOnSave", true),
         showAllLayers: config.get("hover.showAllLayers", true),
-        releases: config.get<ConfiguredRelease[]>("releases", []),
-        repositories: config.get<Record<string, string>>("repositories", {}),
+        releases: resolvedReleases(config.inspect<ConfiguredRelease[]>("releases"), bases),
+        repositories: resolvedRepositories(
+            config.inspect<Record<string, string>>("repositories"),
+            bases
+        ),
         exclude: config.get<string[]>("exclude", []),
         inlayHints: config.get("inlayHints.enabled", true),
         codeLens: config.get("codeLens.enabled", true),
         diagnostics: config.get("diagnostics.enabled", true)
+    }
+}
+
+/** The folders of the workspace on the local disk and its saved `.code-workspace` file, which the paths of the settings start from. */
+export function settingBases(): SettingBases {
+    const file = vscode.workspace.workspaceFile
+    return {
+        folders: (vscode.workspace.workspaceFolders ?? [])
+            .filter((folder) => folder.uri.scheme === "file")
+            .map((folder) => ({ name: folder.name, fsPath: folder.uri.fsPath })),
+        workspaceFile: file?.scheme === "file" ? file.fsPath : undefined
     }
 }
 

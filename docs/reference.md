@@ -180,7 +180,16 @@ These stay out of the trace:
 | `helmValuesLens.releases`            | `[]`    | Releases that no deployment file describes, each a chart folder with its values files, lowest first.                       |
 | `helmValuesLens.repositories`        | `{}`    | Repository URLs mapped to folders, for a checkout whose remote and path name neither URL.                                  |
 
-A release in the setting, with paths relative to the first workspace folder:
+A path in `helmValuesLens.releases` or `helmValuesLens.repositories` takes one of these forms:
+
+- An absolute path stays as written.
+- `${workspaceFolder}` stands for the first workspace folder, `${workspaceFolder:api}` for the folder named `api`.
+- A relative path in a `.code-workspace` file starts from the folder of that file.
+- Any other relative path starts from the first workspace folder.
+
+In a workspace of several folders, `Add Release from a Chart and Values Files` writes each path from `${workspaceFolder:name}`.
+
+A release in the setting:
 
 ```jsonc
 // .vscode/settings.json

@@ -9,7 +9,7 @@ export function roots(): string[] {
         .map((folder) => folder.uri.fsPath)
 }
 
-/** The first folder of the workspace, which the paths of the settings start from. */
+/** The first folder of the workspace, which the names in a picker and in the log start from. */
 export function firstRoot(): string {
     return roots()[0] ?? "/"
 }
