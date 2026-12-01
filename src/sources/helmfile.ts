@@ -7,10 +7,11 @@ import {
     isSeq,
     LineCounter,
     type Node,
-    type Pair,
+    Pair,
     parse,
     visit,
-    YAMLMap
+    YAMLMap,
+    YAMLSeq
 } from "yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { sameValue } from "../coalesce"
@@ -707,31 +708,68 @@ function labelsOf(sources: Source[]): Record<string, string> {
     return labels
 }
 
+/** `node` with its aliases and `<<` keys resolved against the part `root`. */
+function resolvedIn<T extends Node>(node: T, root: YAMLMap): T {
+    return resolved(node, root, new Set()) as T
+}
+
 /**
- * Resolves the `<<` keys of a map as the YAML parser of helmfile does.
- * A key of the map wins over a merged one.
+ * Replaces each alias with the node that its anchor marks and resolves each `<<` key, as the YAML parser of helmfile does.
+ * A key of a map wins over a merged one.
  * An earlier map of `<<: [*a, *b]` wins over a later one.
- * The result comes as a fresh map, since the cached nodes must stay as they are.
+ * A changed node comes as a fresh copy, since the cached nodes must stay as they are.
+ * An alias inside the node that its own anchor marks stays an alias.
  */
-function withMergeKeys(map: YAMLMap, root: YAMLMap): YAMLMap {
-    if (!map.items.some(isMergePair)) return map
+function resolved(node: Node, root: YAMLMap, open: Set<Node>): Node {
+    if (isAlias(node)) {
+        const target = anchored(root, node.source, node.range?.[0] ?? 0)
+        if (target === undefined || open.has(target)) return node
+        return resolved(target, root, open)
+    }
+    if (!isMap(node) && !isSeq(node)) return node
+    open.add(node)
+    const copy = isMap(node) ? resolvedMap(node, root, open) : resolvedSeq(node, root, open)
+    open.delete(node)
+    return copy
+}
+
+function resolvedMap(map: YAMLMap, root: YAMLMap, open: Set<Node>): YAMLMap {
     const pairs: Pair[] = []
     const add = (pair: Pair) => {
         if (!pairs.some((each) => keyOf(each) === keyOf(pair))) pairs.push(pair)
     }
-    for (const pair of map.items) if (!isMergePair(pair)) add(pair)
+    for (const pair of map.items) {
+        if (isMergePair(pair)) continue
+        const value = pair.value as Node | null
+        const copy = value === null ? value : resolved(value, root, open)
+        add(copy === value ? pair : new Pair(pair.key, copy))
+    }
     for (const pair of map.items) {
         if (!isMergePair(pair)) continue
         const value = pair.value as Node | null
         const merged = isSeq(value) ? (value.items as Node[]) : value === null ? [] : [value]
         for (const node of merged) {
-            const source = isAlias(node) ? anchored(root, node.source, node.range?.[0] ?? 0) : node
-            if (isMap(source)) withMergeKeys(source, root).items.forEach(add)
+            const source = resolved(node, root, open)
+            if (isMap(source)) source.items.forEach(add)
         }
     }
+    if (
+        pairs.length === map.items.length &&
+        pairs.every((pair, index) => pair === map.items[index])
+    )
+        return map
     const result = new YAMLMap()
     result.items = pairs
     result.range = map.range
+    return result
+}
+
+function resolvedSeq(seq: YAMLSeq, root: YAMLMap, open: Set<Node>): YAMLSeq {
+    const items = seq.items.map((item) => resolved(item as Node, root, open))
+    if (items.every((item, index) => item === seq.items[index])) return seq
+    const result = new YAMLSeq()
+    result.items = items
+    result.range = seq.range
     return result
 }
 
@@ -804,7 +842,7 @@ function partContent(
         for (const pair of mapAt(root, "templates")?.items ?? []) {
             if (isScalar(pair.key) && isMap(pair.value))
                 state.templates.set(String(pair.key.value), {
-                    entry: withMergeKeys(pair.value, root),
+                    entry: resolvedIn(pair.value, root),
                     file,
                     at
                 })
@@ -816,15 +854,15 @@ function partContent(
             state.environment.incomplete ??= `helm-secrets decrypts ${textOf(secret)}`
         addContent(content, {
             releases: (mapsAt(root, "releases") ?? []).map((entry) => ({
-                entry: withMergeKeys(entry, root),
+                entry: resolvedIn(entry, root),
                 file,
                 at
             })),
-            defaults: itemsAt(root, "values"),
-            environmentValues: itemsAt(spec, "values"),
+            defaults: itemsAt(root, "values").map((node) => resolvedIn(node, root)),
+            environmentValues: itemsAt(spec, "values").map((node) => resolvedIn(node, root)),
             environmentHandler: stringAt(spec, "missingFileHandler"),
             kubeContext: stringAt(spec, "kubeContext"),
-            helmfiles: itemsAt(root, "helmfiles")
+            helmfiles: itemsAt(root, "helmfiles").map((node) => resolvedIn(node, root))
         })
     }
     return content

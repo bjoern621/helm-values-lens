@@ -1,6 +1,8 @@
 values:
-  - web:
+  - common: &common
       enabled: true
+      size: 2
+    web: *common
     api:
       enabled: false
     batch: "no"
@@ -9,6 +11,10 @@ releases:
   - name: web
     chart: ../../charts/dump
     condition: web.enabled
+    values:
+      - shared: *common
+        <<: *common
+        extra: 1
   - name: api
     chart: ../../charts/dump
     condition: api.enabled

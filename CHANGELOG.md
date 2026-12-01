@@ -52,6 +52,7 @@
 - A Helmfile state file that a `helmfiles:` entry names, through a path, a folder or a glob, shows its releases with the values of the entry and in each environment of the calling state file, as Helmfile runs it (ignored the values, and showed nothing for a file not named `helmfile.yaml`).
 - A `helmfiles:` entry with `selectors` shows the releases that its selectors pick (showed every release of the file).
 - A Helmfile release that merges a template through `<<: *name` shows the chart, the namespace and the values of the template (showed none of them).
+- A Helmfile values map that holds an alias such as `*common` or a `<<` key reads the values that the anchor marks (read a key `source` or a key `<<` in their place).
 - A Helmfile release with `inherit:`, or a state file with `defaultInherit:`, shows the values, `set` entries and labels of each template that it names, except those that `except:` drops (left the template out).
 - A Helmfile release whose `condition`, `conditionTemplate` or `installedTemplate` turns it off drops out, as `helmfile template` skips it (showed it with its values).
 - A Helmfile release whose `condition` reads values that the extension cannot read, such as a remote values file, stays with a problem that names them.

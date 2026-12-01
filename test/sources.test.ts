@@ -585,6 +585,32 @@ describe("readHelmfile", () => {
         })
     })
 
+    it("resolves aliases and merge keys inside the values of a state file", () => {
+        const text = [
+            "values:",
+            "  - common: &common",
+            "      enabled: true",
+            "      size: 2",
+            "    web: *common",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    condition: web.enabled",
+            "    values:",
+            "      - shared: *common",
+            "        <<: *common",
+            "        extra: 1",
+            "    valuesTemplate:",
+            "      - size: '{{ .Values.web.size }}'"
+        ].join("\n")
+        const [web] = readText(readHelmfile, HELMFILE_CONDITIONS, text)
+        expect(web!.problems ?? []).toEqual([])
+        expect(web!.layers).toMatchObject([
+            { data: { size: "2" } },
+            { data: { shared: { enabled: true, size: 2 }, extra: 1, enabled: true, size: 2 } }
+        ])
+    })
+
     it("names a values glob that matches more than one file", () => {
         const text = [
             "releases:",
