@@ -133,23 +133,26 @@ describe.skipIf(!hasHelm)("a Helm repository that asks for credentials", () => {
         HELM_REPOSITORY_CACHE: join(home, "cache", "repository")
     }
     const saved = Object.fromEntries(Object.keys(helmEnv).map((key) => [key, process.env[key]]))
+    const packages = join(home, "packages")
     let server: Server
     let repoURL: string
+    /** The requests that reached the repository, to tell whether a resolved range asked it again. */
+    let requests = 0
+
+    /** Adds a version of the chart `web` to the repository and to its index. */
+    function publish(version: string): void {
+        const chart = join(home, "web")
+        mkdirSync(chart, { recursive: true })
+        writeFileSync(join(chart, "Chart.yaml"), `apiVersion: v2\nname: web\nversion: ${version}\n`)
+        writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
+        execFileSync("helm", ["package", chart, "-d", packages], { stdio: "ignore" })
+        execFileSync("helm", ["repo", "index", packages, "--url", repoURL])
+    }
 
     beforeAll(async () => {
-        const packages = join(home, "packages")
-        for (const version of ["1.0.0", "1.1.0", "1.2.0"]) {
-            const chart = join(home, "web")
-            mkdirSync(chart, { recursive: true })
-            writeFileSync(
-                join(chart, "Chart.yaml"),
-                `apiVersion: v2\nname: web\nversion: ${version}\n`
-            )
-            writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
-            execFileSync("helm", ["package", chart, "-d", packages], { stdio: "ignore" })
-        }
         const accepted = `Basic ${Buffer.from("reader:secret").toString("base64")}`
         server = createServer((request, response) => {
+            requests++
             const file = join(packages, (request.url ?? "").replace(/^\/charts\//, ""))
             if (request.headers.authorization !== accepted) {
                 response.writeHead(401, { "www-authenticate": 'Basic realm="charts"' })
@@ -164,7 +167,7 @@ describe.skipIf(!hasHelm)("a Helm repository that asks for credentials", () => {
         })
         await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
         repoURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/charts`
-        execFileSync("helm", ["repo", "index", packages, "--url", repoURL])
+        for (const version of ["1.0.0", "1.1.0", "1.2.0"]) publish(version)
         Object.assign(process.env, helmEnv)
     })
     afterAll(() => {
@@ -209,6 +212,71 @@ describe.skipIf(!hasHelm)("a Helm repository that asks for credentials", () => {
         await expect(chart.chartDir(web, cacheDir, "helm")).rejects.toThrow(
             `web 1.2.0 did not download from ${repoURL}: the repository refused the credentials that helm keeps for "example". To change them, run "helm repo add example ${repoURL} --force-update --username <user>"`
         )
+    })
+
+    describe("a version range", () => {
+        const range = (version: string): ChartRef => ({
+            kind: "repository",
+            repoURL,
+            chart: "web",
+            version
+        })
+        const versionIn = (dir: string) =>
+            /version: (\S+)/.exec(readFileSync(join(dir, "Chart.yaml"), "utf8"))?.[1]
+        afterAll(() => vi.useRealTimers())
+
+        it("downloads the newest version that the range allows, as an empty version does", async () => {
+            listRepository("secret")
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.2.0")
+            expect(versionIn(await chart.chartDir(range(""), cacheDir, "helm"))).toBe("1.2.0")
+        })
+
+        it("keeps the resolved version across a restart without asking the repository", async () => {
+            publish("1.3.0")
+            const before = requests
+            const chart = await freshChartModule()
+            expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.2.0")
+            expect(requests).toBe(before)
+        })
+
+        it("resolves again a day later", async () => {
+            vi.useFakeTimers({ toFake: ["Date"] })
+            vi.setSystemTime(Date.now() + 25 * 60 * 60_000)
+            const chart = await freshChartModule()
+            expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.3.0")
+            vi.useRealTimers()
+        })
+
+        it("resolves again after Reload Releases", async () => {
+            publish("1.4.0")
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            expect(versionIn(await chart.chartDir(range(""), cacheDir, "helm"))).toBe("1.4.0")
+        })
+
+        it("keeps the last resolved version where the repository refuses the download", async () => {
+            listRepository("wrong")
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.3.0")
+            const before = requests
+            expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.3.0")
+            expect(requests).toBe(before)
+        })
+
+        it("falls back to the download that a cache from before ranges resolved holds under the range", async () => {
+            const old = join(
+                cacheDir,
+                `${repoURL.replace(/^http:\/\//, "")}_web_2.*`.replace(/[^\w.-]+/g, "_"),
+                "web"
+            )
+            mkdirSync(old, { recursive: true })
+            writeFileSync(join(old, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 2.0.0\n")
+            const chart = await freshChartModule()
+            expect(versionIn(await chart.chartDir(range("2.*"), cacheDir, "helm"))).toBe("2.0.0")
+        })
     })
 })
 

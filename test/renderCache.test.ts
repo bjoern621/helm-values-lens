@@ -1,6 +1,7 @@
 import {
     appendFileSync,
     cpSync,
+    mkdirSync,
     mkdtempSync,
     readdirSync,
     rmSync,
@@ -27,9 +28,9 @@ const rendered = { manifests: "kind: ConfigMap\nmetadata:\n  name: web\n", resou
 
 let release: Release
 
-/** Reads the demo Application of the copy of the fixtures. */
-async function demoRelease(): Promise<Release> {
-    const [spec] = findReleases([copy], undefined, (url) =>
+/** Reads the demo Application of the copy of the fixtures, from a workspace of `roots`. */
+async function demoRelease(roots = [copy]): Promise<Release> {
+    const [spec] = findReleases(roots, undefined, (url) =>
         url === "https://example.com/fixtures.git" ? copy : undefined
     )
     return loadRelease(spec!, join(homedir(), ".cache", "helm-values-lens"), "helm")
@@ -97,6 +98,15 @@ describe("RenderCache", () => {
     it("shares a render between two windows that hold the same release", () => {
         new RenderCache(cacheDir).put(release, "helm", rendered)
         expect(new RenderCache(cacheDir).get(release, "helm")?.manifests).toBe(rendered.manifests)
+        expect(readdirSync(cacheDir)).toHaveLength(1)
+    })
+
+    it("shares a render between a folder opened alone and in a workspace of several folders", async () => {
+        const api = join(scratch, "api")
+        mkdirSync(api, { recursive: true })
+        new RenderCache(cacheDir).put(release, "helm", rendered)
+        const kept = new RenderCache(cacheDir).get(await demoRelease([api, copy]), "helm")
+        expect(kept?.manifests).toBe(rendered.manifests)
         expect(readdirSync(cacheDir)).toHaveLength(1)
     })
 

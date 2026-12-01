@@ -67,6 +67,11 @@ A remote chart and the rendered manifests need helm: a message then offers to in
 A chart download that failed, such as one from a registry out of reach, fails again without a new try for an hour, across restarts of VS Code.
 To try every failed download again, run `Reload Releases`.
 
+A chart version range such as `0.*` or `>=1.2 <2`, or no version, resolves to the newest version that the repository offers within it.
+The extension resolves each range again once a day and on `Reload Releases`.
+Where the repository gives no answer, the release keeps the version that the range resolved to before.
+The hover names the version in its chart line.
+
 A chart from a private repository downloads with the credentials that you gave helm.
 For a Helm repository over HTTP, add it to helm with your user name and type the password at the prompt:
 

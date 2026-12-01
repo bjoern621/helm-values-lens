@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- A chart version range such as `0.*`, or no version, downloads the newest matching version once a day and on `Reload Releases` (stayed at the version of its first download).
 - A chart from a Helm repository that `helm repo add` lists downloads with the credentials and TLS files of that entry (downloaded without them, which a private repository refused with `401 Unauthorized`).
 - A helmfile release whose chart comes from a repository with a template expression in its URL, such as `{{ requiredEnv "REPO" }}`, names that expression as the reason its chart stays unresolved (looked the chart up at a broken URL).
 - A state file run from a `helmfiles:` entry with `inherits: [environments]` starts from the environment values, the top-level values and the kube context of its caller and runs in an environment that it does not declare itself (named the environments as left out).

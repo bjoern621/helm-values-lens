@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
     existsSync,
     mkdirSync,
@@ -75,10 +76,32 @@ const failedPulls = new Map<string, FailedPull>()
 const failuresRead = new Set<string>()
 
 /**
+ * How long a version range, such as `0.*` or an empty version, keeps the version that it resolved to, across restarts of VS Code.
+ * `forgetFailedPulls` lets each range resolve again before that.
+ */
+const RANGE_REFRESH_DURATION_MS = 24 * 60 * 60_000
+
+/** A version that names one release of a chart. Any other version, the empty one included, names a range that helm resolves against the repository. */
+const EXACT_VERSION = /^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
+
+interface Resolution {
+    version: string
+    at: number
+}
+
+/** The version that each range resolved to by its download folder, read from and written to a file in their cache folder. */
+const resolutions = new Map<string, Resolution>()
+/** The cache folders whose file of resolved versions got read. */
+const resolutionsRead = new Set<string>()
+/** The resolutions in flight by download folder, so that releases that ask for one range at once share one download. */
+const resolving = new Map<string, Promise<string>>()
+
+/**
  * Returns the folder of a chart, pulling a chart from a Helm repository into `cacheDir` once per version.
  * An OCI registry takes a `repoURL` without a scheme, as Argo CD writes it, or with `oci://`.
  * Releases that ask for one chart at once share one download.
  * A failed download fails again without a retry for `PULL_RETRY_DELAY_MS`, or until `forgetFailedPulls`.
+ * A version range resolves again after `RANGE_REFRESH_DURATION_MS`, and keeps the version that it resolved to before where that fails.
  */
 export async function chartDir(
     ref: ChartRef,
@@ -88,7 +111,8 @@ export async function chartDir(
 ): Promise<string> {
     if (ref.kind === "directory") return ref.dir
     if (ref.kind === "unresolved") throw new Error(ref.reason)
-    const target = join(cacheDir, safeName(`${ref.repoURL}_${ref.chart}_${ref.version}`))
+    if (!EXACT_VERSION.test(ref.version)) return rangeChartDir(ref, cacheDir, helmPath, log)
+    const target = versionFolder(cacheDir, ref)
     const chartFolder = join(target, ref.chart)
     if (existsSync(join(chartFolder, "Chart.yaml"))) return chartFolder
     readFailures(cacheDir)
@@ -104,6 +128,139 @@ export async function chartDir(
     }
     await pull
     return chartFolder
+}
+
+type RepositoryChart = { repoURL: string; chart: string; version: string }
+
+/** The folder that holds the download of one version of a chart, or of a range in the cache from before ranges resolved. */
+function versionFolder(cacheDir: string, ref: RepositoryChart): string {
+    return join(cacheDir, safeName(`${ref.repoURL}_${ref.chart}_${ref.version}`))
+}
+
+/** The folder of a downloaded version of a chart, or undefined where that version has no download. */
+function downloadedChart(cacheDir: string, ref: RepositoryChart): string | undefined {
+    const folder = join(versionFolder(cacheDir, ref), ref.chart)
+    return existsSync(join(folder, "Chart.yaml")) ? folder : undefined
+}
+
+/** The folder that a range downloads into before it moves to the folder of the version that it resolved to. */
+function rangeFolder(cacheDir: string, ref: RepositoryChart): string {
+    const key = createHash("sha256")
+        .update(`${ref.repoURL}\n${ref.chart}\n${ref.version}`)
+        .digest("hex")
+        .slice(0, 16)
+    return join(cacheDir, `range-${key}`)
+}
+
+async function rangeChartDir(
+    ref: RepositoryChart,
+    cacheDir: string,
+    helmPath: string,
+    log: Log
+): Promise<string> {
+    const target = rangeFolder(cacheDir, ref)
+    readResolutions(cacheDir)
+    if (!resolutions.has(target)) adoptRangeDownload(ref, cacheDir, target)
+    const known = resolutions.get(target)
+    const knownDir =
+        known === undefined
+            ? undefined
+            : downloadedChart(cacheDir, { ...ref, version: known.version })
+    if (
+        known !== undefined &&
+        knownDir !== undefined &&
+        Date.now() - known.at < RANGE_REFRESH_DURATION_MS
+    )
+        return knownDir
+    readFailures(cacheDir)
+    const failed = failedPulls.get(target)
+    if (failed !== undefined && Date.now() - failed.at < PULL_RETRY_DELAY_MS) {
+        if (knownDir !== undefined) return knownDir
+        throw new Error(
+            `${failed.message}. Last try at ${clock(failed.at)}. Reload Releases tries again.`
+        )
+    }
+    let resolve = resolving.get(target)
+    if (resolve === undefined) {
+        resolve = resolveRange(ref, target, helmPath, log).finally(() => resolving.delete(target))
+        resolving.set(target, resolve)
+    }
+    try {
+        return await resolve
+    } catch (error) {
+        if (knownDir !== undefined) return knownDir
+        throw error
+    }
+}
+
+/** Pulls the newest version of a chart that a range allows and moves it to the folder of that version. */
+async function resolveRange(
+    ref: RepositoryChart,
+    target: string,
+    helmPath: string,
+    log: Log
+): Promise<string> {
+    await loggedPull(ref, target, helmPath, log)
+    const cacheDir = dirname(target)
+    const version = String(chartMeta(join(target, ref.chart)).version ?? "")
+    moveToVersionFolder(target, cacheDir, { ...ref, version })
+    resolutions.set(target, { version, at: Date.now() })
+    writeResolutions(cacheDir)
+    log.info(
+        `${ref.version === "" ? `The latest ${ref.chart}` : `${ref.chart} ${ref.version}`} resolved to ${version}`
+    )
+    return join(versionFolder(cacheDir, { ...ref, version }), ref.chart)
+}
+
+/**
+ * Takes over the download of a range that a cache from before ranges resolved holds under the range itself, such as `web_0._`.
+ * Its version counts as resolved long ago: the next `chartDir` resolves the range again and falls back to it.
+ */
+function adoptRangeDownload(ref: RepositoryChart, cacheDir: string, target: string): void {
+    const old = versionFolder(cacheDir, ref)
+    if (!existsSync(join(old, ref.chart, "Chart.yaml"))) return
+    const version = String(chartMeta(join(old, ref.chart)).version ?? "")
+    if (!EXACT_VERSION.test(version)) return
+    moveToVersionFolder(old, cacheDir, { ...ref, version })
+    resolutions.set(target, { version, at: 0 })
+    writeResolutions(cacheDir)
+}
+
+/** Moves a download to the folder of its version, or drops it where that folder holds the version already, which another release may read. */
+function moveToVersionFolder(download: string, cacheDir: string, ref: RepositoryChart): void {
+    if (downloadedChart(cacheDir, ref) !== undefined) {
+        rmSync(download, { recursive: true, force: true })
+        return
+    }
+    const folder = versionFolder(cacheDir, ref)
+    rmSync(folder, { recursive: true, force: true })
+    renameSync(download, folder)
+}
+
+function resolutionsFile(cacheDir: string): string {
+    return join(cacheDir, "resolved-versions.json")
+}
+
+function readResolutions(cacheDir: string): void {
+    if (resolutionsRead.has(cacheDir)) return
+    resolutionsRead.add(cacheDir)
+    let saved: Record<string, Resolution>
+    try {
+        saved = JSON.parse(readFileSync(resolutionsFile(cacheDir), "utf8")) as Record<
+            string,
+            Resolution
+        >
+    } catch {
+        return
+    }
+    for (const [target, resolution] of Object.entries(saved))
+        if (!resolutions.has(target)) resolutions.set(target, resolution)
+}
+
+function writeResolutions(cacheDir: string): void {
+    const own = [...resolutions].filter(([target]) => dirname(target) === cacheDir)
+    mkdirSync(cacheDir, { recursive: true })
+    writeFileSync(resolutionsFile(cacheDir), JSON.stringify(Object.fromEntries(own)))
 }
 
 /** Pulls a chart, writing the start, the duration and a failure to `log` and keeping a failure on disk. */
@@ -138,11 +295,22 @@ async function loggedPull(
     }
 }
 
-/** Lets the next `chartDir` for each chart in `cacheDir` download it again, failed before or not. */
+/**
+ * Lets the next `chartDir` for each chart in `cacheDir` download it again, failed before or not.
+ * Each version range resolves again and keeps the version that it resolved to before where that fails.
+ */
 export function forgetFailedPulls(cacheDir: string): void {
     for (const target of [...failedPulls.keys()])
         if (dirname(target) === cacheDir) failedPulls.delete(target)
     rmSync(failuresFile(cacheDir), { force: true })
+    readResolutions(cacheDir)
+    let stale = false
+    for (const [target, resolution] of resolutions)
+        if (dirname(target) === cacheDir) {
+            resolution.at = 0
+            stale = true
+        }
+    if (stale) writeResolutions(cacheDir)
 }
 
 function failuresFile(cacheDir: string): string {
