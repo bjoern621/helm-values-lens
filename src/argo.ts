@@ -110,7 +110,7 @@ export interface CheckoutOf {
  * Finds the Argo CD Applications in a YAML text and the layers that each one hands Helm, in Argo CD's order:
  * `valueFiles` in their order, then `values`, then `valuesObject`, then `parameters`.
  * `valuesObject` takes the place of `values` once both are set.
- * An Application that yields no release for want of a field goes into `notes`.
+ * An Application with a `spec` but without `metadata.name` goes into `notes`.
  */
 export function readApplications(
     fsPath: string,
@@ -134,13 +134,15 @@ export function readApplications(
         const spec = mapAt(root, "spec")
         // A kustomize patch of an Application may carry its metadata alone.
         if (spec === undefined) continue
+        const nameNode = metadata?.get("name", true) as Node | undefined
+        // A template action such as `{{ .Release.Name }}` reads as a map in YAML.
+        if (nameNode !== undefined && !isScalar(nameNode)) continue
         const name = String(scalarAt(metadata, "name") ?? "")
         if (metadata === undefined || name === "") {
             const kindNode = root.get("kind", true) as Node | undefined
             addNote(notes, fsPath, kindNode, at, "the Application sets no metadata.name")
             continue
         }
-        const nameNode = metadata.get("name", true) as Node | undefined
         const nameLine = nameNode?.range ? at(nameNode.range[0]).line : 0
         const sources = sourcesOf(spec)
         for (const helmSource of helmSourcesOf(sources, checkoutOf)) {

@@ -131,6 +131,12 @@ describe("an Application that yields no release", () => {
         ])
     })
 
+    it("keeps silent about an Application whose name holds a template action", () => {
+        const text =
+            "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: {{ .Release.Name }}\nspec:\n  source:\n    repoURL: https://git.example.com/web.git\n    chart: web\n"
+        expect(notesOf(text)).toEqual([])
+    })
+
     it("keeps silent about a kustomize patch of an Application, which sets no source", () => {
         const text =
             "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  destination:\n    namespace: web\n"

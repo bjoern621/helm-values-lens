@@ -126,8 +126,10 @@ export function readApplicationSetsWithSkips(
         ) ?? { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } }
         const spec = mapAt(root, "spec")
         const template = mapAt(spec, "template")
+        // A kustomize patch of an ApplicationSet may carry its metadata or its generators alone.
+        if (spec === undefined || template === undefined) continue
         const nameNode = mapAt(template, "metadata")?.get("name", true) as Node | undefined
-        if (spec === undefined || template === undefined || !isScalar(nameNode)) {
+        if (!isScalar(nameNode)) {
             skip(setSpan, `ApplicationSet ${setName} has no template.metadata.name`)
             continue
         }

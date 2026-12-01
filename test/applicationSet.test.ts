@@ -941,3 +941,24 @@ ${template(expression.replaceAll('"', '\\"'), "charts/app")}`).releases[0]?.name
         expect(name('{{ "a" | nindent 2 | trim }}', "{ env: dev }")).toBe("a")
     })
 })
+
+describe("a kustomize patch of an ApplicationSet", () => {
+    const head =
+        "apiVersion: argoproj.io/v1alpha1\nkind: ApplicationSet\nmetadata:\n  name: previews\n"
+
+    it("keeps silent about a patch that carries its metadata alone", () => {
+        expect(readText(`${head}  labels:\n    team: web\n`)).toEqual({ releases: [], skips: [] })
+    })
+
+    it("keeps silent about a patch that carries its generators alone", () => {
+        const text = `${head}spec:\n  generators:\n    - list:\n        elements: [{ env: dev }]\n`
+        expect(readText(text)).toEqual({ releases: [], skips: [] })
+    })
+
+    it("names a template without metadata.name", () => {
+        const text = `${head}spec:\n  generators: []\n  template:\n    spec:\n      project: default\n`
+        expect(messages(readText(text))).toEqual([
+            "ApplicationSet previews has no template.metadata.name"
+        ])
+    })
+})

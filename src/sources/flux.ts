@@ -66,6 +66,9 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         const spec = mapAt(root, "spec")
         // A kustomize patch of a HelmRelease may carry its metadata alone.
         if (spec === undefined) continue
+        const nameNode = nodeAt(metadata, "name")
+        // A template action such as `{{ .Release.Name }}` reads as a map in YAML.
+        if (nameNode !== undefined && !isScalar(nameNode)) continue
         const name = stringAt(metadata, "name") ?? ""
         if (metadata === undefined || name === "") {
             addNote(
@@ -80,7 +83,7 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         const namespace = stringAt(metadata, "namespace")
         const targetNamespace = stringAt(spec, "targetNamespace")
         const { chart, valuesFiles, problems } = chartOf(spec, namespace, context)
-        const appLine = lineOf(nodeAt(metadata, "name"), at)
+        const appLine = lineOf(nameNode, at)
         releases.push({
             id: `${file.fsPath}:${appLine}:${name}`,
             name,

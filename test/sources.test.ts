@@ -882,6 +882,22 @@ describe("readFluxHelmReleases", () => {
         expect(notes).toEqual([])
     })
 
+    it("keeps silent about a HelmRelease whose name holds a template action", () => {
+        const text = [
+            "apiVersion: helm.toolkit.fluxcd.io/v2",
+            "kind: HelmRelease",
+            "metadata:",
+            "  name: {{ .Release.Name }}",
+            "spec:",
+            "  chart: { spec: { chart: web, sourceRef: { kind: HelmRepository, name: charts } } }",
+            ""
+        ].join("\n")
+        const notes: SourceNote[] = []
+        const file = { fsPath: join(FIXTURES, "flux", "templated.yaml"), text }
+        expect(readFluxHelmReleases(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes).toEqual([])
+    })
+
     it("notes a HelmRelease with a spec but without metadata.name at its kind", () => {
         const text = [
             "apiVersion: helm.toolkit.fluxcd.io/v2",
