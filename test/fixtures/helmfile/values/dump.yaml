@@ -1,3 +1,11 @@
 replicas: 3
 annotations:
   team: dump
+yaml11:
+  sidecar: off
+  quoted: "off"
+  answer: yes
+  octal: 0o12
+  time: 1:20
+  date: 2001-12-14
+  n: 1

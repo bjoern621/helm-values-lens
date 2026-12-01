@@ -1,4 +1,36 @@
-import { isMap, isScalar, LineCounter, parseDocument, type Node } from "yaml"
+import {
+    isMap,
+    isScalar,
+    LineCounter,
+    parseDocument,
+    type Node,
+    type ScalarTag,
+    type Tags
+} from "yaml"
+
+/** Reads `0o12` as the number 10, as go-yaml v2 does. */
+const octalNumber: ScalarTag = {
+    tag: "tag:yaml.org,2002:int",
+    format: "OCT",
+    default: true,
+    test: /^[-+]?0o[0-7_]+$/,
+    resolve: (text) => parseInt(text.replace(/_/g, "").replace(/^([-+]?)0o/, "$1"), 8)
+}
+
+/** True for a tag that turns `1:20` or `2001-12-14` into a number or a date, where go-yaml v2 keeps a string. */
+function readsTime(tag: Tags[number]): boolean {
+    if (typeof tag === "string") return false
+    return tag.format === "TIME" || tag.tag === "tag:yaml.org,2002:timestamp"
+}
+
+/**
+ * Options that read and write YAML the way Helm reads a values file, with go-yaml v2.
+ * A plain `off`, `on`, `yes`, `no`, `y` or `n` reads as a boolean, in a key as well.
+ */
+export const helmYaml = {
+    version: "1.1",
+    customTags: (tags: Tags): Tags => [...tags.filter((tag) => !readsTime(tag)), octalNumber]
+} as const
 
 /** A key path through nested maps, such as `["general", "email", "smtpHost"]`. */
 export type ValuePath = readonly string[]
@@ -49,10 +81,10 @@ export function dottedPath(path: ValuePath): string {
         .join(".")
 }
 
-/** Parses a values text and records where each key sits. */
+/** Parses a values text as Helm does and records where each key sits. */
 export function parseValues(text: string): ParsedValues {
     const lineCounter = new LineCounter()
-    const document = parseDocument(text, { lineCounter, keepSourceTokens: false })
+    const document = parseDocument(text, { ...helmYaml, lineCounter, keepSourceTokens: false })
     const sites = new Map<string, KeySite>()
     const at = (offset: number): Position => {
         const { line, col } = lineCounter.linePos(offset)
