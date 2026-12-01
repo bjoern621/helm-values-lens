@@ -1,12 +1,16 @@
 import { existsSync, readFileSync } from "node:fs"
 import {
+    isAlias,
     isMap,
     isScalar,
     isSeq,
     LineCounter,
-    parseAllDocuments,
     type Node,
-    type YAMLMap
+    Pair,
+    parseAllDocuments,
+    visit,
+    YAMLMap,
+    YAMLSeq
 } from "yaml"
 import type { LayerSource } from "../argo"
 import { settingPath } from "../strvals"
@@ -34,7 +38,8 @@ interface MapDocuments {
 const PARSED_TEXTS_MAX_COUNT = 1000
 
 /**
- * The documents of a YAML text whose top level holds a map. Documents with errors get skipped.
+ * The documents of a YAML text whose top level holds a map, with aliases and `<<` keys resolved.
+ * Documents with errors get skipped.
  * The nodes come from a cache shared by every caller, which must not change them.
  */
 export function mapDocuments(text: string): MapDocuments {
@@ -70,7 +75,8 @@ function parsedMapDocuments(text: string): MapDocuments {
                 end: at(Math.max(error.pos[1], error.pos[0])),
                 message: error.message
             })
-        } else if (isMap(document.contents)) roots.push(document.contents)
+        } else if (isMap(document.contents))
+            roots.push(resolvedIn(document.contents, document.contents))
     }
     return { roots, at, broken }
 }
@@ -91,6 +97,89 @@ export function noteBrokenDocuments(
 export function mapAt(map: YAMLMap | undefined, key: string): YAMLMap | undefined {
     const value = map?.get(key, true)
     return isMap(value) ? value : undefined
+}
+
+/** `node` with its aliases and `<<` keys resolved against the document `root`. */
+export function resolvedIn<T extends Node>(node: T, root: YAMLMap): T {
+    return resolved(node, root, new Set()) as T
+}
+
+/**
+ * Replaces each alias with the node that its anchor marks and resolves each `<<` key, as go-yaml does for helmfile, Argo CD, Flux and kustomize.
+ * A key of a map wins over a merged one.
+ * An earlier map of `<<: [*a, *b]` wins over a later one.
+ * A changed node comes as a fresh copy, since the cached nodes must stay as they are.
+ * An alias inside the node that its own anchor marks stays an alias.
+ */
+function resolved(node: Node, root: YAMLMap, open: Set<Node>): Node {
+    if (isAlias(node)) {
+        const target = anchored(root, node.source, node.range?.[0] ?? 0)
+        if (target === undefined || open.has(target)) return node
+        return resolved(target, root, open)
+    }
+    if (!isMap(node) && !isSeq(node)) return node
+    open.add(node)
+    const copy = isMap(node) ? resolvedMap(node, root, open) : resolvedSeq(node, root, open)
+    open.delete(node)
+    return copy
+}
+
+function resolvedMap(map: YAMLMap, root: YAMLMap, open: Set<Node>): YAMLMap {
+    const pairs: Pair[] = []
+    const add = (pair: Pair) => {
+        if (!pairs.some((each) => keyOf(each) === keyOf(pair))) pairs.push(pair)
+    }
+    for (const pair of map.items) {
+        if (isMergePair(pair)) continue
+        const value = pair.value as Node | null
+        const copy = value === null ? value : resolved(value, root, open)
+        add(copy === value ? pair : new Pair(pair.key, copy))
+    }
+    for (const pair of map.items) {
+        if (!isMergePair(pair)) continue
+        const value = pair.value as Node | null
+        const merged = isSeq(value) ? (value.items as Node[]) : value === null ? [] : [value]
+        for (const node of merged) {
+            const source = resolved(node, root, open)
+            if (isMap(source)) source.items.forEach(add)
+        }
+    }
+    if (
+        pairs.length === map.items.length &&
+        pairs.every((pair, index) => pair === map.items[index])
+    )
+        return map
+    const result = new YAMLMap()
+    result.items = pairs
+    result.range = map.range
+    return result
+}
+
+function resolvedSeq(seq: YAMLSeq, root: YAMLMap, open: Set<Node>): YAMLSeq {
+    const items = seq.items.map((item) => resolved(item as Node, root, open))
+    if (items.every((item, index) => item === seq.items[index])) return seq
+    const result = new YAMLSeq()
+    result.items = items
+    result.range = seq.range
+    return result
+}
+
+function isMergePair(pair: Pair): boolean {
+    return isScalar(pair.key) && pair.key.value === "<<"
+}
+
+function keyOf(pair: Pair): unknown {
+    return isScalar(pair.key) ? pair.key.value : pair.key
+}
+
+/** The node that the last anchor `name` before `offset` marks, as YAML resolves an alias. */
+function anchored(root: YAMLMap, name: string, offset: number): Node | undefined {
+    let found: Node | undefined
+    visit(root, (_key, node) => {
+        const marked = node as Node & { anchor?: string }
+        if (marked.anchor === name && (marked.range?.[0] ?? 0) < offset) found = marked
+    })
+    return found
 }
 
 /** The maps in the list under `key`. Undefined if `key` holds no list. */

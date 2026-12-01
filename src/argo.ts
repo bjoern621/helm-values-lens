@@ -14,7 +14,7 @@ import { collectSites, type KeySite, type Offset, pathKey, type Position } from 
 import type { CheckoutHead } from "./gitHead"
 import { revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
-import { addNote } from "./sources/yamlNodes"
+import { addNote, resolvedIn } from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -120,7 +120,7 @@ export function readApplications(
     }
     for (const document of documents) {
         if (!("contents" in document) || !isMap(document.contents)) continue
-        const root = document.contents
+        const root = resolvedIn(document.contents, document.contents)
         if (scalarAt(root, "kind") !== "Application") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const metadata = mapAt(root, "metadata")

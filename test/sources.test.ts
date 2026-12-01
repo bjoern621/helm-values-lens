@@ -885,6 +885,40 @@ describe("readFluxHelmReleases", () => {
         ])
     })
 
+    it("resolves aliases and << keys in spec.values and keeps a plain off a string, as kustomize-controller does", () => {
+        const file: WorkspaceFile = {
+            fsPath: join(FIXTURES, "flux", "anchors.yaml"),
+            text: [
+                "apiVersion: helm.toolkit.fluxcd.io/v2",
+                "kind: HelmRelease",
+                "metadata:",
+                "  name: web",
+                "spec:",
+                "  chart:",
+                "    spec:",
+                "      chart: ./charts/app",
+                "      sourceRef: { kind: GitRepository, name: fixtures, namespace: flux-system }",
+                "  values:",
+                "    base: &base",
+                "      replicas: 2",
+                "      sidecar: off",
+                "    web:",
+                "      <<: *base",
+                "      replicas: 3",
+                "    api: *base",
+                ""
+            ].join("\n")
+        }
+        const [spec] = readFluxHelmReleases(file, contextWith(file))
+        expect(layer(spec!, "spec.values")).toMatchObject({
+            data: {
+                base: { replicas: 2, sidecar: "off" },
+                web: { replicas: 3, sidecar: "off" },
+                api: { replicas: 2, sidecar: "off" }
+            }
+        })
+    })
+
     it("passes valuesFiles, valuesFrom, spec.values, then the targetPath values", () => {
         const spec = only(read(readFluxHelmReleases, FLUX_RELEASE))
         expect(layerLabels(spec)).toEqual([

@@ -40,6 +40,37 @@ spec:
         valuesObject: { replicas: 2 }
 `
 
+describe("an Application with anchors", () => {
+    const text = `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: https://git.example.com/web.git
+    path: ./
+    helm:
+      valuesObject:
+        base: &base
+          replicas: 2
+          sidecar: off
+        web:
+          <<: *base
+          replicas: 3
+        api: *base
+`
+    const [spec] = readApplications(APP, text, checkoutOf)
+
+    it("resolves aliases and << keys and keeps their values", () => {
+        const values = spec!.layers.find((layer) => layer.kind === "object")
+        expect(values?.kind === "object" && values.data).toEqual({
+            base: { replicas: 2, sidecar: "off" },
+            web: { replicas: 3, sidecar: "off" },
+            api: { replicas: 2, sidecar: "off" }
+        })
+    })
+})
+
 describe("an Application with several Helm sources", () => {
     const specs = readApplications(APP, TWO_CHARTS, checkoutOf)
 

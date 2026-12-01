@@ -25,7 +25,7 @@ import {
 import { revisionProblem } from "../revision"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
-import { mapDocuments } from "./yamlNodes"
+import { mapDocuments, resolvedIn } from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -116,7 +116,7 @@ export function readApplicationSetsWithSkips(
     const skip = (span: Span, message: string) => reading.skips.push({ fsPath, ...span, message })
     for (const document of documents) {
         if (!("contents" in document) || !isMap(document.contents)) continue
-        const root = document.contents
+        const root = resolvedIn(document.contents, document.contents)
         if (scalarAt(root, "kind") !== "ApplicationSet") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const setName = String(scalarAt(mapAt(root, "metadata"), "name") ?? "")
@@ -431,7 +431,7 @@ function patchedTemplate(
     if (root === null || isNull(root)) return template
     if (!isMap(root)) throw new Skip("templatePatch holds no map")
     try {
-        return mergePatch(template, root, false)
+        return mergePatch(template, resolvedIn(root, root), false)
     } catch (error) {
         if (!(error instanceof Unevaluable)) throw error
         failures.push(`templatePatch: ${error.message}`)

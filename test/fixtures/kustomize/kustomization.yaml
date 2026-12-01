@@ -18,9 +18,10 @@ helmCharts:
     valuesMerge: merge
     valuesInline:
       replicas: 9
-      annotations:
+      annotations: &annotations
         team: merge
       feature:
+        <<: *annotations
         mode: inline
   - name: dump
     releaseName: kreplace
