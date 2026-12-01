@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize } from "node:path"
-import { isMap, isSeq, type Node, type YAMLMap } from "yaml"
+import { isMap, isScalar, isSeq, type Node, type YAMLMap } from "yaml"
 import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
 import type { SourceReader } from "./types"
 import {
@@ -55,11 +55,13 @@ export const readKustomizeHelmCharts: SourceReader = (file, context) => {
         const chartHome = stringAt(mapAt(root, "helmGlobals"), "chartHome") ?? DEFAULT_CHART_HOME
         const homeDir = isAbsolute(chartHome) ? chartHome : join(dir, chartHome)
         const entries = nodeAt(root, "helmCharts")
-        if (entries !== undefined && !isSeq(entries)) {
+        // Kustomize reads an empty `helmCharts:` as no charts.
+        if (entries === undefined || (isScalar(entries) && entries.value === null)) continue
+        if (!isSeq(entries)) {
             addNote(context.notes, file.fsPath, entries, at, "helmCharts holds no list of charts")
             continue
         }
-        for (const [index, entry] of (entries?.items ?? []).entries()) {
+        for (const [index, entry] of entries.items.entries()) {
             if (isMap(entry)) releases.push(readHelmChart(file.fsPath, dir, homeDir, entry, at))
             else
                 addNote(

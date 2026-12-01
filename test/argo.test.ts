@@ -93,16 +93,10 @@ describe("an Application that yields no release", () => {
         ])
     })
 
-    it("notes an Application without source or sources at its name", () => {
+    it("keeps silent about a kustomize patch of an Application, which sets no source", () => {
         const text =
             "apiVersion: argoproj.io/v1alpha1\nkind: Application\nmetadata:\n  name: web\nspec:\n  destination:\n    namespace: web\n"
-        expect(notesOf(text)).toEqual([
-            {
-                line: 3,
-                column: 8,
-                message: "Application web sets neither spec.source nor spec.sources"
-            }
-        ])
+        expect(notesOf(text)).toEqual([])
     })
 
     it("keeps silent about an Application whose sources hand Helm no chart", () => {

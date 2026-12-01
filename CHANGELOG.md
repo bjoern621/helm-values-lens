@@ -23,7 +23,7 @@
 
 - A kustomize `helmCharts` entry without a `name` shows the problem `chart name cannot be empty`, as kustomize refuses it (showed a release of a chart with no name or of the whole `charts` folder).
 - An Argo CD Application, or one that an ApplicationSet generates, whose source has no `helm` block and leads to a folder with a `Chart.yaml` shows a release, as Argo CD renders the folder with Helm (showed none, or the chart alone with its defaults).
-- An Argo CD Application without `metadata`, `spec` or a source shows a warning, such as `Application web sets neither spec.source nor spec.sources` (showed nothing).
+- An Argo CD Application without `metadata` or `spec` shows a warning on its `kind`, such as `Application web sets no spec` (showed nothing).
 - A Flux HelmRelease or a kustomization with `helmCharts` that holds a YAML error shows the error as a warning, such as `the HelmRelease holds a YAML error: Nested mappings are not allowed in compact mappings` (showed nothing).
 - A Flux HelmRelease without `metadata` or `spec` shows a warning on its `kind`, such as `HelmRelease web sets no spec` (showed nothing).
 - A kustomize `helmCharts` entry that holds no map, or a `helmCharts` that holds no list, shows a warning on it (showed nothing).

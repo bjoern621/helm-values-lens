@@ -1102,6 +1102,14 @@ describe("readKustomizeHelmCharts", () => {
         ])
     })
 
+    it("keeps silent about an empty helmCharts", () => {
+        const notes: SourceNote[] = []
+        const fsPath = join(FIXTURES, "kustomize", "nameless", "kustomization.yaml")
+        const file = { fsPath, text: "helmCharts:\nresources: []\n" }
+        expect(readKustomizeHelmCharts(file, { ...contextWith(file), notes })).toEqual([])
+        expect(notes).toEqual([])
+    })
+
     it("notes a helmCharts that holds no list", () => {
         const text = ["helmCharts:", "  name: web", "  repo: https://charts.example.com", ""].join(
             "\n"

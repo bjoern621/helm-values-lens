@@ -138,14 +138,6 @@ export function readApplications(
         const nameNode = metadata.get("name", true) as Node | undefined
         const nameLine = nameNode?.range ? at(nameNode.range[0]).line : 0
         const sources = sourcesOf(spec)
-        if (sources.length === 0 && spec.get("sourceHydrator") === undefined)
-            addNote(
-                notes,
-                fsPath,
-                nameNode ?? kindNode,
-                at,
-                `Application ${name} sets neither spec.source nor spec.sources`
-            )
         for (const helmSource of helmSourcesOf(sources, checkoutOf)) {
             const release = readRelease(fsPath, text, helmSource.source, sources, checkoutOf, at)
             releases.push({
