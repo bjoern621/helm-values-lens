@@ -15,6 +15,8 @@ import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
+import { isInside, sameFile } from "./paths"
+import { publishedBy } from "./publisher"
 import { firstLine } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Rendered } from "./render"
@@ -45,6 +47,8 @@ export interface WorkspaceChart {
     library: boolean
     /** The values files beside `values.yaml`, such as `values-prod.yaml`, each naming one environment. */
     environmentFiles: string[]
+    /** The `home` and `sources` of its Chart.yaml, which name the project that publishes it. */
+    projectURLs: string[]
 }
 
 /** What one walk over the workspace found. */
@@ -180,7 +184,13 @@ export async function indexWorkspaceInBackground(
 }
 
 function workspaceChart(dir: string, names: string[]): WorkspaceChart {
-    let meta: { name?: string; version?: string; type?: string } = {}
+    let meta: {
+        name?: string
+        version?: string
+        type?: string
+        home?: unknown
+        sources?: unknown
+    } = {}
     try {
         meta = (parseDocument(readFileSync(join(dir, "Chart.yaml"), "utf8")).toJSON() ??
             {}) as typeof meta
@@ -195,7 +205,10 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
         environmentFiles: names
             .filter((name) => /^values[-_.].+\.ya?ml$/i.test(name))
             .sort()
-            .map((name) => join(dir, name))
+            .map((name) => join(dir, name)),
+        projectURLs: [meta.home, ...(Array.isArray(meta.sources) ? meta.sources : [])].filter(
+            (url): url is string => typeof url === "string"
+        )
     }
 }
 
@@ -321,7 +334,7 @@ function discoverSpecs(
         }
     }
     specs.push(...configuredReleases(options.configured ?? [], roots))
-    return { specs: preferWorkspaceCharts(specs, index), index, checkoutOf }
+    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), index, checkoutOf }
 }
 
 function configuredReleases(
@@ -421,20 +434,53 @@ function nameLine(chartFile: string): number {
 }
 
 /**
- * Takes the chart from the workspace for a release that names a chart of the same name and version from a repository.
+ * Takes the chart from the workspace for a release that names a chart of the same name and version from a repository that the workspace publishes.
  * Its templates then show the values of the release, and no download happens.
+ * The origin of the release says so.
+ * A chart of the same name and version from another project stays a download, since it may hold other templates.
  */
-function preferWorkspaceCharts(specs: ReleaseSpec[], index: WorkspaceIndex): ReleaseSpec[] {
+function preferWorkspaceCharts(
+    specs: ReleaseSpec[],
+    index: WorkspaceIndex,
+    checkoutOf: CheckoutOf
+): ReleaseSpec[] {
     return specs.map((spec) => {
         const ref = spec.chart
         if (ref.kind !== "repository") return spec
         const local = index.charts.find(
-            (chart) => chart.name === ref.chart && chart.version === ref.version
+            (chart) =>
+                chart.name === ref.chart &&
+                chart.version === ref.version &&
+                publishes(chart, ref.repoURL, index, checkoutOf)
         )
-        return local === undefined
-            ? spec
-            : { ...spec, chart: { kind: "directory", dir: local.dir } }
+        if (local === undefined) return spec
+        return {
+            ...spec,
+            origin: `${spec.origin} (chart from the workspace)`,
+            chart: { kind: "directory", dir: local.dir }
+        }
     })
+}
+
+/**
+ * True if the workspace chart plausibly comes from the chart repository at `repoURL`.
+ * The chart has to lie in the checkout that `repoURL` maps to, as the `repositories` setting maps it.
+ * Otherwise a remote of the checkout that holds the chart, or a `home` or `sources` entry of its Chart.yaml, has to lead to the same project.
+ */
+function publishes(
+    chart: WorkspaceChart,
+    repoURL: string,
+    index: WorkspaceIndex,
+    checkoutOf: CheckoutOf
+): boolean {
+    const mapped = checkoutOf(repoURL)
+    if (mapped !== undefined && (sameFile(chart.dir, mapped) || isInside(chart.dir, mapped)))
+        return true
+    const holder = index.checkouts
+        .filter((checkout) => sameFile(chart.dir, checkout) || isInside(chart.dir, checkout))
+        .sort((a, b) => b.length - a.length)[0]
+    const projects = [...(holder === undefined ? [] : remotesOf(holder)), ...chart.projectURLs]
+    return projects.some((project) => publishedBy(repoURL, project))
 }
 
 /**

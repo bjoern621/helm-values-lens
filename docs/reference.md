@@ -135,6 +135,14 @@ A repository URL resolves to a folder of the workspace in this order:
 
 Charts from a Helm repository or an OCI registry get pulled once per version into the extension's storage.
 
+A chart of the workspace takes the place of the download where it has the same name and version and comes from the project that publishes the repository.
+That holds for a chart in the checkout that `helmValuesLens.repositories` maps the repository to.
+It holds as well where a Git remote of the chart's checkout names the same owner on the same host as the repository.
+A `home` or `sources` entry of its Chart.yaml counts the same way.
+GitHub Pages, `raw.githubusercontent.com` and `ghcr.io` count as `github.com`.
+GitLab Pages and `registry.gitlab.com` count as `gitlab.com`.
+The hover names such a release with "(chart from the workspace)" after its origin.
+
 These stay out of the trace:
 
 - A values file by URL.

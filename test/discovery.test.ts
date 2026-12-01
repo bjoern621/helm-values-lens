@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { normalizeRepoURL } from "../src/argo"
 import { releaseTitle, targetsAt, valueHints } from "../src/hints"
-import type { Release } from "../src/release"
+import { type Release, readFromDisk } from "../src/release"
 import {
     checkoutsOf,
     discover,
@@ -21,6 +21,7 @@ import {
     templateSkeleton
 } from "../src/workspace"
 import { applyInsteadOf, parseGitConfig, remoteURLs } from "../src/git"
+import { publishedBy } from "../src/publisher"
 import { pathKey } from "../src/yamlPaths"
 import { hasHelm, oursAndHelms } from "./helmValues"
 
@@ -348,5 +349,128 @@ describe("parseGitConfig", () => {
             { section: "remote", subsection: "origin", key: "url", value: "a\\b" },
             { section: "remote", subsection: "origin", key: "bare", value: "true" }
         ])
+    })
+})
+
+describe("a workspace chart in place of a chart repository", () => {
+    const root = mkdtempSync(join(tmpdir(), "publisher-test-"))
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    /**
+     * A workspace with an Application that takes `web` 1.0.0 from `repoURL`, and a checkout `web` with a chart `web` 1.0.0.
+     * `remote` sets the remote of the checkout, `chartYaml` adds lines to its Chart.yaml.
+     */
+    const workspace = (name: string, repoURL: string, remote: string, chartYaml = "") => {
+        const dir = join(root, name)
+        const checkout = join(dir, "web")
+        mkdirSync(join(checkout, ".git"), { recursive: true })
+        mkdirSync(join(checkout, "chart", "templates"), { recursive: true })
+        mkdirSync(join(dir, "apps"))
+        writeFileSync(join(checkout, ".git", "config"), `[remote "origin"]\n\turl = ${remote}\n`)
+        writeFileSync(
+            join(checkout, "chart", "Chart.yaml"),
+            `apiVersion: v2\nname: web\nversion: 1.0.0\n${chartYaml}`
+        )
+        writeFileSync(
+            join(dir, "apps", "web.yaml"),
+            `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: ${repoURL}
+    chart: web
+    targetRevision: 1.0.0
+`
+        )
+        return { dir, chart: join(checkout, "chart") }
+    }
+    const application = (dir: string, repositories: Record<string, string> = {}) =>
+        findReleases([dir], readFromDisk, undefined, { repositories }).find(
+            (spec) => spec.name === "web" && spec.origin.startsWith("Argo CD")
+        )!
+
+    it("downloads a chart of the same name and version from another project", () => {
+        const { dir } = workspace(
+            "other",
+            "https://charts.example.com",
+            "https://git.example.com/team/web.git"
+        )
+        expect(application(dir).chart.kind).toBe("repository")
+        expect(application(dir).origin).toBe("Argo CD Application")
+    })
+
+    it("takes the chart whose Chart.yaml names the repository as its home", () => {
+        const { dir, chart } = workspace(
+            "home",
+            "https://charts.example.com",
+            "https://git.example.com/team/web.git",
+            "home: https://charts.example.com\n"
+        )
+        expect(application(dir).chart).toEqual({ kind: "directory", dir: chart })
+        expect(application(dir).origin).toBe("Argo CD Application (chart from the workspace)")
+    })
+
+    it("takes the chart of a GitHub checkout for its registry on ghcr.io", () => {
+        const { dir, chart } = workspace(
+            "ghcr",
+            "ghcr.io/example/charts",
+            "git@github.com:example/web.git"
+        )
+        expect(application(dir).chart).toEqual({ kind: "directory", dir: chart })
+    })
+
+    it("takes the chart of the checkout that the repositories setting names", () => {
+        const { dir, chart } = workspace(
+            "setting",
+            "https://charts.example.com",
+            "https://git.example.com/team/web.git"
+        )
+        expect(application(dir, { "https://charts.example.com": join(dir, "web") }).chart).toEqual({
+            kind: "directory",
+            dir: chart
+        })
+    })
+})
+
+describe("publishedBy", () => {
+    it("matches the pages and registries of a forge to its projects", () => {
+        expect(
+            publishedBy("https://example.github.io/charts", "https://github.com/example/charts.git")
+        ).toBe(true)
+        expect(
+            publishedBy(
+                "https://raw.githubusercontent.com/example/web/gh-pages",
+                "git@github.com:example/web.git"
+            )
+        ).toBe(true)
+        expect(publishedBy("oci://ghcr.io/example/charts", "https://github.com/example/web")).toBe(
+            true
+        )
+        expect(publishedBy("https://team.gitlab.io/web", "https://gitlab.com/team/web.git")).toBe(
+            true
+        )
+        expect(
+            publishedBy("registry.gitlab.com/team/web/charts", "https://gitlab.com/team/web")
+        ).toBe(true)
+        expect(
+            publishedBy(
+                "https://git.example.com/team/charts",
+                "ssh://git@git.example.com:2222/team/web.git"
+            )
+        ).toBe(true)
+    })
+
+    it("matches no other owner and no sibling host", () => {
+        expect(publishedBy("oci://ghcr.io/example/charts", "https://github.com/other/web")).toBe(
+            false
+        )
+        expect(publishedBy("https://charts.example.com", "https://git.example.com/team/web")).toBe(
+            false
+        )
+        expect(publishedBy("https://github.com/example", "https://gitlab.com/example/web")).toBe(
+            false
+        )
     })
 })

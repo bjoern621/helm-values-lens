@@ -41,6 +41,7 @@
 - A bare link, `www.` name or mail address in a schema description shows as text (turned into a link).
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
+- A release takes a chart of the workspace in place of the download only where that chart comes from the project that publishes the repository, with "(chart from the workspace)" in its hover (took any chart of the same name and version, whose templates may differ).
 - A checkout whose remote takes a `url.<base>.insteadOf` rule from `~/.gitconfig`, `~/.config/git/config` or a file they include, such as `ex:team/web.git`, serves the Application that names the rewritten URL (found no checkout).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).
 - A Kustomize chart without `releaseName` renders as `release-name`, as `kustomize build` names it, or as its `nameTemplate` (rendered as the name of the chart).
