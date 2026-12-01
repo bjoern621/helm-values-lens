@@ -103,7 +103,7 @@
 - A checkout whose remote names a port, such as `ssh://git@git.example.com:2222/team/web.git`, serves an Application that names `https://git.example.com/team/web.git` (fell back to a folder of the same name).
 - A `repoURL` ending in `.git/` finds its checkout (found none).
 - A release takes a chart of the workspace in place of the download only where that chart comes from the project that publishes the repository, with "(chart from the workspace)" in its hover (took any chart of the same name and version, whose templates may differ).
-- A chart whose download fails falls back to a chart of the workspace only where that chart comes from the project that publishes the repository, with its folder from the workspace folder in the problem (fell back to any chart of the same name).
+- A release whose chart does not download shows why in the list of releases that did not load (took a chart of the same name from the workspace, whose templates may differ from the chart of the release).
 - A checkout whose remote takes a `url.<base>.insteadOf` rule from `~/.gitconfig`, `~/.config/git/config` or a file they include, such as `ex:team/web.git`, serves the Application that names the rewritten URL (found no checkout).
 - A repository that the workspace lacks matches no folder deep inside another repository that shares its last name (loaded the chart from that folder).
 - A Kustomize chart without `releaseName` renders as `release-name`, as `kustomize build` names it, or as its `nameTemplate` (rendered as the name of the chart).

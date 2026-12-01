@@ -16,7 +16,7 @@ import { placeReleases } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
-import { isInside, sameFile, workspacePath } from "./paths"
+import { isInside, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
 import { firstLine } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
@@ -544,17 +544,8 @@ function publishes(
 }
 
 /**
- * Finds the chart of the workspace that takes the place of a chart from a chart repository whose download failed.
- * `folder` names the folder of that chart in a problem.
- */
-export type StandIn = (
-    repoURL: string,
-    chart: string
-) => { chart: WorkspaceChart; folder: string } | undefined
-
-/**
  * Loads the chart of a release and merges its layers. `charts` keeps each chart that got loaded, by folder.
- * A chart that does not download falls back to the chart that `standIn` finds, with a problem naming both versions and the folder.
+ * A chart that does not download fails the release: a chart of the same name in the workspace may hold other templates.
  */
 export async function loadRelease(
     spec: ReleaseSpec,
@@ -562,22 +553,9 @@ export async function loadRelease(
     helmPath: string,
     readText: ReadText = readFromDisk,
     charts: Map<string, LoadedChart> = new Map(),
-    standIn: StandIn = () => undefined,
     log: Log = SILENT
 ): Promise<Release> {
-    let dir: string
-    let fallback: string | undefined
-    try {
-        dir = await chartDir(spec.chart, join(cacheDir, "charts"), helmPath, log)
-    } catch (error) {
-        const ref = spec.chart
-        if (ref.kind !== "repository") throw error
-        const found = standIn(ref.repoURL, ref.chart)
-        if (found === undefined) throw error
-        const { chart: local, folder } = found
-        dir = local.dir
-        fallback = `${firstLine(error)}. The trace uses the chart ${local.name} ${local.version} from ${folder} in its place.`
-    }
+    const dir = await chartDir(spec.chart, join(cacheDir, "charts"), helmPath, log)
     let chart = charts.get(dir)
     if (chart === undefined) {
         const started = Date.now()
@@ -588,10 +566,7 @@ export async function loadRelease(
         )
     }
     const release = buildRelease(spec, chart, readText)
-    release.problems.unshift(
-        ...(fallback === undefined ? [] : [fallback]),
-        ...(spec.problems ?? [])
-    )
+    release.problems.unshift(...(spec.problems ?? []))
     return release
 }
 
@@ -638,13 +613,6 @@ export async function discover(
     const charts = options.charts ?? new Map<string, LoadedChart>()
     const { specs, notes, logs, index, context } = discoverSpecs(roots, options)
     const { checkoutOf } = context
-    // A chart of the same name from another project may hold other templates. A failed download falls back to a chart of the project that publishes the repository alone, as `preferWorkspaceCharts` takes one.
-    const standIn: StandIn = (repoURL, name) => {
-        const chart = index.charts.find(
-            (each) => each.name === name && publishes(each, repoURL, index, checkoutOf)
-        )
-        return chart === undefined ? undefined : { chart, folder: workspacePath(chart.dir, roots) }
-    }
     const discovery: Discovery = {
         releases: [],
         failures: [],
@@ -669,7 +637,6 @@ export async function discover(
                 helmPath,
                 readText,
                 charts,
-                standIn,
                 options.log
             )
         } catch (error) {

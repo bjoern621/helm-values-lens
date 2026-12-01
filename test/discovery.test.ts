@@ -513,7 +513,7 @@ spec:
         })
     })
 
-    it("stands in for a failed download with the chart of the project that publishes it alone", async () => {
+    it("fails a release whose download fails, whatever chart of that name the workspace holds", async () => {
         const loaded = async (dir: string) => {
             const discovery = await discover([dir], join(dir, "cache"), "/nonexistent/helm")
             const byOrigin = ({ spec }: { spec: ReleaseSpec }) => spec.origin.startsWith("Argo CD")
@@ -541,10 +541,9 @@ spec:
             "home: https://charts.example.com\n",
             "2.0.0"
         )
-        const { release } = await loaded(home.dir)
-        expect(release?.problems.at(0)).toMatch(
-            `The trace uses the chart web 1.0.0 from web/chart in its place.`
-        )
+        const published = await loaded(home.dir)
+        expect(published.release).toBeUndefined()
+        expect(published.failure).toBeDefined()
     })
 })
 

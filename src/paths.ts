@@ -21,22 +21,3 @@ export function isInside(child: string, dir: string, platform: string = process.
     const rel = path.relative(fold(dir), fold(child))
     return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
 }
-
-/**
- * Names a path from the workspace folder that holds it with `/` between the names, as `asRelativePath` of VS Code does.
- * In a workspace of several folders the name starts with the name of that folder.
- * A path outside every workspace folder stays absolute.
- */
-export function workspacePath(
-    fsPath: string,
-    roots: readonly string[],
-    platform: string = process.platform
-): string {
-    const path = platform === "win32" ? win32 : posix
-    const root = roots
-        .filter((each) => sameFile(fsPath, each, platform) || isInside(fsPath, each, platform))
-        .sort((a, b) => b.length - a.length)[0]
-    if (root === undefined) return fsPath
-    const rest = path.relative(root, fsPath).split(path.sep).join("/") || "."
-    return roots.length > 1 ? `${path.basename(root)}/${rest}` : rest
-}
