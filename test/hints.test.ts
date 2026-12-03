@@ -91,10 +91,17 @@ describe("the hints", () => {
         const layer = (label: string) =>
             release.trace.layers.findIndex((candidate) => candidate.label === label)
         const name = (label: string, fromFile: string) =>
-            layerName(release, layer(label), fromFile, fromFixtures)
+            layerName(release.trace.layers[layer(label)]!, fromFixtures, fromFile)
         expect(name("values-base.yaml", CHART_VALUES)).toBe("values-base.yaml")
         expect(name("envs/prod.yaml", CHART_VALUES)).toBe("envs/prod.yaml")
         expect(name("values-base.yaml", PROD)).toBe("charts/app/values-base.yaml")
+    })
+
+    it("name a values file from the workspace without a current file, and a layer without a file by its label", () => {
+        const at = (label: string) =>
+            release.trace.layers.find((candidate) => candidate.label === label)!
+        expect(layerName(at("values-base.yaml"), fromFixtures)).toBe("charts/app/values-base.yaml")
+        expect(layerName(at("helm.values"), fromFixtures)).toBe("helm.values")
     })
 
     it("name the layer that deletes a value", () => {

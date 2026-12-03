@@ -1,5 +1,5 @@
-import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
-import { isInside, sameFile } from "./paths"
+import { dirname, isAbsolute, join, normalize, sep } from "node:path"
+import { isInside, pathFrom, sameFile } from "./paths"
 import type { ConfiguredRelease } from "./workspace"
 
 /** A folder of the workspace, by the name that `${workspaceFolder:name}` takes. */
@@ -103,13 +103,13 @@ export function pathForSetting(fsPath: string, bases: SettingBases): string {
     if (bases.workspaceFile === undefined && bases.folders.length <= 1) {
         const folder = bases.folders[0]
         if (folder === undefined || !holds(folder, fsPath)) return fsPath
-        return relative(folder.fsPath, fsPath) || "."
+        return pathFrom(folder.fsPath, fsPath) || "."
     }
     const folder = bases.folders
         .filter((candidate) => holds(candidate, fsPath))
         .sort((a, b) => b.fsPath.length - a.fsPath.length)[0]
     if (folder === undefined) return fsPath
-    const rest = relative(folder.fsPath, fsPath).split(sep).join("/")
+    const rest = pathFrom(folder.fsPath, fsPath)
     return rest === ""
         ? `\${workspaceFolder:${folder.name}}`
         : `\${workspaceFolder:${folder.name}}/${rest}`

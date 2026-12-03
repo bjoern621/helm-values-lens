@@ -1,6 +1,6 @@
 import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs"
 import { readdir } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import {
     type CheckoutOf,
     type LayerSource,
@@ -18,7 +18,7 @@ import { buildRelease, type ReadText, readFromDisk, type Release } from "./relea
 import { remotesOf, shortCommit } from "./git"
 import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
-import { isInside, sameFile } from "./paths"
+import { isInside, pathFrom, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
 import { errorLines, messageOf } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
@@ -162,7 +162,7 @@ function* walkSteps(
                 // Helm renders the templates of a chart. Its `charts/` folder holds its dependencies.
                 if (isChart && (entry.name === "templates" || entry.name === "charts")) continue
                 const sub = join(dir, entry.name)
-                if (excluded(exclude, relative(root, sub))) continue
+                if (excluded(exclude, pathFrom(root, sub))) continue
                 yield* walk(root, sub)
             } else if (RELEASE_FILE.test(entry.name)) {
                 index.files.push(join(dir, entry.name))
@@ -173,9 +173,8 @@ function* walkSteps(
     return index
 }
 
-/** Whether a folder, given relative to its workspace folder, matches a pattern of the `exclude` setting. */
-function excluded(exclude: readonly string[], relativeDir: string): boolean {
-    const path = relativeDir.split(sep).join("/")
+/** Whether a folder, given by its path from its workspace folder, matches a pattern of the `exclude` setting. */
+function excluded(exclude: readonly string[], path: string): boolean {
     return exclude.some((pattern) => matchesGlob(pattern.replace(/\/\*\*$/, ""), path))
 }
 

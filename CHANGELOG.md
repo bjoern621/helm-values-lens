@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- A rename that a values file blocks names that file as the hover does, such as `envs/prod.yaml` (showed the entry as the Application writes it, such as `$values/envs/prod.yaml`).
+- On Windows, Open Chart File, Add Release and the Helmfile problems write a path with `/` between folders, such as `templates/deployment.yaml` (showed `templates\deployment.yaml`).
+
 ## v1.19.0 (2026-12-03)
 
 ### Changed

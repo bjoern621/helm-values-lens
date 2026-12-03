@@ -1,4 +1,4 @@
-import { basename, dirname, join, relative, sep } from "node:path"
+import { basename, dirname, join, sep } from "node:path"
 import type { ReleaseSpec } from "./argo"
 import { isPlainMap, type Layer, sameValue, settingOf, valueAt } from "./coalesce"
 import { chartDefault, isUnknownKey, type Release, VALUES_READ } from "./release"
@@ -11,7 +11,7 @@ import {
     splitPathKey,
     type ValuePath
 } from "./yamlPaths"
-import { isInside, sameFile } from "./paths"
+import { isInside, pathFrom, sameFile } from "./paths"
 
 export type HintKind = "overridden" | "deleted" | "replaced" | "default" | "unknown" | "final"
 
@@ -119,7 +119,7 @@ export function valueHints(
         const by =
             setting.byLayerIndex === undefined
                 ? ""
-                : layerName(release, setting.byLayerIndex, fsPath, workspacePath)
+                : layerName(release.trace.layers[setting.byLayerIndex]!, workspacePath, fsPath)
         const final = valueAt(release.trace.final, path)
         const at = site.valueEnd ?? { line: site.key.line, column: Number.MAX_SAFE_INTEGER }
         const add = (kind: HintKind, label: string) =>
@@ -325,21 +325,19 @@ export type WorkspacePath = (fsPath: string) => string
 const absolute: WorkspacePath = (fsPath) => fsPath
 
 /**
- * Names a layer for a hint: an app file layer by its label, a values file by the shorter of two paths.
- * One path leads from the folder of the current file, the other from the workspace folder.
- * A file beside the current one keeps its bare name.
- * A file far off reads without a row of `../`.
+ * Names a layer on screen: a values file by its workspace path, a layer without a file (`helm.values`) by its label.
+ * Given `fromFile`, a values file takes its path from the folder of that file where that path runs shorter.
+ * A file beside `fromFile` then keeps its bare name, and a file far off reads without a row of `../`.
  */
 export function layerName(
-    release: Release,
-    layerIndex: number,
-    fromFile: string,
-    workspacePath: WorkspacePath = absolute
+    layer: Layer,
+    workspacePath: WorkspacePath = absolute,
+    fromFile?: string
 ): string {
-    const layer = release.trace.layers[layerIndex]!
     if (layer.kind !== "file" || layer.fsPath === undefined) return layer.label
-    const fromHere = relative(dirname(fromFile), layer.fsPath).split(sep).join("/")
     const fromRoot = workspacePath(layer.fsPath)
+    if (fromFile === undefined) return fromRoot
+    const fromHere = pathFrom(dirname(fromFile), layer.fsPath)
     return fromHere.length < fromRoot.length ? fromHere : fromRoot
 }
 

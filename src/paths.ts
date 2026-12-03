@@ -34,6 +34,12 @@ export function isInside(child: string, dir: string, platform: string = process.
     return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
 }
 
+/** The path of `fsPath` from the folder `dir`, with `/` between folders on every platform: `templates/web.yaml`. */
+export function pathFrom(dir: string, fsPath: string, platform: string = process.platform): string {
+    const path = platform === "win32" ? win32 : posix
+    return path.relative(dir, fsPath).split(path.sep).join("/")
+}
+
 /**
  * Writes the home folder at the start of an absolute path as `~`, as a shell does: `/home/ana/infra/web.yaml` becomes `~/infra/web.yaml`.
  * A relative path and a path outside the home folder stay as they are.
@@ -68,7 +74,7 @@ export function fromSharedFolder(
     )
         shared++
     const base = (folders[0] ?? []).slice(0, shared).join(path.sep) || path.sep
-    return files.map((file) => path.relative(base, file).split(path.sep).join("/"))
+    return files.map((file) => pathFrom(base, file, platform))
 }
 
 /**

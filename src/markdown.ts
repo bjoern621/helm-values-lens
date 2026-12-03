@@ -93,7 +93,7 @@ export function chainMarkdown(
     const chartDefaults = release.firstUserLayer - 1
     release.trace.layers.forEach((layer, layerIndex) => {
         const setting = settings.find((candidate) => candidate.layerIndex === layerIndex)
-        const name = layerName(release, layerIndex, fromFile, workspacePath)
+        const name = layerName(layer, workspacePath, fromFile)
         if (setting === undefined) {
             if (!allLayers || layerIndex < chartDefaults) return
             const link = layerLink(
@@ -179,7 +179,7 @@ export function releaseMarkdown(
     release.trace.layers.forEach((layer, layerIndex) => {
         if (layerIndex < release.firstUserLayer - 1) return
         const link = layerLink(
-            layerName(release, layerIndex, fromFile, workspacePath),
+            layerName(layer, workspacePath, fromFile),
             fileLinkOf(layer),
             isOpenLayer(release, layerIndex, fromFile)
         )

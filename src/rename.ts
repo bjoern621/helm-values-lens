@@ -1,7 +1,7 @@
 import { join } from "node:path"
 import type { ReleaseSpec } from "./argo"
 import { valueAt } from "./coalesce"
-import { releaseTitle, templateHints, templatePrefix } from "./hints"
+import { layerName, releaseTitle, templateHints, templatePrefix } from "./hints"
 import { type Place, templateDirs } from "./navigation"
 import { type ReadText, type Release, templateFiles } from "./release"
 import { schemaField } from "./schema"
@@ -302,7 +302,7 @@ function refusal(context: RenameContext, index: Index, plan: RenamePlan): string
                 valueAt(layer.data, path) !== undefined && !placed.has(layerIndex)
         )
         if (unplaced >= 0)
-            return `${cannot(target)}, since ${release.trace.layers[unplaced]!.label} of release ${releaseTitle(release.spec)} sets it in a place that the rename cannot edit.`
+            return `${cannot(target)}, since ${layerName(release.trace.layers[unplaced]!, context.describe, plan.span.fsPath)} of release ${releaseTitle(release.spec)} sets it in a place that the rename cannot edit.`
     }
     for (const occurrence of plan.occurrences) {
         const { release } = occurrence

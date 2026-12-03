@@ -1,6 +1,5 @@
 import { isPair, isScalar, isSeq, newDocument, visit } from "./yaml"
-import { releaseTitle, type WorkspacePath } from "./hints"
-import type { Layer } from "./coalesce"
+import { layerName, releaseTitle, type WorkspacePath } from "./hints"
 import type { Release } from "./release"
 import { pathKey } from "./yamlPaths"
 
@@ -26,7 +25,7 @@ export function annotatedFinalValues(release: Release, workspacePath: WorkspaceP
     const header = [
         `# Final values of ${releaseTitle(release.spec)}, lowest layer first:`,
         ...release.trace.layers.map(
-            (layer, index) => `#   ${index}. ${layerFile(layer, workspacePath)}`
+            (layer, index) => `#   ${index}. ${layerName(layer, workspacePath)}`
         ),
         ""
     ].join("\n")
@@ -47,12 +46,7 @@ function sourceOf(
     const line = site === undefined ? "" : `:${site.key.line + 1 + (layer.offset?.lineDelta ?? 0)}`
     return winner.layerIndex < release.firstUserLayer
         ? layer.label
-        : `${layerFile(layer, workspacePath)}${line}`
+        : `${layerName(layer, workspacePath)}${line}`
 }
 
 /** Names a values file layer by its path from the workspace folder, any other layer by its label. */
-function layerFile(layer: Layer, workspacePath: WorkspacePath): string {
-    return layer.kind === "file" && layer.fsPath !== undefined
-        ? workspacePath(layer.fsPath)
-        : layer.label
-}

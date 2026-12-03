@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, sep } from "node:path"
 import {
     goYamlV3Bool,
     isMap,
@@ -14,7 +14,7 @@ import {
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
 import { isPlainMap, sameValue } from "../coalesce"
-import { fromSharedFolder, isFolder, sameFile } from "../paths"
+import { fromSharedFolder, isFolder, pathFrom, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
@@ -699,7 +699,7 @@ function mergeInherited(state: State, caller: Caller): void {
         if (JSON.stringify(template.entry.toJSON()).includes(PLACEHOLDER_MARK))
             state.leftOutTemplates.set(
                 name,
-                `the reader leaves out the template ${name} of ${relative(state.dir, parent.file.fsPath)}, which holds a template expression`
+                `the reader leaves out the template ${name} of ${pathFrom(state.dir, parent.file.fsPath)}, which holds a template expression`
             )
         else state.templates.set(name, template)
     }
@@ -1173,7 +1173,7 @@ function loadValues(
             environment.incomplete ??=
                 folder === path
                     ? `the values file ${raw} leads to a folder`
-                    : `the values file ${raw} matches the folder ${relative(state.dir, folder)}`
+                    : `the values file ${raw} matches the folder ${pathFrom(state.dir, folder)}`
             continue
         }
         const texts = matches.map((fsPath) => readWorkspaceText(fsPath, state.context))

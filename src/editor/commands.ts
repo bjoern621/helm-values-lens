@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from "node:fs"
-import { basename, dirname, join, relative, sep } from "node:path"
+import { basename, dirname, join, sep } from "node:path"
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
 import type { Release } from "../release"
@@ -10,7 +10,7 @@ import type { Indexer } from "./indexer"
 import type { LensState } from "./state"
 import type { VirtualDocs } from "./virtualDocs"
 import type { WorkingFile } from "./workingFile"
-import { sameFile } from "../paths"
+import { pathFrom, sameFile } from "../paths"
 
 /** Registers the commands of the palette, the CodeLens and the status bar. */
 export function registerCommands(
@@ -157,7 +157,7 @@ async function openChartFile(release: Release): Promise<void> {
     ]
     const items = dirs.flatMap(({ dir, label }) =>
         chartFiles(dir).map((fsPath) => ({
-            label: relative(dir, fsPath),
+            label: pathFrom(dir, fsPath),
             description: label,
             fsPath
         }))
