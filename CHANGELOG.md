@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.17.1 (2026-12-03)
+
 ### Fixed
 
 - A chart with a packaged dependency under `charts/` loads without holding the other extensions of the window while tar unpacks the dependency (held them until tar ended).
