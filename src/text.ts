@@ -6,6 +6,11 @@ export function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
 }
 
+/** A URL without the user name or the token that it may carry, for a log line or a message. */
+export function displayURL(url: string): string {
+    return url.replace(/^([a-z+]+:\/\/)[^@/]+@/i, "$1")
+}
+
 /** The first line of an error or a text, for a message that fits one line. */
 export function firstLine(error: unknown): string {
     return messageOf(error).split("\n")[0]!

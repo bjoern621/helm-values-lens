@@ -35,7 +35,7 @@ import { removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
-import { firstLine, helmError, inOneLine, messageOf } from "./text"
+import { displayURL, firstLine, helmError, inOneLine, messageOf } from "./text"
 import { parse } from "./yaml"
 import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
@@ -185,6 +185,26 @@ export async function chartDir(
 
 type RepositoryChart = { repoURL: string; chart: string; version: string }
 
+/** Where helm pulls a chart from, read from the `repoURL` that a source names. */
+export interface HelmRepository {
+    /** An OCI registry, which a `repoURL` without `http://` or `https://` names. */
+    oci: boolean
+    /** The URL that helm reads: a Helm repository without its trailing slashes, or the path of a registry without `oci://`. */
+    url: string
+    /**
+     * The name of the repository in the cache and in messages: `url` without a user name or a password.
+     * Two `repoURL` that name one repository, such as `https://charts.example.com` and `https://charts.example.com/`, share it.
+     */
+    key: string
+}
+
+/** Reads the `repoURL` of a source as helm reads it. */
+export function helmRepository(repoURL: string): HelmRepository {
+    const oci = !/^https?:\/\//.test(repoURL)
+    const url = repoURL.replace(/^oci:\/\//, "").replace(/\/+$/, "")
+    return { oci, url, key: displayURL(url) }
+}
+
 /**
  * Gets each call of `helm pull` with the chart and its version, such as `web 1.2.0`. A chart in the cache or a remembered failure calls none.
  * A range gets `resolving` and its name as written, such as `web ^1.2.0` or `web (latest)`, since helm resolves it and downloads in one call.
@@ -193,7 +213,10 @@ export type OnDownload = (chart: string, download: Promise<unknown>, resolving: 
 
 /** The folder that holds the download of one version of a chart, or of a range in the cache from before ranges resolved. */
 function versionFolder(cacheDir: string, ref: RepositoryChart): string {
-    return join(cacheDir, safeName(`${ref.repoURL}_${ref.chart}_${ref.version}`))
+    return join(
+        cacheDir,
+        safeName(`${helmRepository(ref.repoURL).key}_${ref.chart}_${ref.version}`)
+    )
 }
 
 /** The folder of a downloaded version of a chart, or undefined where that version has no download. */
@@ -250,7 +273,7 @@ async function pullRange(ref: RepositoryChart, target: string, helmPath: string)
 
 /** The folder that a range downloads into before it moves to the folder of the version that it resolved to. */
 function rangeFolder(cacheDir: string, ref: RepositoryChart): string {
-    const key = hashOf(`${ref.repoURL}\n${ref.chart}\n${ref.version}`)
+    const key = hashOf(`${helmRepository(ref.repoURL).key}\n${ref.chart}\n${ref.version}`)
     return join(cacheDir, `range-${key}`)
 }
 
@@ -361,7 +384,14 @@ function loggedPull(
     log: Log,
     onPull: (pull: Promise<string>) => void
 ): Promise<string> {
-    return loggedDownload(`${ref.chart} ${ref.version}`, ref.repoURL, target, pull, log, onPull)
+    return loggedDownload(
+        `${ref.chart} ${ref.version}`,
+        helmRepository(ref.repoURL).key,
+        target,
+        pull,
+        log,
+        onPull
+    )
 }
 
 /**
@@ -427,15 +457,14 @@ async function pullChart(
     into: string,
     helmPath: string
 ): Promise<void> {
-    const oci = !/^https?:\/\//.test(ref.repoURL)
-    const registry = ref.repoURL.replace(/^oci:\/\//, "").replace(/\/$/, "")
-    const entry = oci ? undefined : await repositoryEntry(ref.repoURL, helmPath)
+    const repository = helmRepository(ref.repoURL)
+    const entry = repository.oci ? undefined : await repositoryEntry(repository.url, helmPath)
     await mkdir(into, { recursive: true })
-    const args = oci
-        ? ["pull", `oci://${registry}/${ref.chart}`]
+    const args = repository.oci
+        ? ["pull", `oci://${repository.url}/${ref.chart}`]
         : entry !== undefined
           ? ["pull", `${entry.name}/${ref.chart}`]
-          : ["pull", ref.chart, "--repo", ref.repoURL]
+          : ["pull", ref.chart, "--repo", repository.url]
     if (ref.version !== "") args.push("--version", ref.version)
     args.push("--untar", "--untardir", into)
     try {
@@ -448,12 +477,13 @@ async function pullChart(
             error instanceof ProgramTimeoutError
                 ? error.message
                 : REFUSED.test(`${stdout ?? ""}\n${stderr ?? ""}`)
-                  ? refusedReason(ref.repoURL, oci, registry, entry)
-                  : (await servesWebPage(sourceUrl(ref, oci, registry)))
+                  ? refusedReason(repository, entry)
+                  : (await servesWebPage(sourceUrl(ref, repository)))
                     ? "the server sent a web page in place of the chart"
                     : (helmMessage(stdout ?? "", stderr ?? "") ?? firstLine(error))
+        // The command line and helm's output name the URL with its password, which the message keeps off the screen and the disk.
         throw new DownloadError(
-            `${ref.chart} ${ref.version} did not download from ${ref.repoURL}: ${reason}`
+            `${ref.chart} ${ref.version} did not download from ${repository.key}: ${reason.replaceAll(repository.url, repository.key)}`
         )
     }
 }
@@ -508,7 +538,7 @@ async function repositoryEntry(
             (entry) =>
                 typeof entry.name === "string" &&
                 typeof entry.url === "string" &&
-                withoutTrailingSlash(entry.url) === withoutTrailingSlash(repoURL)
+                helmRepository(entry.url).url === helmRepository(repoURL).url
         )
         .map((entry) => ({
             name: entry.name as string,
@@ -516,10 +546,6 @@ async function repositoryEntry(
             username: typeof entry.username === "string" ? entry.username : undefined
         }))
     return matching.find((entry) => (entry.username ?? "") !== "") ?? matching[0]
-}
-
-function withoutTrailingSlash(url: string): string {
-    return url.replace(/\/+$/, "")
 }
 
 /** The runs of `helm repo update` by repository name, so that charts pulled at once from one repository share one fresh index. */
@@ -547,16 +573,11 @@ async function updateRepository(name: string, helmPath: string): Promise<void> {
 }
 
 /** Tells the user how to give helm credentials that the repository or registry accepts. */
-function refusedReason(
-    repoURL: string,
-    oci: boolean,
-    registry: string,
-    entry: RepositoryEntry | undefined
-): string {
-    if (oci)
-        return `the registry refused the download. To sign in, run "helm registry login ${registry.split("/")[0]}"`
+function refusedReason(repository: HelmRepository, entry: RepositoryEntry | undefined): string {
+    if (repository.oci)
+        return `the registry refused the download. To sign in, run "helm registry login ${repository.key.split("/")[0]}"`
     const add = (name: string, flags: string) =>
-        `"helm repo add ${name} ${repoURL}${flags} --username <user>"`
+        `"helm repo add ${name} ${repository.key}${flags} --username <user>"`
     if (entry === undefined)
         return `the repository refused the download. To give helm your credentials, run ${add("<name>", "")}`
     if ((entry.username ?? "") === "")
@@ -583,13 +604,9 @@ const FOLLOWS_FROM_INDEX =
     /^(failed to update the following repositories|no cached repository for helm-manager-)/
 
 /** The URL that helm asks first for the chart: its manifest in an OCI registry, or the index of a Helm repository. */
-function sourceUrl(
-    ref: { repoURL: string; chart: string; version: string },
-    oci: boolean,
-    registry: string
-): string {
-    if (!oci) return `${ref.repoURL.replace(/\/$/, "")}/index.yaml`
-    const [host, ...path] = registry.split("/")
+function sourceUrl(ref: RepositoryChart, repository: HelmRepository): string {
+    if (!repository.oci) return `${repository.url}/index.yaml`
+    const [host, ...path] = repository.url.split("/")
     return `https://${[host, "v2", ...path, ref.chart, "manifests", ref.version || "latest"].join("/")}`
 }
 
@@ -989,14 +1006,14 @@ async function buildFailure(
     if (error instanceof ProgramTimeoutError) return error.message
     const output = `${stdout}\n${stderr}`
     if (REFUSED.test(output)) {
-        const url = http.find((each) => output.includes(withoutTrailingSlash(each)))
-        if (url !== undefined)
-            return refusedReason(url, false, "", await repositoryEntry(url, helmPath))
+        const repository = http.map(helmRepository).find((each) => output.includes(each.url))
+        if (repository !== undefined)
+            return refusedReason(repository, await repositoryEntry(repository.url, helmPath))
         const registry = repositories
             .filter((each) => each.startsWith("oci://"))
-            .map((each) => each.slice("oci://".length).replace(/\/$/, ""))
-            .find((each) => output.includes(each.split("/")[0] ?? each))
-        if (registry !== undefined) return refusedReason(registry, true, registry, undefined)
+            .map(helmRepository)
+            .find((each) => output.includes(each.url.split("/")[0] ?? each.url))
+        if (registry !== undefined) return refusedReason(registry, undefined)
         return "a repository refused the download"
     }
     const index = /[\\/]([^\\/\s]+)-index\.yaml: no such file/.exec(stderr)?.[1]

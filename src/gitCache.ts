@@ -21,7 +21,7 @@ import {
 } from "./diskCache"
 import { removeTree } from "./move"
 import { ProgramError, ProgramMissingError, ProgramTimeoutError, runProgram } from "./process"
-import { messageOf } from "./text"
+import { displayURL, messageOf } from "./text"
 import {
     differsFromCheckout,
     type GitRevision,
@@ -681,11 +681,6 @@ export function gitReason(error: unknown): string {
     // The first fatal line names the cause. The lines after it, such as "Please make sure you have the correct access rights", repeat a generic hint.
     const fatal = lines.find((line) => /^(fatal|error):/.test(line)) ?? lines.at(-1)
     return fatal?.replace(/^(fatal|error):\s*/, "") ?? "git failed without a message"
-}
-
-/** A URL without the user name or the token that it may carry, for a log line or a message. */
-function displayURL(url: string): string {
-    return url.replace(/^([a-z+]+:\/\/)[^@/]+@/i, "$1")
 }
 
 /** The last segment of a repository key, such as `web` for `git.example.com/team/web`. */

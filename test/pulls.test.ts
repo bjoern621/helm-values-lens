@@ -81,6 +81,67 @@ describe("a failed chart download", () => {
             /did not download .* \(after \d+(\.\d)? m?s\)\. The next try waits until \d\d:\d\d/
         )
     })
+
+    it("holds for each way of writing the repository, with or without a trailing slash or oci://", async () => {
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { ...ref, repoURL: "https://charts.example.com" }
+        await expect(chart.chartDir(web, cacheDir, FAILING_HELM)).rejects.toThrow(
+            "did not download"
+        )
+        await expect(
+            chart.chartDir(
+                { ...web, repoURL: "https://charts.example.com/" },
+                cacheDir,
+                "no-such-helm"
+            )
+        ).rejects.toThrow("Reload Releases tries again")
+
+        await expect(chart.chartDir(ref, cacheDir, FAILING_HELM)).rejects.toThrow(
+            "did not download"
+        )
+        await expect(
+            chart.chartDir(
+                { ...ref, repoURL: "oci://registry.example.com/charts/" },
+                cacheDir,
+                "no-such-helm"
+            )
+        ).rejects.toThrow("Reload Releases tries again")
+    })
+
+    it("names the repository without the password that its URL carries", async () => {
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const signed: ChartRef = { ...ref, repoURL: "https://user:secret@charts.example.com" }
+        const error = await chart.chartDir(signed, cacheDir, FAILING_HELM).catch((e: Error) => e)
+        expect(String(error)).toContain("did not download from https://charts.example.com")
+        expect(String(error)).not.toContain("secret")
+        expect(readFileSync(join(cacheDir, "failed-pulls.json"), "utf8")).not.toContain("secret")
+    })
+})
+
+describe("helmRepository", () => {
+    it("reads a repoURL without http:// or https:// as an OCI registry, with or without oci://", async () => {
+        const { helmRepository } = await import("../src/chart")
+        expect(helmRepository("registry.example.com/charts")).toEqual(
+            helmRepository("oci://registry.example.com/charts/")
+        )
+        expect(helmRepository("oci://registry.example.com/charts").oci).toBe(true)
+    })
+
+    it("gives a Helm repository one key with or without trailing slashes, and keeps the password for helm alone", async () => {
+        const { helmRepository } = await import("../src/chart")
+        expect(helmRepository("https://charts.example.com//")).toEqual({
+            oci: false,
+            url: "https://charts.example.com",
+            key: "https://charts.example.com"
+        })
+        expect(helmRepository("https://user:secret@charts.example.com/")).toEqual({
+            oci: false,
+            url: "https://user:secret@charts.example.com",
+            key: "https://charts.example.com"
+        })
+    })
 })
 
 describe("a server that sends a web page in place of a chart", () => {
