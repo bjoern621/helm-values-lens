@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- The message of a failed `helm template` offers `Show Output`.
+
 ### Fixed
 
+- The output channel shows the whole error of a failed `helm template`, such as each value that the schema of the chart refuses (showed its first line, `values don't meet the specifications of the schema(s) in the following chart(s):`).
+- The output channel shows the failed render of a chart that renders Applications (showed it as a problem marker alone).
+- The problem marker, the message and the status bar tooltip of a failed render name the error of helm where helm logs a line before it (named that line, such as `level=INFO msg="warning: ..."`).
 - On Windows, a chart download moves into the cache while a virus scanner or the search indexer holds a file of it open (failed with `EPERM: operation not permitted, rename`).
 - A chart download that cannot move into the cache downloads again on the next read of the releases (blocked the chart for an hour, as a failed download does).
 - Two windows of VS Code that download the same chart at once keep their downloads apart (could remove or move each other's half download).

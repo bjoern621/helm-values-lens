@@ -62,6 +62,7 @@ A chart download or a render that runs for more than a moment while the extensio
 A version range, such as `^1.2.0` or an empty version, shows as `Resolving web ^1.2.0` or `Resolving web (latest)` until helm has picked the version and downloaded it.
 The tooltip lists each running download and render with its time.
 The output channel `Helm Values Lens` logs each step with its time: the releases read, each chart download and the renders, with how long each took.
+A failed render shows the whole error of helm there, such as each value that the schema of the chart refuses.
 To see each chart read and each render as well, run `Developer: Set Log Level` and pick `Debug` for `Helm Values Lens`.
 
 Without helm, the hints of a chart in the workspace still work.

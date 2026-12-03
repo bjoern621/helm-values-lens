@@ -1,6 +1,6 @@
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
-import { countOf, firstLine } from "../text"
+import { countOf, helmError } from "../text"
 import { SETTINGS_SECTION } from "./config"
 import type { LensState } from "./state"
 
@@ -83,7 +83,7 @@ function problemKinds(state: LensState): ProblemKind[] {
                 const error = state.renderError(release.spec.id)
                 return error === undefined
                     ? []
-                    : [`${releaseTitle(release.spec)}: ${firstLine(error)}`]
+                    : [`${releaseTitle(release.spec)}: ${helmError(error).headline}`]
             })
         },
         {

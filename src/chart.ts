@@ -19,6 +19,7 @@ import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
 import { type ChartSchema, readSchema } from "./schema"
+import { helmError } from "./text"
 import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
 const run = promisify(execFile)
@@ -551,11 +552,7 @@ function refusedReason(
  */
 function helmMessage(stdout: string, stderr: string): string | undefined {
     const detail = /^[ \t]+(\S.*)$/m.exec(stdout)?.[1]
-    const line =
-        stderr
-            .trim()
-            .replace(/^Error: /, "")
-            .split("\n")[0] ?? ""
+    const line = helmError(stderr).headline
     if (line.startsWith("failed to update the following repositories") && detail !== undefined)
         return detail
     return line === "" ? undefined : line

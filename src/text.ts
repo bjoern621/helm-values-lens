@@ -3,6 +3,39 @@ export function firstLine(error: unknown): string {
     return String(error instanceof Error ? error.message : error).split("\n")[0]!
 }
 
+/** The output of a failed helm command, split around the line that names the failure. */
+export interface HelmError {
+    /** The line after `Error: `, or the first line where no line starts so. */
+    headline: string
+    /** The lines after the headline, such as each value that a schema refused. */
+    details: string[]
+    /** The lines that helm logged before the headline, such as `level=INFO msg="warning: ..."`. */
+    logged: string[]
+}
+
+/** Splits an error of helm into its headline and the lines around it, blank lines left out. */
+export function helmError(error: unknown): HelmError {
+    const lines = String(error instanceof Error ? error.message : error)
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.trim() !== "")
+    const at = Math.max(
+        lines.findIndex((line) => line.startsWith("Error: ")),
+        0
+    )
+    return {
+        headline: (lines[at] ?? "").replace(/^Error: /, ""),
+        details: lines.slice(at + 1),
+        logged: lines.slice(0, at)
+    }
+}
+
+/** An error of helm for the output channel: the headline, then every other line indented under it. */
+export function loggedHelmError(error: unknown): string {
+    const { headline, details, logged } = helmError(error)
+    return [headline, ...[...details, ...logged].map((line) => `    ${line}`)].join("\n")
+}
+
 /** A count with its noun, the noun in the plural unless the count equals one. */
 export function countOf(n: number, noun: string): string {
     return `${n} ${noun}${n === 1 ? "" : "s"}`

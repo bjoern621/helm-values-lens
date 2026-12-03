@@ -8,7 +8,7 @@ import {
     type KeyUse,
     removableGroup
 } from "../quickFixes"
-import { agreeing, countOf, listed } from "../text"
+import { agreeing, countOf, helmError, listed } from "../text"
 import { dottedPath, type Position } from "../yamlPaths"
 import { DIAGNOSTIC_SOURCE, readSettings, RELEASES_NAMED } from "./config"
 import type { LensState } from "./state"
@@ -99,13 +99,19 @@ export class Diagnostics implements vscode.Disposable {
                     )
             }
             const renderError = this.state.renderError(release.spec.id)
-            if (renderError !== undefined)
+            if (renderError !== undefined) {
+                // The lines that helm logged before its error go to the output channel alone.
+                const { headline, details } = helmError(renderError)
                 add(
                     appFile,
                     wholeLine(appLine),
-                    `${title}: helm template could not render the chart: ${renderError}`,
+                    [
+                        `${title}: helm template could not render the chart: ${headline}`,
+                        ...details
+                    ].join("\n"),
                     Error
                 )
+            }
         }
         for (const { spec, reason } of this.state.failures)
             add(

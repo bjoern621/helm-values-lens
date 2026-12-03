@@ -8,7 +8,7 @@ import { clearApplicationSetCache } from "../sources/applicationSet"
 import { forgetDiskTexts, readFromDisk, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
-import { countOf, firstLine } from "../text"
+import { countOf, helmError, loggedHelmError } from "../text"
 import {
     discover,
     inBatches,
@@ -131,9 +131,16 @@ export class Indexer implements vscode.Disposable {
             this.state.storeRenderError(id, (error as Error).message)
             // A chart that nothing deploys may need values from a parent to render.
             const log = isChartDefaults(release.spec) ? this.output.info : this.output.warn
-            log.call(this.output, `${title}: helm template failed: ${firstLine(error)}`)
+            log.call(this.output, `${title}: helm template failed: ${loggedHelmError(error)}`)
             if (announce)
-                void vscode.window.showErrorMessage(`helm template ${title}: ${firstLine(error)}`)
+                void vscode.window
+                    .showErrorMessage(
+                        `helm template ${title}: ${helmError(error).headline}`,
+                        "Show Output"
+                    )
+                    .then((action) => {
+                        if (action === "Show Output") this.output.show(true)
+                    })
         }
         this.state.notify()
     }
@@ -188,7 +195,7 @@ export class Indexer implements vscode.Disposable {
                 ...discovery.rendered.keys(),
                 ...discovery.renderErrors.keys()
             ])
-            this.logSummary(firstRoot())
+            this.logSummary(firstRoot(), discovery.renderErrors)
             this.state.notify()
             if (render && settings.renderOnSave) this.scheduleRender()
         } catch (error) {
@@ -299,8 +306,11 @@ export class Indexer implements vscode.Disposable {
             )
     }
 
-    /** Writes the releases that did not load and the notes and logs of the readers to the output channel, once per change of the result. */
-    private logSummary(root: string): void {
+    /**
+     * Writes the releases that did not load, the renders of the discovery that failed and the notes and logs of the readers to the output channel, once per change of the result.
+     * `renderErrors` holds the failed renders of the charts that render Applications, which `renderAll` skips.
+     */
+    private logSummary(root: string, renderErrors: ReadonlyMap<string, string>): void {
         const { releases, failures, notes, logs } = this.state
         const head = `${countOf(releases.length, "release")} loaded, ${failures.length} not loaded`
         const lines = [
@@ -308,6 +318,12 @@ export class Indexer implements vscode.Disposable {
                 ({ spec, reason }) =>
                     `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${reason}`
             ),
+            ...[...renderErrors].flatMap(([id, error]) => {
+                const spec = this.state.byId(id)?.spec
+                return spec === undefined
+                    ? []
+                    : [`${releaseTitle(spec)}: helm template failed: ${loggedHelmError(error)}`]
+            }),
             ...[...notes, ...logs].map(
                 ({ fsPath, start, message }) =>
                     `${message} (${relative(root, fsPath)}:${start.line + 1})`

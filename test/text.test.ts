@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { agreeing, countOf, listed } from "../src/text"
+import { agreeing, countOf, helmError, listed, loggedHelmError } from "../src/text"
+import { hasHelm } from "./helmValues"
 import { codeSpan, markdownText, schemaMarkdown } from "../src/markdown"
 
 describe("a list of names", () => {
@@ -54,4 +59,86 @@ describe("text from a chart in a hover", () => {
         expect(codeSpan("`x`")).toBe("`` `x` ``")
         expect(codeSpan("plain")).toBe("`plain`")
     })
+})
+
+describe("an error of helm", () => {
+    const schemaError = [
+        "Error: values don't meet the specifications of the schema(s) in the following chart(s):",
+        "web:",
+        "- at '/maps': minProperties: got 0, want 1",
+        "- at '/image': minLength: got 0, want 1",
+        ""
+    ].join("\n")
+
+    it("names the error line and keeps the lines after it", () => {
+        expect(helmError(schemaError)).toEqual({
+            headline:
+                "values don't meet the specifications of the schema(s) in the following chart(s):",
+            details: [
+                "web:",
+                "- at '/maps': minProperties: got 0, want 1",
+                "- at '/image': minLength: got 0, want 1"
+            ],
+            logged: []
+        })
+    })
+
+    it.each([
+        'level=INFO msg="warning: destination for web.nested.a is a table. Ignoring non-table value (1)"',
+        "coalesce.go:289: warning: destination for web.nested.a is a table. Ignoring non-table value (1)"
+    ])("skips what helm logged before the error: %s", (logLine) => {
+        const error = helmError(
+            new Error(
+                `${logLine}\nError: execution error at (web/templates/cm.yaml:2:3): boom\n\nUse --debug flag to render out invalid YAML`
+            )
+        )
+        expect(error.headline).toBe("execution error at (web/templates/cm.yaml:2:3): boom")
+        expect(error.details).toEqual(["Use --debug flag to render out invalid YAML"])
+        expect(error.logged).toEqual([logLine])
+    })
+
+    it("takes the first line of an error without an Error line", () => {
+        expect(helmError("spawn helm ETIMEDOUT\nmore").headline).toBe("spawn helm ETIMEDOUT")
+    })
+
+    it("indents every line under the headline in the output channel", () => {
+        expect(loggedHelmError(`level=INFO msg="note"\n${schemaError}`)).toBe(
+            [
+                "values don't meet the specifications of the schema(s) in the following chart(s):",
+                "    web:",
+                "    - at '/maps': minProperties: got 0, want 1",
+                "    - at '/image': minLength: got 0, want 1",
+                '    level=INFO msg="note"'
+            ].join("\n")
+        )
+    })
+
+    it.skipIf(!hasHelm)(
+        "names the values that the schema of a chart refuses, as helm prints them",
+        () => {
+            const chart = mkdtempSync(join(tmpdir(), "helm-values-lens-schema-"))
+            try {
+                writeFileSync(
+                    join(chart, "Chart.yaml"),
+                    "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+                )
+                writeFileSync(join(chart, "values.yaml"), 'image: ""\n')
+                writeFileSync(
+                    join(chart, "values.schema.json"),
+                    '{"properties":{"image":{"type":"string","minLength":1}}}'
+                )
+                let stderr = ""
+                try {
+                    execFileSync("helm", ["template", "web", chart], { stdio: "pipe" })
+                } catch (error) {
+                    stderr = String((error as { stderr: Buffer }).stderr)
+                }
+                const { headline, details } = helmError(stderr)
+                expect(headline).toMatch(/^values don't meet the specifications of the schema/)
+                expect(details).toContain("- at '/image': minLength: got 0, want 1")
+            } finally {
+                rmSync(chart, { recursive: true, force: true })
+            }
+        }
+    )
 })
