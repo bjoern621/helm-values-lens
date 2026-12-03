@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.19.2 (2026-12-03)
+
 ### Fixed
 
 - An Argo CD Application or a Flux resource reads a number in a text field as written, such as `targetRevision: 1.10` for chart version 1.10 (asked for version 1.1).
