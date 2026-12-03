@@ -143,7 +143,22 @@ export function addNote(
 ): void {
     const start = node?.range ? at(node.range[0]) : { line: 0, column: 0 }
     const end = node?.range ? at(node.range[1]) : start
-    notes?.push({ fsPath, start, end, message })
+    pushNote(notes, { fsPath, start, end, message })
+}
+
+/**
+ * Adds `note` unless `notes` holds its message at its start.
+ * A reader may read one file several times, such as a Helmfile state file once per environment and caller.
+ */
+export function pushNote(notes: SourceNote[] | undefined, note: SourceNote): void {
+    const known = notes?.some(
+        (each) =>
+            each.message === note.message &&
+            sameFile(each.fsPath, note.fsPath) &&
+            each.start.line === note.start.line &&
+            each.start.column === note.start.column
+    )
+    if (!known) notes?.push(note)
 }
 
 /** A map in the file as a layer, with the site of each of its keys. */

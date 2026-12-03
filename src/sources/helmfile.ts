@@ -17,7 +17,7 @@ import { isFolder, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
-import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
+import type { SourceContext, SourceReader, WorkspaceFile } from "./types"
 import {
     addNote,
     type At,
@@ -102,8 +102,10 @@ export const readHelmfile: SourceReader = (file, context) => {
     const releases = releasesOf(file, runs)
     // A problem of the state file reaches the editor through its releases, and here where it has none.
     if (releases.length === 0)
-        for (const { message, site } of runs.flatMap((run) => run.problems))
-            noteOnce(context.notes, site ?? { fsPath: file.fsPath, at: () => START }, message)
+        for (const { message, site } of runs.flatMap((run) => run.problems)) {
+            const { fsPath, node, at }: Site = site ?? { fsPath: file.fsPath, at: () => START }
+            addNote(context.notes, fsPath, node, at, message)
+        }
     return releases
 }
 
@@ -150,21 +152,6 @@ interface Site {
 }
 
 const START = { line: 0, column: 0 }
-
-/** Adds a note unless an earlier run added it, since the reader reads a state file once per environment and caller. */
-function noteOnce(notes: SourceNote[] | undefined, site: Site, message: string): void {
-    const added: SourceNote[] = []
-    addNote(added, site.fsPath, site.node, site.at, message)
-    const note = added[0]!
-    const known = notes?.some(
-        (each) =>
-            each.message === note.message &&
-            sameFile(each.fsPath, note.fsPath) &&
-            each.start.line === note.start.line &&
-            each.start.column === note.start.column
-    )
-    if (!known) notes?.push(note)
-}
 
 /** One way that helmfile runs a state file: on its own in one environment, or from a `helmfiles:` entry. */
 interface Invocation {
@@ -727,11 +714,7 @@ function readState(
     for (const { entry, file: holder, at } of pass.helmfiles) {
         const problem = entryProblem(entry) ?? missingEntry(state, entry)
         if (problem !== undefined)
-            noteOnce(
-                context.notes,
-                { fsPath: holder.fsPath, node: problem.node, at },
-                problem.message
-            )
+            addNote(context.notes, holder.fsPath, problem.node, at, problem.message)
     }
     const problems = state.problems.map((message) => ({
         message,
@@ -1107,17 +1090,18 @@ function releaseEntries(state: State, root: YAMLMap, file: WorkspaceFile, at: At
     const entries = nodeAt(root, "releases")
     if (entries === undefined || (isScalar(entries) && entries.value === null)) return []
     if (!isSeq(entries)) {
-        noteOnce(
-            notes,
-            { fsPath: file.fsPath, node: entries, at },
-            "releases holds no list of releases"
-        )
+        addNote(notes, file.fsPath, entries, at, "releases holds no list of releases")
         return []
     }
     return entries.items.flatMap((entry, index) => {
         if (isMap(entry)) return [entry]
-        const site = { fsPath: file.fsPath, node: entry as Node, at }
-        noteOnce(notes, site, `releases entry ${index} holds no map of release fields`)
+        addNote(
+            notes,
+            file.fsPath,
+            entry as Node,
+            at,
+            `releases entry ${index} holds no map of release fields`
+        )
         return []
     })
 }
