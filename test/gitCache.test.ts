@@ -216,6 +216,8 @@ describe("GitCache", () => {
             url,
             commit: commits.v1
         })
+        expect(cache.commitOf(join(root, "cache"))).toBeUndefined()
+        expect(cache.commitOf(join(root, "remote", "chart"))).toBeUndefined()
     })
 
     it("reuses the mirror and the commit folders after a restart, without fetching within the interval", async () => {

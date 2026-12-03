@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, readdir, readFile, stat, utimes } from "node:fs/promises"
-import { isAbsolute, join, relative, sep } from "node:path"
+import { join, relative, sep } from "node:path"
 import { promisify } from "node:util"
 import { type CheckoutOf, normalizeRepoURL } from "./argo"
 import { PULL_RETRY_DELAY_MS, safeName } from "./chart"
@@ -234,9 +234,8 @@ export class GitCache {
 
     /** The repository and the commit whose folder holds `path`. Undefined for a path outside the commit folders. */
     commitOf(path: string): { url: string; commit: string; dir: string } | undefined {
-        const rel = relative(this.root, path)
-        if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined
-        const [folder, commits, commit] = rel.split(sep)
+        if (!isInside(path, this.root)) return undefined
+        const [folder, commits, commit] = relative(this.root, path).split(sep)
         if (commits !== "commits" || commit === undefined || !/^[0-9a-f]{40,64}$/.test(commit))
             return undefined
         const states = this.readStates()
