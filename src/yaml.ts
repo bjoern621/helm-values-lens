@@ -1,7 +1,12 @@
 import {
     Document,
     type DocumentOptions,
-    parse as parseValue,
+    isAlias,
+    isMap,
+    isScalar,
+    isSeq,
+    type Node,
+    Pair,
     parseAllDocuments as parseAll,
     parseDocument as parseOne,
     type ParseOptions,
@@ -9,7 +14,10 @@ import {
     type SchemaOptions,
     stringify as stringifyValue,
     type Tags,
-    type ToStringOptions
+    type ToStringOptions,
+    visit,
+    YAMLMap,
+    YAMLSeq
 } from "yaml"
 
 export {
@@ -181,8 +189,129 @@ type ReadOptions = Omit<
     "version" | "schema" | "customTags" | "merge"
 >
 
+/** Reads a text of one document into plain data, with its `<<` keys merged as `resolvedIn` merges them. Throws the first YAML error. */
 export function parse(text: string, dialect: Dialect): unknown {
-    return parseValue(text, DIALECTS[dialect])
+    const document = parseOne(text, DIALECTS[dialect])
+    const error = document.errors[0]
+    if (error !== undefined) throw error
+    return dataOf(document, dialect)
+}
+
+/** The plain data of a parsed document, with its `<<` keys merged as `resolvedIn` merges them. Null for an empty document. */
+export function dataOf(document: Document.Parsed, dialect: Dialect): unknown {
+    const contents = document.contents
+    if (contents === null) return null
+    return resolvedIn(contents, contents, dialect).toJS(document, { maxAliasCount: -1 })
+}
+
+/** True for a `<<` key: the symbol `<<` that a dialect of YAML 1.1 reads, or a plain `<<`. A quoted `"<<"` stays an ordinary key. */
+export function isMergePair(pair: Pair): boolean {
+    if (!isScalar(pair.key)) return false
+    const key = pair.key.value
+    if (typeof key === "symbol") return key.description === "<<"
+    return key === "<<" && pair.key.type === "PLAIN"
+}
+
+/**
+ * `node` with each alias replaced by the node that its anchor marks and each `<<` key merged, as the parser of `dialect` reads them against the document `root`.
+ * go-yaml v2 sets each key in the order of the text, a merged one as well: `p: 0` before `<<: *base` takes the `p` of `base`.
+ * A `p` after the `<<` key wins.
+ * go-yaml v3 lets every key that the map writes win over a merged one, wherever it stands.
+ * `yaml12` merges as go-yaml v3 does, since the readers of Flux took that rule before their parser got checked.
+ * In `<<: [*a, *b]`, the earlier map wins in every dialect.
+ * A merged map replaces a map under the same key whole.
+ * A merged key carries no range, since the text writes it under another path: `collectSites` gives it no site.
+ * A changed node comes as a fresh copy, since a cached node must stay as it is.
+ * An alias inside the node that its own anchor marks stays an alias.
+ */
+export function resolvedIn<T extends Node>(node: T, root: Node, dialect: Dialect): T {
+    return resolved(node, root, dialect, new Set()) as T
+}
+
+function resolved(node: Node, root: Node, dialect: Dialect, open: Set<Node>): Node {
+    if (isAlias(node)) {
+        const target = anchored(root, node.source, node.range?.[0] ?? 0)
+        if (target === undefined || open.has(target)) return node
+        return resolved(target, root, dialect, open)
+    }
+    if (!isMap(node) && !isSeq(node)) return node
+    open.add(node)
+    const copy = isMap(node)
+        ? resolvedMap(node, root, dialect, open)
+        : resolvedSeq(node, root, dialect, open)
+    open.delete(node)
+    return copy
+}
+
+function resolvedMap(map: YAMLMap, root: Node, dialect: Dialect, open: Set<Node>): YAMLMap {
+    const pairs: Pair[] = []
+    const indexOf = new Map<unknown, number>()
+    const set = (pair: Pair, wins: boolean) => {
+        const index = indexOf.get(keyOf(pair))
+        if (index === undefined) {
+            indexOf.set(keyOf(pair), pairs.length)
+            pairs.push(pair)
+        } else if (wins) pairs[index] = pair
+    }
+    const inOrder = dialect === "goYamlV2"
+    const merge = (pair: Pair) => {
+        const value = pair.value as Node | null
+        const sources = isSeq(value) ? (value.items as Node[]) : value === null ? [] : [value]
+        for (const source of inOrder ? [...sources].reverse() : sources) {
+            const map = resolved(source, root, dialect, open)
+            if (isMap(map)) for (const each of map.items) set(mergedPair(each), inOrder)
+        }
+    }
+    for (const pair of map.items) {
+        if (isMergePair(pair)) {
+            if (inOrder) merge(pair)
+            continue
+        }
+        const value = pair.value as Node | null
+        const copy = value === null ? value : resolved(value, root, dialect, open)
+        set(copy === value ? pair : new Pair(pair.key, copy), inOrder)
+    }
+    if (!inOrder) for (const pair of map.items) if (isMergePair(pair)) merge(pair)
+    if (
+        pairs.length === map.items.length &&
+        pairs.every((pair, index) => pair === map.items[index])
+    )
+        return map
+    const result = new YAMLMap()
+    result.items = pairs
+    result.range = map.range
+    return result
+}
+
+/** A copy of a pair that a `<<` key merges, with a key that holds no range. */
+function mergedPair(pair: Pair): Pair {
+    if (!isScalar(pair.key)) return pair
+    const key = pair.key.clone()
+    key.range = undefined
+    return new Pair(key, pair.value)
+}
+
+function resolvedSeq(seq: YAMLSeq, root: Node, dialect: Dialect, open: Set<Node>): YAMLSeq {
+    const items = seq.items.map((item) => resolved(item as Node, root, dialect, open))
+    if (items.every((item, index) => item === seq.items[index])) return seq
+    const result = new YAMLSeq()
+    result.items = items
+    result.range = seq.range
+    return result
+}
+
+function keyOf(pair: Pair): unknown {
+    return isScalar(pair.key) ? pair.key.value : pair.key
+}
+
+/** The node that the last anchor `name` before `offset` marks, as YAML resolves an alias. */
+function anchored(root: Node, name: string, offset: number): Node | undefined {
+    let found: Node | undefined
+    visit(root, (_key, node) => {
+        const marked = node as Node & { anchor?: string }
+        if (marked.anchor === name && (marked.range?.[0] ?? 0) < offset) found = marked
+    })
+    return found
 }
 
 export function parseDocument(text: string, dialect: Dialect, options: ReadOptions = {}) {

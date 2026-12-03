@@ -23,6 +23,11 @@
 - A `Chart.yaml` that does not parse gets named in the error, such as `charts/cache/Chart.yaml does not parse: Map keys must be unique at line 3, column 1:` (named the line and the column alone).
 - The hints of two releases of one name open on the title that tells them apart, such as `platform (staging): ` and `platform (production): ` (both opened on `platform: `).
 - The note on an `elementsYaml` or a file of a Git generator that does not parse names the cause alone, such as `elementsYaml does not parse: Missing closing "quote at line 1, column 7:` (put `YAMLParseError: ` in front of it).
+- A values file, an Argo CD Application and a kustomization merge a `<<` key as helm, Argo CD and kustomize do: a merged key wins over the same key above the `<<` key (kept the key above).
+  A second `<<` key in one map wins over the first (kept the first).
+- A key that a `<<` key or an alias brings into a map of values shows its hints at the key that holds the `<<` key or the alias (showed them at the anchored map, or recorded the key under the path `Symbol(<<)`).
+  A rename of such a key leaves the anchored map alone.
+- A quoted `"<<"` key stays a key of its own (merged the map under it).
 - A kustomize `helmCharts` entry takes the fields that a `<<` key merges into it (missed them: a merged `name` left the chart unresolved).
 - A Helmfile state file and its environment values read as Helmfile v1 reads them, with go-yaml v3.
   A plain `0777` reads as 511, `1_000` as 1000 and `0X1F` as 31 (read 777 and the texts `1_000` and `0X1F`).

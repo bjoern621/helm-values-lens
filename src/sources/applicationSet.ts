@@ -9,6 +9,7 @@ import {
     parse,
     parseAllDocuments,
     parseDocument,
+    resolvedIn,
     stringify,
     type Node,
     type YAMLMap,
@@ -28,7 +29,7 @@ import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
-import { mapDocuments, resolvedIn } from "./yamlNodes"
+import { mapDocuments } from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -119,7 +120,7 @@ export function readApplicationSetsWithSkips(
     const skip = (span: Span, message: string) => reading.skips.push({ fsPath, ...span, message })
     for (const document of documents) {
         if (!("contents" in document) || !isMap(document.contents)) continue
-        const root = resolvedIn(document.contents, document.contents)
+        const root = resolvedIn(document.contents, document.contents, "goYamlV2")
         if (scalarAt(root, "kind") !== "ApplicationSet") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const setName = String(scalarAt(mapAt(root, "metadata"), "name") ?? "")
@@ -440,7 +441,7 @@ function patchedTemplate(
     if (root === null || isNull(root)) return template
     if (!isMap(root)) throw new Skip("templatePatch holds no map")
     try {
-        return mergePatch(template, resolvedIn(root, root), false)
+        return mergePatch(template, resolvedIn(root, root, "goYamlV2"), false)
     } catch (error) {
         if (!(error instanceof Unevaluable)) throw error
         failures.push(`templatePatch: ${error.message}`)

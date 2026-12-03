@@ -1,4 +1,4 @@
-import { isMap, isScalar, LineCounter, type Node, parseDocument } from "./yaml"
+import { isMap, isScalar, LineCounter, type Node, parseDocument, resolvedIn } from "./yaml"
 
 /** A key path through nested maps, such as `["general", "email", "smtpHost"]`. */
 export type ValuePath = readonly string[]
@@ -58,15 +58,23 @@ export function parseValues(text: string): ParsedValues {
         const { line, col } = lineCounter.linePos(offset)
         return { line: line - 1, column: col - 1 }
     }
-    collectSites(document.contents, [], sites, at)
+    const contents =
+        document.contents === null
+            ? null
+            : resolvedIn(document.contents, document.contents, "goYamlV2")
+    collectSites(contents, [], sites, at)
     return {
-        data: document.toJS({ maxAliasCount: -1 }) ?? undefined,
+        data: contents?.toJS(document, { maxAliasCount: -1 }) ?? undefined,
         sites,
         errors: document.errors.map((error) => error.message)
     }
 }
 
-/** Records the site of every key inside `node` under `path`. */
+/**
+ * Records the site of every key that the text writes inside `node` under `path`.
+ * `node` must come from `resolvedIn`.
+ * A key that a `<<` key or an alias brings in gets no site, since the text writes it under another path.
+ */
 export function collectSites(
     node: Node | null,
     path: string[],
@@ -83,7 +91,8 @@ export function collectSites(
             key: at(pair.key.range[0]),
             valueEnd: scalarEnd === undefined ? undefined : at(scalarEnd)
         })
-        if (isMap(value)) collectSites(value, childPath, sites, at)
+        const inPlace = (value?.range?.[0] ?? -1) >= pair.key.range[1]
+        if (isMap(value) && inPlace) collectSites(value, childPath, sites, at)
     }
 }
 

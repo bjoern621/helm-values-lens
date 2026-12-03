@@ -8,6 +8,7 @@ import {
     LineCounter,
     type Node,
     parse,
+    resolvedIn,
     type YAMLMap
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
@@ -30,7 +31,6 @@ import {
     objectLayer,
     parameterSite,
     readWorkspaceText,
-    resolvedIn,
     scalarAt,
     scalarText,
     splitOciChart,
@@ -536,7 +536,7 @@ function declaredEnvironments(file: WorkspaceFile, context: SourceContext): stri
                 ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
                 : part.text
             for (const root of mapDocuments(rendered, "goYamlV3").roots) {
-                const environments = mapAt(resolvedIn(root, root), "environments")
+                const environments = mapAt(resolvedIn(root, root, "goYamlV3"), "environments")
                 for (const pair of environments?.items ?? [])
                     if (isScalar(pair.key)) names.add(String(pair.key.value))
                 if (!withBases) continue
@@ -1011,7 +1011,7 @@ function partContent(
     withBases: boolean
 ): Content {
     const content = emptyContent()
-    const resolvedRoots = roots.map((root) => resolvedIn(root, root))
+    const resolvedRoots = roots.map((root) => resolvedIn(root, root, "goYamlV3"))
     for (const root of resolvedRoots) {
         for (const node of itemsAt(root, "bases")) {
             const base = isScalar(node) ? restored(state, String(node.value)) : "a base"

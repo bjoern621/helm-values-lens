@@ -6,6 +6,7 @@ import {
     isSeq,
     LineCounter,
     parseAllDocuments,
+    resolvedIn,
     type Node,
     type Scalar,
     type YAMLMap
@@ -14,7 +15,7 @@ import { collectSites, type KeySite, type Offset, pathKey, type Position } from 
 import type { CheckoutHead } from "./gitHead"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
-import { addNote, resolvedIn } from "./sources/yamlNodes"
+import { addNote } from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -161,7 +162,7 @@ export function readApplications(
     }
     for (const document of documents) {
         if (!("contents" in document) || !isMap(document.contents)) continue
-        const root = resolvedIn(document.contents, document.contents)
+        const root = resolvedIn(document.contents, document.contents, "goYamlV2")
         if (scalarAt(root, "kind") !== "Application") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const metadata = mapAt(root, "metadata")
