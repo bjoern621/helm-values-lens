@@ -5,9 +5,9 @@ import {
     isMap,
     isScalar,
     isSeq,
-    LineCounter,
     type Node,
     parse,
+    positionsOf,
     resolvedIn,
     type YAMLMap
 } from "../yaml"
@@ -558,17 +558,6 @@ function placeholderText(index: number, action: UnreadAction): string {
         action.expression.length,
         PLACEHOLDER_MARK
     )
-}
-
-/** Turns an offset of a text into a zero-based line and column. */
-function positionsOf(text: string): At {
-    const lineCounter = new LineCounter()
-    lineCounter.addNewLine(0)
-    for (const line of text.matchAll(/\n/g)) lineCounter.addNewLine(line.index + 1)
-    return (offset) => {
-        const { line, col } = lineCounter.linePos(offset)
-        return { line: line - 1, column: col - 1 }
-    }
 }
 
 interface Repository {

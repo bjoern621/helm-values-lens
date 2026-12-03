@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
 import {
+    type At,
     type Dialect,
     isMap,
     isScalar,
     isSeq,
-    LineCounter,
     type Node,
-    parseAllDocuments,
+    type ParsedText,
+    parsedText,
     resolvedIn,
     type Scalar,
     YAMLMap
@@ -17,14 +18,7 @@ import { collectSites, type KeySite, type Offset, pathKey, type Position } from 
 import type { SourceContext, SourceNote, WorkspaceFile } from "./types"
 import { sameFile } from "../paths"
 
-/** Turns a character offset of a parsed text into a zero-based line and column. */
-export type At = (offset: number) => Position
-
-/**
- * The parses that `mapDocuments` keeps, by text, oldest first.
- * Discovery runs after each pause in typing and reads each file again, while most texts stay the same.
- */
-const parsedTexts = new Map<string, MapDocuments>()
+export type { At }
 
 interface MapDocuments {
     roots: YAMLMap[]
@@ -33,8 +27,8 @@ interface MapDocuments {
     broken: { source: string; start: Position; end: Position; message: string }[]
 }
 
-/** How many parsed texts `mapDocuments` keeps before it drops the oldest. */
-const PARSED_TEXTS_MAX_COUNT = 1000
+/** The map documents of each parse that `parsedText` keeps. */
+const mapDocumentsOf = new WeakMap<ParsedText, MapDocuments>()
 
 /**
  * The documents of a YAML text whose top level holds a map, with aliases and `<<` keys resolved.
@@ -43,31 +37,23 @@ const PARSED_TEXTS_MAX_COUNT = 1000
  * The nodes come from a cache shared by every caller, which must not change them.
  */
 export function mapDocuments(text: string, dialect: Dialect): MapDocuments {
-    const key = `${dialect}\u0000${text}`
-    const cached = parsedTexts.get(key)
-    if (cached !== undefined) {
-        parsedTexts.delete(key)
-        parsedTexts.set(key, cached)
-        return cached
+    const parsed = parsedText(text, dialect)
+    let documents = mapDocumentsOf.get(parsed)
+    if (documents === undefined) {
+        documents = mapDocumentsIn(text, parsed, dialect)
+        mapDocumentsOf.set(parsed, documents)
     }
-    const parsed = parsedMapDocuments(text, dialect)
-    parsedTexts.set(key, parsed)
-    if (parsedTexts.size > PARSED_TEXTS_MAX_COUNT)
-        parsedTexts.delete(parsedTexts.keys().next().value!)
-    return parsed
+    return documents
 }
 
-function parsedMapDocuments(text: string, dialect: Dialect): MapDocuments {
-    const lineCounter = new LineCounter()
-    const at: At = (offset) => {
-        const { line, col } = lineCounter.linePos(offset)
-        return { line: line - 1, column: col - 1 }
-    }
+function mapDocumentsIn(
+    text: string,
+    { documents, at }: ParsedText,
+    dialect: Dialect
+): MapDocuments {
     const roots: YAMLMap[] = []
     const broken: MapDocuments["broken"] = []
-    const options = { lineCounter, prettyErrors: false }
-    for (const document of parseAllDocuments(text, dialect, options)) {
-        if (!("contents" in document)) continue
+    for (const document of documents) {
         const error = document.errors[0]
         if (error !== undefined) {
             const [from, to] = document.range
@@ -240,7 +226,8 @@ export interface Resource {
     at: At
 }
 
-const parsedResources = new Map<string, { text: string; resources: Resource[] }>()
+/** The resources of each parse that `mapDocuments` keeps, by the path of the file that holds the text. */
+const resourcesIn = new WeakMap<MapDocuments, Map<string, Resource[]>>()
 
 /**
  * Finds a resource by kind and name in the files of the workspace.
@@ -267,9 +254,15 @@ export function findResource(
 }
 
 function resourcesOf(file: WorkspaceFile): Resource[] {
-    const cached = parsedResources.get(file.fsPath)
-    if (cached !== undefined && cached.text === file.text) return cached.resources
-    const { roots, at } = mapDocuments(file.text, "yaml12")
+    const documents = mapDocuments(file.text, "yaml12")
+    let byPath = resourcesIn.get(documents)
+    if (byPath === undefined) {
+        byPath = new Map()
+        resourcesIn.set(documents, byPath)
+    }
+    const cached = byPath.get(file.fsPath)
+    if (cached !== undefined) return cached
+    const { roots, at } = documents
     const resources = roots.flatMap((root) => {
         const kind = stringAt(root, "kind")
         const metadata = mapAt(root, "metadata")
@@ -277,7 +270,7 @@ function resourcesOf(file: WorkspaceFile): Resource[] {
         if (kind === undefined || name === undefined) return []
         return [{ file, kind, name, namespace: stringAt(metadata, "namespace"), root, at }]
     })
-    parsedResources.set(file.fsPath, { text: file.text, resources })
+    byPath.set(file.fsPath, resources)
     return resources
 }
 

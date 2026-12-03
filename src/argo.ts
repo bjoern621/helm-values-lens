@@ -4,8 +4,7 @@ import {
     isMap,
     isScalar,
     isSeq,
-    LineCounter,
-    parseAllDocuments,
+    parsedText,
     resolvedIn,
     type Node,
     type Scalar,
@@ -154,14 +153,10 @@ export function readApplications(
     notes?: SourceNote[]
 ): ReleaseSpec[] {
     if (!text.includes("argoproj.io") || !/kind:\s*Application\b/.test(text)) return []
-    const { documents, lineCounter } = parsedFile(fsPath, text)
+    const { documents, at } = parsedText(text, "goYamlV2")
     const releases: ReleaseSpec[] = []
-    const at = (offset: number): Position => {
-        const { line, col } = lineCounter.linePos(offset)
-        return { line: line - 1, column: col - 1 }
-    }
     for (const document of documents) {
-        if (!("contents" in document) || !isMap(document.contents)) continue
+        if (!isMap(document.contents)) continue
         const root = resolvedIn(document.contents, document.contents, "goYamlV2")
         if (scalarAt(root, "kind") !== "Application") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
@@ -536,30 +531,6 @@ function valueFileLayer(
             problem: "a path relative to a chart from a Helm repository points into the chart"
         }
     return { kind: "file", label, fsPath: normalize(join(chartDir, raw)), raw }
-}
-
-const parsedFiles = new Map<
-    string,
-    { text: string; documents: ReturnType<typeof parseAllDocuments>; lineCounter: LineCounter }
->()
-
-/**
- * Parses the YAML documents of a file once per text.
- * Each pause in typing reads every release file of the workspace again.
- * Parsing them cost most of that time.
- * The documents must stay unchanged, since the next read of the same text gets them again.
- */
-function parsedFile(fsPath: string, text: string) {
-    const cached = parsedFiles.get(fsPath)
-    if (cached !== undefined && cached.text === text) return cached
-    const lineCounter = new LineCounter()
-    const entry = {
-        text,
-        documents: parseAllDocuments(text, "goYamlV2", { lineCounter }),
-        lineCounter
-    }
-    parsedFiles.set(fsPath, entry)
-    return entry
 }
 
 /** Finds the span of a scalar on one line, inside its quotes. Undefined for a scalar over several lines. */

@@ -594,6 +594,27 @@ ${template("{{name}}", "charts/app")}`)
         expect(release!.namespace).toBe("patched")
     })
 
+    it("resolves an alias in the patch", () => {
+        const reading = readText(`${header}  templatePatch: |
+    spec:
+      destination:
+        namespace: &target patched
+      source:
+        helm:
+          parameters:
+            - name: namespace
+              value: *target
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{name}}", "charts/app")}`)
+        expect(messages(reading)).toEqual([])
+        const [release] = reading.releases
+        expect(release!.namespace).toBe("patched")
+        expect(parameterValues(release!)).toEqual({ namespace: "patched" })
+    })
+
     it("replaces a value that the template sets and keeps the site of its key", () => {
         const text = `${header}  goTemplate: true
   templatePatch: |
@@ -704,7 +725,7 @@ ${template("{{name}}", "charts/app")}`)
 ${template("{{name}}", "charts/app")}`)
         expect(reading.releases).toEqual([])
         expect(messages(reading)[0]).toMatch(
-            /^ApplicationSet inline leaves out one, as Argo CD does: templatePatch does not parse as YAML/
+            /^ApplicationSet inline leaves out one, as Argo CD does: templatePatch does not parse as YAML \(.* at line 1, column 9\)$/
         )
     })
 

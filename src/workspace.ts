@@ -939,9 +939,8 @@ export function renderedApplications(
                 lines = templateSetLines(templateFile, readText)
                 setLines.set(templateFile, lines)
             }
-            // The parse cache of the reader keys on the path, which each body of one template needs apart.
             const reading = readApplicationSetsWithSkips(
-                { fsPath: `${templateFile}#${count}`, text: body },
+                { fsPath: templateFile, text: body },
                 context
             )
             const where = source === undefined ? "" : ` (${source})`

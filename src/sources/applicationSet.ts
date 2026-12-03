@@ -1,14 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { basename, join, posix } from "node:path"
 import {
+    type Document,
     isMap,
     isScalar,
     isSeq,
-    LineCounter,
     Pair,
     parse,
-    parseAllDocuments,
-    parseDocument,
+    parsedText,
     resolvedIn,
     stringify,
     type Node,
@@ -110,16 +109,12 @@ export function readApplicationSetsWithSkips(
     const reading: ApplicationSetReading = { releases: [], skips: [] }
     const { fsPath, text } = file
     if (!text.includes("argoproj.io") || !/kind:\s*ApplicationSet\b/.test(text)) return reading
-    const { documents, lineCounter } = parsedFile(fsPath, text)
-    const at = (offset: number): Position => {
-        const { line, col } = lineCounter.linePos(offset)
-        return { line: line - 1, column: col - 1 }
-    }
+    const { documents, at } = parsedText(text, "goYamlV2")
     const spanOf = (node: Node | undefined): Span | undefined =>
         node?.range ? { start: at(node.range[0]), end: at(node.range[1]) } : undefined
     const skip = (span: Span, message: string) => reading.skips.push({ fsPath, ...span, message })
     for (const document of documents) {
-        if (!("contents" in document) || !isMap(document.contents)) continue
+        if (!isMap(document.contents)) continue
         const root = resolvedIn(document.contents, document.contents, "goYamlV2")
         if (scalarAt(root, "kind") !== "ApplicationSet") continue
         if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
@@ -204,43 +199,16 @@ export function readApplicationSetsWithSkips(
 
 /** The line of `template.metadata.name` in each ApplicationSet of a text, such as a chart template with its actions blanked out. */
 export function templateNameLines(text: string): number[] {
-    const lineCounter = new LineCounter()
+    const { documents, at } = parsedText(text, "goYamlV2")
     const lines: number[] = []
-    for (const document of parseAllDocuments(text, "goYamlV2", { lineCounter })) {
-        if (!("contents" in document) || !isMap(document.contents)) continue
+    for (const document of documents) {
+        if (!isMap(document.contents)) continue
         if (scalarAt(document.contents, "kind") !== "ApplicationSet") continue
         const template = mapAt(mapAt(document.contents, "spec"), "template")
         const name = mapAt(template, "metadata")?.get("name", true) as Node | undefined
-        if (name?.range) lines.push(lineCounter.linePos(name.range[0]).line - 1)
+        if (name?.range) lines.push(at(name.range[0]).line)
     }
     return lines
-}
-
-const parsedFiles = new Map<
-    string,
-    { text: string; documents: ReturnType<typeof parseAllDocuments>; lineCounter: LineCounter }
->()
-
-/**
- * Parses the YAML documents of a file once per text, since each pause in typing reads every ApplicationSet again.
- * The documents must stay unchanged, since the next pass reads them again: `renderNode` copies what it changes.
- */
-function parsedFile(fsPath: string, text: string) {
-    const cached = parsedFiles.get(fsPath)
-    if (cached !== undefined && cached.text === text) return cached
-    const lineCounter = new LineCounter()
-    const entry = {
-        text,
-        documents: parseAllDocuments(text, "goYamlV2", { lineCounter }),
-        lineCounter
-    }
-    parsedFiles.set(fsPath, entry)
-    return entry
-}
-
-/** Forgets the parsed files, for `Reload Releases`. A cached parse never goes stale, since it holds its text. */
-export function clearApplicationSetCache(): void {
-    parsedFiles.clear()
 }
 
 /** Renders the template with one parameter set and reads each of its Helm sources. Empty for an Application without one. */
@@ -434,14 +402,10 @@ function patchedTemplate(
         failures.push(`templatePatch: cannot evaluate the patch (${error.message})`)
         return template
     }
-    const document = parsedPatch(text)
-    if (document.errors.length > 0)
-        throw new Skip(`templatePatch does not parse as YAML (${document.errors[0]!.message})`)
-    const root = document.contents
-    if (root === null || isNull(root)) return template
-    if (!isMap(root)) throw new Skip("templatePatch holds no map")
+    const patchMap = parsedPatch(text)
+    if (patchMap === undefined) return template
     try {
-        return mergePatch(template, resolvedIn(root, root, "goYamlV2"), false)
+        return mergePatch(template, patchMap, false)
     } catch (error) {
         if (!(error instanceof Unevaluable)) throw error
         failures.push(`templatePatch: ${error.message}`)
@@ -449,21 +413,36 @@ function patchedTemplate(
     }
 }
 
-const parsedPatches = new Map<string, ReturnType<typeof parseDocument>>()
+/** The map of each rendered patch, with aliases and `<<` keys resolved. */
+const patchMaps = new WeakMap<Document.Parsed, YAMLMap | undefined>()
 
 /**
- * Parses a rendered patch once per text.
- * Its nodes lose their ranges, since those point into the rendered text, which no file holds.
+ * The map of a rendered patch, or undefined for an empty patch.
+ * Its nodes hold no ranges, since those point into the rendered text, which no file holds.
  */
-function parsedPatch(text: string): ReturnType<typeof parseDocument> {
-    let document = parsedPatches.get(text)
-    if (document === undefined) {
-        document = parseDocument(text, "goYamlV2")
-        dropRanges(document.contents)
-        if (parsedPatches.size >= 1000) parsedPatches.clear()
-        parsedPatches.set(text, document)
+function parsedPatch(text: string): YAMLMap | undefined {
+    const { documents, at } = parsedText(text, "goYamlV2")
+    if (documents.length === 0) return undefined
+    if (documents.length > 1) throw new Skip("templatePatch holds more than one YAML document")
+    const document = documents[0]!
+    const error = document.errors[0]
+    if (error !== undefined) {
+        const { line, column } = at(error.pos[0])
+        throw new Skip(
+            `templatePatch does not parse as YAML (${error.message} at line ${line + 1}, column ${column + 1})`
+        )
     }
-    return document
+    if (patchMaps.has(document)) return patchMaps.get(document)
+    const root = document.contents
+    let patchMap: YAMLMap | undefined
+    if (root !== null && !isNull(root)) {
+        if (!isMap(root)) throw new Skip("templatePatch holds no map")
+        // The resolved map shares its nodes with the parse that other readers of the text get.
+        patchMap = resolvedIn(root, root, "goYamlV2").clone() as YAMLMap
+        dropRanges(patchMap)
+    }
+    patchMaps.set(document, patchMap)
+    return patchMap
 }
 
 function dropRanges(node: unknown): void {

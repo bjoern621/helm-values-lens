@@ -5,6 +5,7 @@ import {
     isMap,
     isScalar,
     isSeq,
+    LineCounter,
     type Node,
     Pair,
     parseAllDocuments as parseAll,
@@ -32,7 +33,8 @@ export {
     YAMLMap,
     YAMLSeq
 } from "yaml"
-export type { Node, Scalar } from "yaml"
+export type { Document, Node, Scalar } from "yaml"
+import type { Position } from "./yamlPaths"
 
 /**
  * The parser that reads a YAML text in reality, which decides what a plain scalar such as `on`, `0777` or `1_000` means.
@@ -320,6 +322,66 @@ export function parseDocument(text: string, dialect: Dialect, options: ReadOptio
 
 export function parseAllDocuments(text: string, dialect: Dialect, options: ReadOptions = {}) {
     return parseAll(text, { ...DIALECTS[dialect], ...options })
+}
+
+/** Turns a character offset of a text into a zero-based line and column. */
+export type At = (offset: number) => Position
+
+/** The documents of one text, each document with a YAML error as well, and the line and column of an offset in the text. */
+export interface ParsedText {
+    documents: Document.Parsed[]
+    at: At
+}
+
+/**
+ * The parses that `parsedText` keeps, by dialect and text, oldest first.
+ * Discovery runs after each pause in typing and reads each file again, while most texts stay the same.
+ */
+const parsedTexts = new Map<string, ParsedText>()
+
+/** How many parsed texts `parsedText` keeps before it drops the oldest. */
+const PARSED_TEXTS_MAX_COUNT = 1000
+
+/**
+ * Parses every document of `text` once per text and dialect.
+ * The result comes from a cache shared by every caller, which must not change its nodes: `resolvedIn` and `clone` give a copy to change.
+ * An error message leaves out the lines around the error, which `at` places.
+ */
+export function parsedText(text: string, dialect: Dialect): ParsedText {
+    const key = `${dialect}\u0000${text}`
+    const cached = parsedTexts.get(key)
+    if (cached !== undefined) {
+        parsedTexts.delete(key)
+        parsedTexts.set(key, cached)
+        return cached
+    }
+    const lineCounter = new LineCounter()
+    const options = { ...DIALECTS[dialect], lineCounter, prettyErrors: false }
+    const parsed = { documents: Array.from(parseAll(text, options)), at: atIn(lineCounter) }
+    parsedTexts.set(key, parsed)
+    if (parsedTexts.size > PARSED_TEXTS_MAX_COUNT)
+        parsedTexts.delete(parsedTexts.keys().next().value!)
+    return parsed
+}
+
+/** Forgets every parsed text, for `Reload Releases`. A cached parse never goes stale, since its key holds its text. */
+export function clearParsedTexts(): void {
+    parsedTexts.clear()
+}
+
+/** The line and column of an offset in `text`, for a text that no parse covers whole. */
+export function positionsOf(text: string): At {
+    const lineCounter = new LineCounter()
+    lineCounter.addNewLine(0)
+    for (const line of text.matchAll(/\n/g)) lineCounter.addNewLine(line.index + 1)
+    return atIn(lineCounter)
+}
+
+function atIn(lineCounter: LineCounter): At {
+    return (offset) => {
+        const { line, col } = lineCounter.linePos(offset)
+        return { line: line - 1, column: col - 1 }
+    }
 }
 
 /** Writes `value` so that the parser of `dialect` reads it back as the same value: it quotes a string such as `on` where that parser reads a boolean. */
