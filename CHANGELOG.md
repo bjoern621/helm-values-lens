@@ -56,6 +56,8 @@
   A note at the generator names the key.
 - In a Helmfile state file, a `null` in a later entry of one `values:` list replaces the value of an earlier entry, as helmfile does (kept the earlier value).
   A `null` in the top-level `values:` of a later part replaces the earlier value as well.
+- A Helmfile list of environment values such as `[null, c]` merges item by item over the defaults or an earlier part, as helmfile v1 does (replaced the list whole).
+  A `null` item keeps the item of the earlier list.
 
 ## v1.17.0 (2026-12-03)
 

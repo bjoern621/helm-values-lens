@@ -1210,9 +1210,9 @@ function valuesFileData(
 }
 
 /**
- * Merges `over` into `base` as `MergeMaps` of `pkg/maputil` in helmfile does: maps key by key, a scalar in place of the old one.
+ * Merges `over` into `base` as `MergeMaps` of `pkg/maputil` in helmfile v1.8.6 does: maps key by key, a scalar in place of the old one.
  * A null leaves a key of `base` alone.
- * A list replaces the old one whole, where helmfile 1.3.0 and later merge a list that holds a null item by item.
+ * A list over a list goes through `mergedList`.
  */
 function merged(
     base: Record<string, unknown>,
@@ -1224,7 +1224,26 @@ function merged(
         if (value === null || value === undefined) {
             if (!(key in result)) result[key] = null
         } else if (isPlainMap(value) && isPlainMap(old)) result[key] = merged(old, value)
+        else if (Array.isArray(value) && Array.isArray(old)) result[key] = mergedList(old, value)
         else result[key] = value
+    }
+    return result
+}
+
+/**
+ * Merges a list as `mergeSlices` of helmfile v1.8.6 does under `ArrayMergeStrategySparse`.
+ * A list without a null item replaces `base` whole.
+ * A list with one merges item by item: a null keeps the item of `base`, and a map merges into a map at its index.
+ */
+function mergedList(base: unknown[], over: unknown[]): unknown[] {
+    if (!over.some((item) => item === null || item === undefined)) return over
+    const result = Array.from({ length: Math.max(base.length, over.length) }, (_, index) =>
+        index < base.length ? base[index] : null
+    )
+    for (const [index, item] of over.entries()) {
+        if (item === null || item === undefined) continue
+        const old = result[index]
+        result[index] = isPlainMap(item) && isPlainMap(old) ? merged(old, item) : item
     }
     return result
 }

@@ -580,6 +580,59 @@ describe("readHelmfile", () => {
         })
     })
 
+    it("merges a list of environment values over the defaults item by item where it holds a null item, as helmfile v1 does", () => {
+        const dir = join(FIXTURES, "helmfile", "environments-base")
+        const text = [
+            "values:",
+            "  - l: [a, b]",
+            "    m: [{ x: 1, y: 1 }, z]",
+            "    whole: [a, b]",
+            "environments:",
+            "  default:",
+            "    values:",
+            "      - l: [null, c]",
+            "        m: [{ x: 2 }, null]",
+            "        whole: [c]",
+            "---",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/app",
+            "    values:",
+            "      - dump: {{ .Values | toJson }}",
+            ""
+        ].join("\n")
+        const web = only(readText(readHelmfile, join(dir, "helmfile.yaml.gotmpl"), text))
+        const values = layer(web, "values[0]")
+        expect(values.kind === "object" && values.data).toEqual({
+            dump: { l: ["a", "c"], m: [{ x: 2, y: 1 }, "z"], whole: ["c"] }
+        })
+    })
+
+    it("merges a list of environment values over an earlier part item by item where it holds a null item", () => {
+        const dir = join(FIXTURES, "helmfile", "environments-base")
+        const text = [
+            "environments:",
+            "  default:",
+            "    values:",
+            "      - l: [a, b]",
+            "---",
+            "environments:",
+            "  default:",
+            "    values:",
+            "      - l: [null, c, d]",
+            "---",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/app",
+            "    values:",
+            "      - dump: {{ .Values | toJson }}",
+            ""
+        ].join("\n")
+        const web = only(readText(readHelmfile, join(dir, "helmfile.yaml.gotmpl"), text))
+        const values = layer(web, "values[0]")
+        expect(values.kind === "object" && values.data).toEqual({ dump: { l: ["a", "c", "d"] } })
+    })
+
     it("runs a state file that a helmfiles: entry names with the values of the entry", () => {
         const web = only(read(readHelmfile, HELMFILE_NESTED_APPS))
         expect(web.name).toBe("web")
