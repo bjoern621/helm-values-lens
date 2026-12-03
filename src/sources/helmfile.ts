@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import {
     goYamlV3Bool,
@@ -13,7 +13,7 @@ import {
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { sameValue } from "../coalesce"
-import { sameFile } from "../paths"
+import { isFolder, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
@@ -408,10 +408,6 @@ function globMatches(glob: string, context: SourceContext): string[] {
         (path) => !open.some((fsPath) => sameFile(fsPath, path))
     )
     return [...onDisk, ...open].sort()
-}
-
-function isFolder(fsPath: string): boolean {
-    return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
 function diskGlobMatches(glob: string): string[] {

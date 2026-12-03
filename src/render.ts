@@ -4,7 +4,6 @@ import {
     mkdtempSync,
     readdirSync,
     rmSync,
-    statSync,
     symlinkSync,
     writeFileSync
 } from "node:fs"
@@ -13,6 +12,7 @@ import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { parse } from "./yaml"
 import { HelmNotFoundError } from "./helmBinary"
+import { isFolder } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm } from "./process"
 import { setArgument } from "./strvals"
 import type { Release } from "./release"
@@ -83,7 +83,7 @@ function chartLinks(linked: LinkedChart): ChartLink[] {
     for (const name of readdirSync(from))
         if (name !== ".git" && name !== "charts") links.set(join(linked.to, name), join(from, name))
     const charts = join(from, "charts")
-    if (statSync(charts, { throwIfNoEntry: false })?.isDirectory() === true)
+    if (isFolder(charts))
         for (const name of readdirSync(charts))
             links.set(join(linked.to, "charts", name), join(charts, name))
     for (const entry of linked.built)

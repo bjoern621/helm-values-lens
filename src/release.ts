@@ -4,6 +4,7 @@ import type { LayerSource, ReleaseSpec } from "./argo"
 import type { Dependency, LoadedChart } from "./chart"
 import { mergeMaps, parametersData } from "./strvals"
 import { coalesce, isPlainMap, type Layer, type Trace, valueAt } from "./coalesce"
+import { isFolder } from "./paths"
 import { type SchemaError, schemaErrors, type SchemaField, schemaField, schemaKeys } from "./schema"
 import { parseValues, pathKey, splitPathKey, startsWith, type ValuePath } from "./yamlPaths"
 
@@ -83,11 +84,6 @@ export function buildRelease(
         readPaths: templateReads(chart),
         schemaErrors: schemaErrors(schemas, trace.final, problems)
     }
-}
-
-/** Whether a path leads to a folder, which Helm refuses as a file with `is a directory`. */
-function isFolder(fsPath: string): boolean {
-    return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
 function loadLayer(

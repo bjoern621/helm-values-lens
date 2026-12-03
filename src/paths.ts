@@ -16,6 +16,11 @@ export function sameFile(
 }
 
 /** True if `child` lies inside the folder `dir`, at any depth. False for `dir` itself. */
+/** Whether a path leads to a folder. False for a file and for a path that does not exist. */
+export function isFolder(fsPath: string): boolean {
+    return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
+}
+
 export function isInside(child: string, dir: string, platform: string = process.platform): boolean {
     const path = platform === "win32" ? win32 : posix
     const fold = (each: string) => (platform === "win32" ? each.toLowerCase() : each)
