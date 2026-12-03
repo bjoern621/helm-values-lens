@@ -178,6 +178,7 @@ export class Indexer implements vscode.Disposable {
                 readText: editorText,
                 charts: this.charts,
                 configured: settings.releases,
+                workspacePath,
                 repositories: settings.repositories,
                 checkRevisions: settings.revisionCheck,
                 gitCache: settings.gitSources === "cache" ? this.gitCache : undefined,

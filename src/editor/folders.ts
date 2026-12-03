@@ -25,7 +25,11 @@ export function workspaceFolderPath(dir: string): string {
     return roots().length > 1 ? folder.name : "."
 }
 
-/** Names the file and line of the release description. */
+/** Names the file and line of the release description, or the settings file of a release from the `helmValuesLens.releases` setting. */
 export function where(spec: ReleaseSpec): string {
+    if (spec.setting !== undefined)
+        return spec.setting.file === undefined
+            ? "the user settings"
+            : workspacePath(spec.setting.file)
     return `${workspacePath(spec.appFile)}:${spec.appLine + 1}`
 }

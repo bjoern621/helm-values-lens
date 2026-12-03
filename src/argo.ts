@@ -80,6 +80,8 @@ export interface ReleaseSpec {
      * `placeReleases` sets it once a title belongs to more than one release.
      */
     place?: string
+    /** The settings file that defines a release of the `helmValuesLens.releases` setting, with no file for the user settings. */
+    setting?: { file: string | undefined }
     /** The file that describes the release. */
     appFile: string
     /** The line in `appFile` where the editor shows the summary of the release. */

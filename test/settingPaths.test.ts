@@ -104,6 +104,7 @@ describe("paths of the settings", () => {
                 (candidate) => candidate.name === "prod"
             )
             expect(spec?.chart).toEqual({ kind: "directory", dir: join(web, "chart") })
+            expect(spec?.setting).toEqual({ file: join(team, "team.code-workspace") })
             expect(spec?.layers).toMatchObject([
                 {
                     kind: "file",

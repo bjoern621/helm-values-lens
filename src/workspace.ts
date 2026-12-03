@@ -13,7 +13,7 @@ import type { LoadedChart } from "./chart"
 import { type ChartFile, chartNameLine, readChartFile } from "./chartFile"
 import { cacheFolders } from "./diskCache"
 import { HelmNotFoundError } from "./helmBinary"
-import { placeReleases, releaseTitle } from "./hints"
+import { placeReleases, releaseTitle, type WorkspacePath } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf, shortCommit } from "./git"
 import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
@@ -114,6 +114,8 @@ export interface DiscoveryOptions {
     index?: WorkspaceIndex
     /** Folders to skip, as globs relative to a workspace folder. */
     exclude?: readonly string[]
+    /** Names a file in the reason of a release that did not load. Without it, the reason names the absolute path. */
+    workspacePath?: WorkspacePath
     /** Whether to compare the revision that a source names with the HEAD of its checkout. On unless false. */
     checkRevisions?: boolean
     /**
@@ -505,6 +507,9 @@ function configuredReleases(
             id: `setting:${index}:${entry.name}`,
             name: entry.name,
             origin: "helmValuesLens.releases setting",
+            setting: {
+                file: entry.resolved === undefined ? settingsFile : entry.resolved.settingsFile
+            },
             appFile: join(chartDir, "Chart.yaml"),
             appLine: 0,
             releaseName: entry.releaseName ?? entry.name,
@@ -777,7 +782,7 @@ export async function discover(
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
-            const { headline, details } = errorLines(error)
+            const { headline, details } = errorLines(error, options.workspacePath)
             discovery.failures.push({ spec, reason: headline, details })
             return []
         }

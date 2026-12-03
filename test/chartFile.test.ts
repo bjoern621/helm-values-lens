@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { chartNameLine, readChartFile } from "../src/chartFile"
+import { errorLines, FileError } from "../src/text"
 import { indexWorkspace } from "../src/workspace"
 
 let workspace: string | undefined
@@ -70,6 +71,21 @@ describe("the reader of a Chart.yaml", () => {
         const dir = chartWith("name: other\nversion: [1.0.0\n")
         expect(indexWorkspace([workspace!]).charts[0]!.name).toBe("other")
         expect(() => readChartFile(dir)).toThrow(/Chart\.yaml does not parse: /)
+    })
+
+    it("names the Chart.yaml that a folder lacks, through the path naming of the caller", () => {
+        const dir = chartWith("name: web\n")
+        const missing = join(dir, "..", "missing")
+        let thrown: unknown
+        try {
+            readChartFile(missing)
+        } catch (error) {
+            thrown = error
+        }
+        expect(thrown).toBeInstanceOf(FileError)
+        expect(errorLines(thrown, (fsPath) => relative(workspace!, fsPath)).headline).toBe(
+            "missing/Chart.yaml does not exist"
+        )
     })
 
     it("finds the line of the name key below comments and other keys", () => {

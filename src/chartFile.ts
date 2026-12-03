@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { isPlainMap } from "./coalesce"
-import { isFile } from "./paths"
-import { messageOf } from "./text"
+import { isFile, isFolder } from "./paths"
+import { FileError, messageOf } from "./text"
 import { dataOf, isMap, isScalar, parse, parseDocument, parsedText } from "./yaml"
 
 /** An entry under `dependencies` of a Chart.yaml. */
@@ -45,6 +45,8 @@ export function readChartFile(dir: string, { partial = false } = {}): ChartFile 
 }
 
 function chartFields(fsPath: string, partial: boolean): ChartFile {
+    if (!isFile(fsPath))
+        throw new FileError(fsPath, isFolder(fsPath) ? "leads to a folder" : "does not exist")
     const text = readFileSync(fsPath, "utf8")
     const fields = partial
         ? dataOf(parseDocument(text, "goYamlV2"), "goYamlV2")
@@ -52,14 +54,14 @@ function chartFields(fsPath: string, partial: boolean): ChartFile {
     if (fields === null || fields === undefined) return {}
     if (isPlainMap(fields)) return fields as ChartFile
     if (partial) return {}
-    throw new Error(`${fsPath} does not parse: it holds no map`)
+    throw new FileError(fsPath, "does not parse: it holds no map")
 }
 
 function parsedFields(fsPath: string, text: string): unknown {
     try {
         return parse(text, "goYamlV2")
     } catch (error) {
-        throw new Error(`${fsPath} does not parse: ${messageOf(error)}`)
+        throw new FileError(fsPath, `does not parse: ${messageOf(error)}`)
     }
 }
 

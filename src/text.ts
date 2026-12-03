@@ -1,3 +1,5 @@
+import type { WorkspacePath } from "./hints"
+
 /**
  * The message of a thrown value: `message` of an Error, the value as text otherwise.
  * It leaves out the name that `String` puts in front, such as `YAMLParseError: `.
@@ -49,9 +51,29 @@ export function loggedHelmError(error: unknown): string {
     return indented(headline, [...details, ...logged])
 }
 
-/** Splits an error into its first line and the lines after it, blank lines left out. */
-export function errorLines(error: unknown): { headline: string; details: string[] } {
-    const [headline = "", ...details] = messageOf(error)
+/** An error about one file. A message on screen names the file through `errorLines`, from its workspace folder. */
+export class FileError extends Error {
+    constructor(
+        readonly fsPath: string,
+        readonly problem: string
+    ) {
+        super(`${fsPath} ${problem}`)
+    }
+}
+
+/**
+ * Splits an error into its first line and the lines after it, blank lines left out.
+ * A `FileError` names its file through `workspacePath`.
+ */
+export function errorLines(
+    error: unknown,
+    workspacePath: WorkspacePath = (fsPath) => fsPath
+): { headline: string; details: string[] } {
+    const message =
+        error instanceof FileError
+            ? `${workspacePath(error.fsPath)} ${error.problem}`
+            : messageOf(error)
+    const [headline = "", ...details] = message
         .split("\n")
         .map((line) => line.trimEnd())
         .filter((line) => line.trim() !== "")

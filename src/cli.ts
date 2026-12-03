@@ -20,7 +20,9 @@ const show = (value: unknown) => {
 }
 
 async function main(): Promise<void> {
-    const discovery = await discover([root], cacheDir, "helm")
+    const discovery = await discover([root], cacheDir, "helm", {
+        workspacePath: (fsPath) => relative(root, fsPath)
+    })
     const wanted = (name: string) => only === undefined || name === only
     for (const failure of discovery.failures) {
         if (!wanted(failure.spec.name)) continue
