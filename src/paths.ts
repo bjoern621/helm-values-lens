@@ -21,6 +21,11 @@ export function isFolder(fsPath: string): boolean {
     return statSync(fsPath, { throwIfNoEntry: false })?.isDirectory() === true
 }
 
+/** Whether a path leads to a file. False for a folder and for a path that does not exist. */
+export function isFile(fsPath: string): boolean {
+    return statSync(fsPath, { throwIfNoEntry: false })?.isFile() === true
+}
+
 /** True if `child` lies inside the folder `dir`, at any depth. False for `dir` itself. */
 export function isInside(child: string, dir: string, platform: string = process.platform): boolean {
     const path = platform === "win32" ? win32 : posix

@@ -16,7 +16,7 @@ import type { LayerSource } from "../argo"
 import { settingPath } from "../strvals"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, WorkspaceFile } from "./types"
-import { sameFile } from "../paths"
+import { isFile, sameFile } from "../paths"
 
 export type { At }
 
@@ -234,9 +234,7 @@ export function blockOffset(text: string, node: Node, at: At): Offset | undefine
 export function readWorkspaceText(fsPath: string, context: SourceContext): string | undefined {
     const open = context.files.find((file) => sameFile(file.fsPath, fsPath))
     if (open !== undefined) return open.text
-    return statSync(fsPath, { throwIfNoEntry: false })?.isFile() === true
-        ? readFileSync(fsPath, "utf8")
-        : undefined
+    return isFile(fsPath) ? readFileSync(fsPath, "utf8") : undefined
 }
 
 export function existsInWorkspace(fsPath: string, context: SourceContext): boolean {

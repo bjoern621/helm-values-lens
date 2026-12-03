@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process"
-import { statSync } from "node:fs"
 import { delimiter, isAbsolute, join, sep } from "node:path"
 import { promisify } from "node:util"
 import { HelmNotFoundError } from "./helmBinary"
+import { isFile } from "./paths"
 import { messageOf } from "./text"
 
 const run = promisify(execFile)
@@ -111,7 +111,7 @@ export function programPath(program: string): string | undefined {
         if (dir === "") continue
         for (const extension of extensions) {
             const path = join(dir, program + extension)
-            if (statSync(path, { throwIfNoEntry: false })?.isFile() === true) return path
+            if (isFile(path)) return path
         }
     }
     return undefined
