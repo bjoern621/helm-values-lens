@@ -27,7 +27,7 @@ import {
     indexWorkspace,
     templateSkeleton
 } from "../src/workspace"
-import { applyInsteadOf, parseGitConfig, remoteURLs } from "../src/git"
+import { applyInsteadOf, parseGitConfig, remoteURLs, shortCommit } from "../src/git"
 import { publishedBy } from "../src/publisher"
 import { RenderCache } from "../src/renderCache"
 import type { SourceReader } from "../src/sources/types"
@@ -481,6 +481,12 @@ describe("applyInsteadOf", () => {
         expect(applyInsteadOf("https://example.com/web.git", rules)).toBe(
             "https://example.com/web.git"
         )
+    })
+})
+
+describe("shortCommit", () => {
+    it("keeps the first seven characters, as git log --oneline does", () => {
+        expect(shortCommit("4f9c1d2e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d")).toBe("4f9c1d2")
     })
 })
 

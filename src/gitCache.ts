@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, sep } from "node:path"
 import { promisify } from "node:util"
 import { type CheckoutOf, normalizeRepoURL } from "./argo"
 import { PULL_RETRY_DELAY_MS, safeName } from "./chart"
+import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { isMissingProgram } from "./helmBinary"
 import { isInside } from "./paths"
@@ -61,9 +62,6 @@ export const GIT_LOCK_RETRY_DELAY_MS = 60_000
 /** What git writes where another git process holds a lock on a file or a ref that it has to change. */
 const LOCKED_FILE = /Unable to create '([^']+\.lock)': File exists/
 const MOVED_REF = /cannot lock ref '([^']+)': is at [0-9a-f]+ but expected/
-
-/** How many characters of a commit a message shows, as `git log --oneline` does. */
-const SHORT_COMMIT_LENGTH = 7
 
 /**
  * Keeps git from asking on a terminal or in a window, which nobody answers from the extension host.
@@ -484,9 +482,7 @@ export class GitCache {
         } catch (error) {
             await removeTree(partial)
             if (error instanceof GitNotFoundError) throw error
-            throw new Error(
-                `commit ${commit.slice(0, SHORT_COMMIT_LENGTH)} did not check out: ${gitReason(error)}`
-            )
+            throw new Error(`commit ${shortCommit(commit)} did not check out: ${gitReason(error)}`)
         } finally {
             await removeTree(index)
         }

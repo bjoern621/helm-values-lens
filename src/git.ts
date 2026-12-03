@@ -5,6 +5,14 @@ import { dirname, join, resolve } from "node:path"
 /** How deep `[include] path` may nest, as git limits it. */
 const MAX_INCLUDE_DEPTH = 10
 
+/** How many characters of a commit a message shows, as `git log --oneline` does. */
+const SHORT_COMMIT_LENGTH = 7
+
+/** The start of `commit` that a message shows. */
+export function shortCommit(commit: string): string {
+    return commit.slice(0, SHORT_COMMIT_LENGTH)
+}
+
 /** One variable of a Git config file, with its section and subsection as git reads them. */
 export interface ConfigEntry {
     /** Lower case, such as `remote` or `url`. */

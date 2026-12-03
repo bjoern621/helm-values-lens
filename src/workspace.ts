@@ -13,7 +13,7 @@ import type { LoadedChart } from "./chart"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
-import { remotesOf } from "./git"
+import { remotesOf, shortCommit } from "./git"
 import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
 import { isInside, sameFile } from "./paths"
@@ -465,7 +465,7 @@ function fromGitCache(spec: ReleaseSpec, gitCache: GitCache): ReleaseSpec {
         )
     ]
     const commits = [
-        ...new Set(paths.flatMap((path) => gitCache.commitOf(path)?.commit.slice(0, 7) ?? []))
+        ...new Set(paths.flatMap((path) => gitCache.commitOf(path)?.commit ?? []).map(shortCommit))
     ]
     if (commits.length === 0) return spec
     return {

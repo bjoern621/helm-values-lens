@@ -1,8 +1,6 @@
+import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { fluxSemverTag, maxVersion } from "./semver"
-
-/** How many characters of a commit a message shows, as `git log --oneline` does. */
-const SHORT_COMMIT_LENGTH = 7
 
 /** The branch that source-controller clones for a GitRepository without `spec.ref`. */
 const FLUX_DEFAULT_BRANCH = "master"
@@ -140,7 +138,7 @@ function described(head: CheckoutHead): string {
         (ref) => ref.startsWith("refs/tags/") && head.commitOf(ref) === head.commit
     )
     if (tag !== undefined) return `the tag ${tag.slice("refs/tags/".length)}`
-    return `the commit ${head.commit!.slice(0, SHORT_COMMIT_LENGTH)}`
+    return `the commit ${shortCommit(head.commit!)}`
 }
 
 /** The revision that a deployment file names for a Git source, as the tool that reads it spells it. */
