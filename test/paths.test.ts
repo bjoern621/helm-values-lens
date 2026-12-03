@@ -55,9 +55,9 @@ describe("treeStamp", () => {
             [join(shared, "_helpers.tpl"), 4000]
         ] as const)
             utimesSync(path, seconds, seconds)
-        symlinkSync(shared, join(chart, "lib"))
-        symlinkSync(chart, join(chart, "templates", "loop"))
-        symlinkSync(join(root, "gone"), join(chart, "broken"))
+        symlinkSync(shared, join(chart, "lib"), "junction")
+        symlinkSync(chart, join(chart, "templates", "loop"), "junction")
+        symlinkSync(join(root, "gone"), join(chart, "broken"), "junction")
         expect(await treeStamp(chart)).toEqual([
             "Chart.yaml:10:2000000",
             "lib/_helpers.tpl:10:4000000",

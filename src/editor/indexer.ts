@@ -280,12 +280,10 @@ export class Indexer implements vscode.Disposable {
         const { helmPath } = readSettings()
         const started = Date.now()
         const pending = this.state.releases.filter((release) => !skipped.has(release.spec.id))
-        const kept = await Promise.all(
-            pending.map((release) => this.renderCache?.get(release, helmPath))
-        )
         const releases: Release[] = []
-        for (const [index, release] of pending.entries()) {
-            const render = kept[index]
+        // One look at a time: looks run at once pile up their reads and hold the extension host longer than one look.
+        for (const release of pending) {
+            const render = await this.renderCache?.get(release, helmPath)
             if (render === undefined) releases.push(release)
             else this.store(release, render)
         }
