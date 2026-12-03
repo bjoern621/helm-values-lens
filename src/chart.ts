@@ -31,7 +31,7 @@ import { clock, type Log, SILENT, durationSince } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { type ChartSchema, readSchema } from "./schema"
-import { firstLine, helmError, inOneLine } from "./text"
+import { firstLine, helmError, inOneLine, messageOf } from "./text"
 import { goYamlV2, type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
 const run = promisify(execFile)
@@ -729,7 +729,7 @@ function chartMeta(dir: string): ChartMeta {
     try {
         return (parse(text, goYamlV2) ?? {}) as ChartMeta
     } catch (error) {
-        throw new Error(`${fsPath} does not parse: ${(error as Error).message}`)
+        throw new Error(`${fsPath} does not parse: ${messageOf(error)}`)
     }
 }
 
@@ -903,7 +903,7 @@ export async function buildDependencies(
         return {
             sources,
             failure: {
-                message: (error as Error).message,
+                message: messageOf(error),
                 // A lock or a full disk on this machine says nothing about the repositories, so the next read of the releases tries again.
                 retryAt: error instanceof DownloadError ? Date.now() + PULL_RETRY_DELAY_MS : 0,
                 helmMissing: error instanceof HelmNotFoundError

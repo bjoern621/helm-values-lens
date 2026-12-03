@@ -10,6 +10,7 @@ import { isMissingProgram } from "./helmBinary"
 import { isInside } from "./paths"
 import { clock, durationSince, type Log, SILENT } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
+import { messageOf } from "./text"
 import {
     differsFromCheckout,
     type GitRevision,
@@ -350,7 +351,7 @@ export class GitCache {
                     reason: `${displayURL(state.url)} has no branch, tag or commit that ${revisionText(revision)} names`
                 })
         } catch (error) {
-            const reason = error instanceof Error ? error.message : String(error)
+            const reason = messageOf(error)
             // Installing git has to work at once, so the answer stays unknown and the next lookup tries again.
             if (error instanceof GitNotFoundError) {
                 log.warn(reason)

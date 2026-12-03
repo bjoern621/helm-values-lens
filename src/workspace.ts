@@ -19,7 +19,7 @@ import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
 import { isInside, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
-import { errorLines } from "./text"
+import { errorLines, messageOf } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Rendered } from "./render"
 import { cachedRender, type RenderCache } from "./renderCache"
@@ -426,7 +426,7 @@ function discoverSpecs(
             } catch (error) {
                 // A reader that fails on one file leaves the other readers and files to run.
                 const start = { line: 0, column: 0 }
-                const reason = error instanceof Error ? error.message : String(error)
+                const reason = messageOf(error)
                 logs.push({
                     fsPath: file.fsPath,
                     start,
@@ -811,7 +811,7 @@ export async function discover(
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
-            discovery.renderErrors.set(spec.id, (error as Error).message)
+            discovery.renderErrors.set(spec.id, messageOf(error))
             return []
         }
         discovery.rendered.set(spec.id, rendered)

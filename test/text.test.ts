@@ -3,7 +3,16 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { agreeing, countOf, helmError, inOneLine, listed, loggedHelmError } from "../src/text"
+import { parse } from "yaml"
+import {
+    agreeing,
+    countOf,
+    helmError,
+    inOneLine,
+    listed,
+    loggedHelmError,
+    messageOf
+} from "../src/text"
 import { hasHelm } from "./helmValues"
 import { codeSpan, markdownText, schemaMarkdown } from "../src/markdown"
 
@@ -58,6 +67,25 @@ describe("text from a chart in a hover", () => {
         expect(codeSpan("a`b")).toBe("``a`b``")
         expect(codeSpan("`x`")).toBe("`` `x` ``")
         expect(codeSpan("plain")).toBe("`plain`")
+    })
+})
+
+describe("the message of a thrown value", () => {
+    it("leaves out the name of the error class", () => {
+        let thrown: unknown
+        try {
+            parse("key: [unclosed")
+        } catch (error) {
+            thrown = error
+        }
+        expect(String(thrown)).toMatch(/^YAMLParseError: /)
+        expect(messageOf(thrown)).toBe((thrown as Error).message)
+    })
+
+    it("takes a value thrown in place of an Error as text", () => {
+        expect(messageOf("no route")).toBe("no route")
+        expect(messageOf(null)).toBe("null")
+        expect(messageOf(undefined)).toBe("undefined")
     })
 })
 

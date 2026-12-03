@@ -1,6 +1,14 @@
+/**
+ * The message of a thrown value: `message` of an Error, the value as text otherwise.
+ * It leaves out the name that `String` puts in front, such as `YAMLParseError: `.
+ */
+export function messageOf(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+}
+
 /** The first line of an error or a text, for a message that fits one line. */
 export function firstLine(error: unknown): string {
-    return String(error instanceof Error ? error.message : error).split("\n")[0]!
+    return messageOf(error).split("\n")[0]!
 }
 
 /** The output of a failed helm command, split around the line that names the failure. */
@@ -15,7 +23,7 @@ export interface HelmError {
 
 /** Splits an error of helm into its headline and the lines around it, blank lines left out. */
 export function helmError(error: unknown): HelmError {
-    const lines = String(error instanceof Error ? error.message : error)
+    const lines = messageOf(error)
         .split("\n")
         .map((line) => line.trimEnd())
         .filter((line) => line.trim() !== "")
@@ -38,7 +46,7 @@ export function loggedHelmError(error: unknown): string {
 
 /** Splits an error into its first line and the lines after it, blank lines left out. */
 export function errorLines(error: unknown): { headline: string; details: string[] } {
-    const [headline = "", ...details] = String(error instanceof Error ? error.message : error)
+    const [headline = "", ...details] = messageOf(error)
         .split("\n")
         .map((line) => line.trimEnd())
         .filter((line) => line.trim() !== "")

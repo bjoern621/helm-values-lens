@@ -16,6 +16,7 @@
   The status bar tooltip keeps the first line.
 - A `Chart.yaml` that does not parse gets named in the error, such as `charts/cache/Chart.yaml does not parse: Map keys must be unique at line 3, column 1:` (named the line and the column alone).
 - The hints of two releases of one name open on the title that tells them apart, such as `platform (staging): ` and `platform (production): ` (both opened on `platform: `).
+- The note on an `elementsYaml` or a file of a Git generator that does not parse names the cause alone, such as `elementsYaml does not parse: Missing closing "quote at line 1, column 7:` (put `YAMLParseError: ` in front of it).
 
 ## v1.17.0 (2026-12-03)
 

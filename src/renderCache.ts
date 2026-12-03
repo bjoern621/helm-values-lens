@@ -17,7 +17,7 @@ import { moveIntoPlace, partialPath } from "./move"
 import { treeStamp } from "./paths"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
-import { countOf } from "./text"
+import { countOf, messageOf } from "./text"
 
 /**
  * Raise it with a change to what an entry holds or to how it gets read, such as a new field of `Entry` or another step between helm and `manifests`.
@@ -90,7 +90,7 @@ export class RenderCache {
             await moveIntoPlace(partial, this.fileOf(release))
         } catch (error) {
             log.warn(
-                `${releaseTitle(release.spec)}: could not keep the render on disk: ${(error as Error).message}`
+                `${releaseTitle(release.spec)}: could not keep the render on disk: ${messageOf(error)}`
             )
             return
         }

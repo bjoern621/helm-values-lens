@@ -25,6 +25,7 @@ import {
     sourceTitle
 } from "../argo"
 import { type GitRevision, revisionProblem } from "../revision"
+import { messageOf } from "../text"
 import { goYamlV2, type Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import { mapDocuments, resolvedIn } from "./yamlNodes"
@@ -708,7 +709,7 @@ function listParams(spec: Record<string, unknown>, mode: Mode): Params[] {
         try {
             parsed = parse(spec.elementsYaml)
         } catch (error) {
-            throw new Skip(`elementsYaml does not parse: ${String(error)}`)
+            throw new Skip(`elementsYaml does not parse: ${messageOf(error)}`)
         }
         if (!Array.isArray(parsed)) throw new Skip("elementsYaml holds no list")
         elements.push(...parsed)
@@ -818,7 +819,7 @@ function fileContents(checkout: string, file: string): Record<string, unknown>[]
     try {
         data = parse(readFileSync(join(checkout, file), "utf8"))
     } catch (error) {
-        throw new Skip(`${file} does not parse: ${String(error)}`)
+        throw new Skip(`${file} does not parse: ${messageOf(error)}`)
     }
     const items = Array.isArray(data) ? data : [data]
     return items.map((item) => {

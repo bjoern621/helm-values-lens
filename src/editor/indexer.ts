@@ -9,7 +9,7 @@ import { clearApplicationSetCache } from "../sources/applicationSet"
 import { forgetDiskTexts, readFromDisk, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
-import { countOf, helmError, indented, loggedHelmError } from "../text"
+import { countOf, helmError, indented, loggedHelmError, messageOf } from "../text"
 import {
     discover,
     inBatches,
@@ -140,7 +140,7 @@ export class Indexer implements vscode.Disposable {
             await this.renderCache?.put(release, helmPath, rendered, this.output)
         } catch (error) {
             if (error instanceof HelmNotFoundError) this.warnHelmMissing(helmPath)
-            this.state.storeRenderError(id, (error as Error).message)
+            this.state.storeRenderError(id, messageOf(error))
             // A chart that nothing deploys may need values from a parent to render.
             const log = isChartDefaults(release.spec) ? this.output.info : this.output.warn
             log.call(this.output, `${title}: helm template failed: ${loggedHelmError(error)}`)
@@ -213,7 +213,7 @@ export class Indexer implements vscode.Disposable {
             this.state.notify()
             if (render && settings.renderOnSave) this.scheduleRender()
         } catch (error) {
-            if (current()) this.output.error(`Could not read the releases: ${String(error)}`)
+            if (current()) this.output.error(`Could not read the releases: ${messageOf(error)}`)
         } finally {
             if (current()) this.state.setProgress("reading", undefined)
         }
