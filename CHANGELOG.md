@@ -9,6 +9,7 @@
 ### Fixed
 
 - In a workspace of several folders, the release picker, the Add Release picker, the final values view and the output channel name a file from its own workspace folder, such as `infra/apps/web.yaml` (showed `../../../infra/apps/web.yaml`).
+  A file outside every workspace folder starts with `~` for your home folder, such as `~/infra/apps/web.yaml`.
 - A Helmfile state file that two other state files include names them in its release names from their shared folder, such as `web (default, eu/helmfile.yaml)` (showed `web (default, ../eu/helmfile.yaml)`).
 
 ## v1.18.0 (2026-12-03)

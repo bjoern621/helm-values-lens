@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { fromSharedFolder, isInside, sameFile, treeStamp } from "../src/paths"
+import { fromSharedFolder, isInside, sameFile, tildePath, treeStamp } from "../src/paths"
 
 describe("two paths of one file", () => {
     it("match on Windows whatever the case of the drive letter and the names", () => {
@@ -32,6 +32,21 @@ describe("a file inside a folder", () => {
         expect(isInside("/repos/web", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web-api/a.yaml", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web/a/b.yaml", "/repos/web", "linux")).toBe(true)
+    })
+})
+
+describe("a path below the home folder", () => {
+    it("starts with ~ in place of the home folder", () => {
+        expect(tildePath("/home/ana/infra/web.yaml", "/home/ana", "linux")).toBe("~/infra/web.yaml")
+        expect(tildePath("C:\\Users\\ana\\web.yaml", "c:\\users\\ana", "win32")).toBe("~\\web.yaml")
+    })
+
+    it("keeps a relative path, a path elsewhere and a folder that only shares a prefix", () => {
+        expect(tildePath("apps/web.yaml", "/home/ana", "linux")).toBe("apps/web.yaml")
+        expect(tildePath("/srv/web.yaml", "/home/ana", "linux")).toBe("/srv/web.yaml")
+        expect(tildePath("/home/anabel/web.yaml", "/home/ana", "linux")).toBe(
+            "/home/anabel/web.yaml"
+        )
     })
 })
 

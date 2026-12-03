@@ -35,6 +35,20 @@ export function isInside(child: string, dir: string, platform: string = process.
 }
 
 /**
+ * Writes the home folder at the start of an absolute path as `~`, as a shell does: `/home/ana/infra/web.yaml` becomes `~/infra/web.yaml`.
+ * A relative path and a path outside the home folder stay as they are.
+ */
+export function tildePath(
+    fsPath: string,
+    home: string,
+    platform: string = process.platform
+): string {
+    const path = platform === "win32" ? win32 : posix
+    if (home === "" || !path.isAbsolute(fsPath) || !isInside(fsPath, home, platform)) return fsPath
+    return `~${path.sep}${path.relative(home, fsPath)}`
+}
+
+/**
  * Names each file by its path from the deepest folder that holds them all, with `/` between folders.
  * `/repos/eu/helmfile.yaml` and `/repos/us/helmfile.yaml` become `eu/helmfile.yaml` and `us/helmfile.yaml`.
  */
