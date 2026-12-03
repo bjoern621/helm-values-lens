@@ -1,7 +1,7 @@
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
 import { countOf, helmError } from "../text"
-import { SETTINGS_SECTION } from "./config"
+import { readSettings } from "./config"
 import type { LensState } from "./state"
 
 /** How many problems of one kind the tooltip lists before it counts the rest. */
@@ -104,7 +104,7 @@ function problemKinds(state: LensState): ProblemKind[] {
 
 /** Whether the Problems panel holds the problems, which the setting `diagnostics.enabled` decides. */
 function markersShown(): boolean {
-    return vscode.workspace.getConfiguration(SETTINGS_SECTION).get("diagnostics.enabled", true)
+    return readSettings().diagnostics
 }
 
 function capped(lines: readonly string[]): string[] {
