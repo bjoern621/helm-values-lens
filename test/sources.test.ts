@@ -1522,6 +1522,15 @@ describe("readKustomizeHelmCharts", () => {
         })
     })
 
+    it("reads chartHome: . as the folder of the kustomization", () => {
+        const fsPath = join(FIXTURES, "charts", "kustomization.yaml")
+        const text = "helmGlobals:\n  chartHome: .\nhelmCharts:\n  - name: app\n"
+        expect(only(readText(readKustomizeHelmCharts, fsPath, text)).chart).toEqual({
+            kind: "directory",
+            dir: join(FIXTURES, "charts", "app")
+        })
+    })
+
     it("names a release without releaseName release-name, as helm template does", () => {
         const unnamed = read(readKustomizeHelmCharts, KUSTOMIZATION).at(-1)!
         expect(unnamed).toMatchObject({ name: "dump", releaseName: "release-name" })

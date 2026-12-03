@@ -17,6 +17,7 @@
 - A chart of the workspace that another chart lists under `dependencies`, by name or by a `file://` path, gets no release with its own defaults (showed one whose render failed where its schema asks the parent for values).
   A release with the defaults of a chart that nothing deploys logs a failed render at the info level (logged a warning).
 - An Argo CD source with `path: .` renders the chart at the root of its checkout (looked for `NaN/Chart.yaml`).
+  An ApplicationSet template with `path: .` and a kustomization with `helmGlobals.chartHome: .` find their charts as well.
 - An Argo CD source field set to null, such as `chart: ~` or `releaseName: ~`, counts as missing, since Kubernetes drops it (read the text `null`).
 - A plain `.`, `-.` or `.e3` in a values file or a manifest reads as text, as helm and Argo CD read it (read NaN).
 - A plain `0X1F`, `0B101` or `0O12` in a values file or a manifest reads as a number, as helm and Argo CD read it (read text).

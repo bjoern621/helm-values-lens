@@ -218,6 +218,18 @@ const template = (name: string, path: string, labels = "") => `  template:
           values: "a: 1"
 `
 
+describe("a template read as Argo CD reads it, with go-yaml v2", () => {
+    it("reads path: . as the root of the checkout", () => {
+        const text = `${header}  generators:
+    - list:
+        elements:
+          - name: web
+${template("{{name}}", "charts/app").replace('path: "charts/app"', "path: .")}`
+        const [release] = readText(text).releases
+        expect(release?.chart).toEqual({ kind: "directory", dir: FIXTURES })
+    })
+})
+
 const CLUSTERS = join(import.meta.dirname, "workspaces/clusters")
 
 /** The cluster Secrets of the `clusters` workspace: `staging` from `stringData`, `prod` from base64 `data`. */
