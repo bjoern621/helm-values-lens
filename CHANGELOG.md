@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.19.0 (2026-12-03)
+
 ### Changed
 
 - The release picker marks "All releases" as not recommended, since it puts a hint per release on each line.
