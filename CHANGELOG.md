@@ -36,6 +36,7 @@
   A second `<<` key in one map wins over the first (kept the first).
 - A key that a `<<` key or an alias brings into a map of values shows its hints at the key that holds the `<<` key or the alias (showed them at the anchored map, or recorded the key under the path `Symbol(<<)`).
   A rename of such a key leaves the anchored map alone.
+- A dependency in a Chart.yaml of the workspace takes the fields of a `<<` key below its own keys, as helm reads it (kept the keys above the `<<` key).
 - A quoted `"<<"` key stays a key of its own (merged the map under it).
 - The note on a `templatePatch` that does not parse names the cause on one line, such as `templatePatch does not parse as YAML (Flow sequence in block collection must be sufficiently indented and end with a ] at line 1, column 9)` (put the lines of the patch around the error into the note).
 - A Flux HelmRelease reads `spec.values` as kustomize-controller builds it: `mode: 0777` gives 511 (gave 777).

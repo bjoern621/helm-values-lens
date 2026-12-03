@@ -21,26 +21,31 @@ function chartWith(chartYaml: string): string {
 }
 
 describe("the reader of a Chart.yaml", () => {
-    it("merges a << key into the fields of the chart, as helm reads them", () => {
+    it("merges a << key in the order of the text, as helm reads a Chart.yaml with go-yaml v2", () => {
         const dir = chartWith(
             [
                 "apiVersion: v2",
                 "name: web",
                 "version: 1.0.0",
                 "dependencies:",
-                "  - &cache { name: cache, version: 1.0.0, repository: https://charts.example.com }",
-                "  - <<: *cache",
-                "    name: queue",
+                "  - &common { name: common, version: 1.0.0, repository: file://../common }",
+                "  - name: queue",
+                "    <<: *common",
+                "  - <<: *common",
+                "    name: cache",
                 ""
             ].join("\n")
         )
         expect(readChartFile(dir).dependencies?.map((each) => each.name)).toEqual([
-            "cache",
-            "queue"
+            "common",
+            "common",
+            "cache"
         ])
+        const common = join(workspace!, "common")
         expect(indexWorkspace([workspace!]).charts[0]!.dependencies).toEqual([
-            { name: "cache", dir: undefined },
-            { name: "queue", dir: undefined }
+            { name: "common", dir: common },
+            { name: "common", dir: common },
+            { name: "cache", dir: common }
         ])
     })
 
