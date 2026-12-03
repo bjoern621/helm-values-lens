@@ -18,6 +18,7 @@
 - An Argo CD Application with an empty `sources` list beside `source` reads its `source`, as Argo CD does (gave no release).
 - A refused rename quotes a key with a dot or a slash in its name, such as `podAnnotations."example.com/team"`, as the hover does (wrote `podAnnotations.example.com/team`, which reads as three keys).
 - A values file or a `--set` parameter with a key named `__proto__` keeps that key in the final values, as helm does (dropped the key and handed the keys below it to every object of the extension).
+- A schema that requires a key named after a member of every object, such as `constructor`, marks the values that lack it, as helm does (passed them).
 
 ## v1.19.1 (2026-12-03)
 

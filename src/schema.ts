@@ -3,7 +3,7 @@ import { join } from "node:path"
 import Ajv, { type ErrorObject, type ValidateFunction } from "ajv"
 import Ajv2019 from "ajv/dist/2019"
 import Ajv2020 from "ajv/dist/2020"
-import { isPlainMap, valueAt } from "./coalesce"
+import { isPlainMap, ownValue, valueAt } from "./coalesce"
 import { isFile } from "./paths"
 import { firstLine } from "./text"
 import { dottedPath, type ValuePath } from "./yamlPaths"
@@ -94,6 +94,7 @@ function validator(schema: ChartSchema): ValidateFunction | string {
             allErrors: true,
             validateSchema: false,
             validateFormats: false,
+            ownProperties: true,
             logger: false
         } as const
         engine =
@@ -130,7 +131,11 @@ function schemaError(schema: ChartSchema, scoped: unknown, error: ErrorObject): 
     if (named !== undefined) segments.push(named)
     let mapLength = 0
     let current = scoped
-    while (mapLength < segments.length && isPlainMap(current) && segments[mapLength]! in current)
+    while (
+        mapLength < segments.length &&
+        isPlainMap(current) &&
+        Object.hasOwn(current, segments[mapLength]!)
+    )
         current = current[segments[mapLength++]!]
     const path = [...schema.prefix, ...segments.slice(0, mapLength)]
     const rest = segments
@@ -196,7 +201,7 @@ function nodesAt(schemas: readonly ChartSchema[], path: ValuePath): SchemaNode[]
         for (const segment of path.slice(prefix.length))
             current = current.flatMap((node) => {
                 const child =
-                    asNode(asNode(node.properties)?.[segment]) ??
+                    asNode(ownValue(asNode(node.properties) ?? {}, segment)) ??
                     Object.entries(asNode(node.patternProperties) ?? {}).find(([pattern]) =>
                         safeTest(pattern, segment)
                     )?.[1] ??

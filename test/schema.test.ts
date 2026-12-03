@@ -72,6 +72,27 @@ describe("values.schema.json", () => {
         expect(problems).toEqual([])
     })
 
+    it("marks a missing required key named after a member of every object at the map around it", () => {
+        const problems: string[] = []
+        const schema = { type: "object", required: ["constructor"] }
+        const errors = schemaErrors(
+            [
+                {
+                    prefix: [],
+                    fsPath: "values.schema.json",
+                    label: "values.schema.json",
+                    schema,
+                    error: undefined
+                }
+            ],
+            {},
+            problems
+        )
+        expect(errors).toEqual([
+            { path: [], message: "the values.constructor is required (values.schema.json)" }
+        ])
+    })
+
     it("reports a schema that does not compile as a problem of the release", () => {
         const problems: string[] = []
         const schema = { type: "object", properties: { a: { $ref: "#/definitions/missing" } } }
