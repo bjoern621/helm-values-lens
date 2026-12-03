@@ -170,7 +170,7 @@ export function differsFromCheckout(revision: GitRevision, head: CheckoutHead): 
 
 /** The refs of a mirror: each full ref name with the commit that it leads to, annotated tags peeled, in the order of their names. */
 export interface MirrorRefs {
-    /** The branch that HEAD of the remote named at the clone, such as `refs/heads/main`. */
+    /** The branch that HEAD of the remote named at the last clone or fetch, such as `refs/heads/main`. */
     head: string | undefined
     commits: ReadonlyMap<string, string>
 }

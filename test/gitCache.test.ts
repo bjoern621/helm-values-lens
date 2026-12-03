@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { PULL_RETRY_DELAY_MS } from "../src/chart"
 import { GIT_FETCH_INTERVAL_MS, GitCache, type GitAnswer, gitReason } from "../src/gitCache"
 import type { Log } from "../src/log"
@@ -268,6 +268,67 @@ describe("GitCache", () => {
 
         restarted.forget()
         expect(restarted.lookup(missing, revision).kind).toBe("pending")
+    })
+})
+
+describe("GitCache against a remote that changes", () => {
+    let root: string
+    let work: string
+    let remote: string
+    let url: string
+    let now = Date.now()
+    const clock = () => now
+
+    /** A remote whose branch `main` holds 1 replica and `trunk` 2, each in its own commit, with HEAD at `main`. */
+    beforeEach(() => {
+        root = mkdtempSync(join(tmpdir(), "git-cache-remote-"))
+        work = join(root, "work")
+        mkdirSync(join(work, "chart"), { recursive: true })
+        git(work, "init", "-q", "-b", "main")
+        writeFileSync(
+            join(work, "chart", "Chart.yaml"),
+            "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+        )
+        commit(work, 1)
+        git(work, "switch", "-q", "-c", "trunk")
+        commit(work, 2)
+        git(work, "switch", "-q", "main")
+        remote = join(root, "remote.git")
+        git(root, "clone", "-q", "--bare", work, remote)
+        url = `file://${remote}`
+    })
+
+    afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+    describe("with a git that leaves the HEAD of a mirror as cloned", () => {
+        // git 2.50 moves HEAD of a mirror on fetch. git 2.47 leaves it as cloned.
+        beforeEach(() => {
+            vi.stubEnv("GIT_CONFIG_COUNT", "1")
+            vi.stubEnv("GIT_CONFIG_KEY_0", "remote.origin.followRemoteHEAD")
+            vi.stubEnv("GIT_CONFIG_VALUE_0", "never")
+        })
+
+        afterEach(() => vi.unstubAllEnvs())
+
+        it("follows a remote that makes another branch its default, for an empty revision and HEAD", async () => {
+            const cache = new GitCache(join(root, "cache"), clock)
+            const revisions = [
+                { tool: "argo", revision: "" },
+                { tool: "argo", revision: "HEAD" }
+            ] as const
+            for (const revision of revisions) cache.lookup(url, revision)
+            await cache.fetchPending()
+            for (const revision of revisions)
+                expect(replicasIn(cache.lookup(url, revision))).toBe("replicas: 1")
+
+            git(root, "--git-dir", remote, "symbolic-ref", "HEAD", "refs/heads/trunk")
+            now += GIT_FETCH_INTERVAL_MS
+            for (const revision of revisions)
+                expect(cache.lookup(url, revision, true).kind).toBe("pending")
+            await cache.fetchPending()
+            for (const revision of revisions)
+                expect(replicasIn(cache.lookup(url, revision))).toBe("replicas: 2")
+        })
     })
 })
 

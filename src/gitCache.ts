@@ -358,10 +358,12 @@ export class GitCache {
                 )
                 await moveInto(partial, mirror)
             } else {
+                const head = await remoteHead(mirror)
                 await git(
                     ["--git-dir", mirror, "fetch", "--prune", "--quiet", "origin"],
                     GIT_NETWORK_TIMEOUT_MS
                 )
+                if (head !== undefined) await pointHead(mirror, head)
             }
             state.fetchedAt = this.now()
             delete state.failure
@@ -551,13 +553,36 @@ async function mirrorRefs(mirror: string): Promise<MirrorRefs> {
         if (ref === undefined || object === undefined || object === "") continue
         commits.set(ref, (peeled || object).toLowerCase())
     }
-    let head: string | undefined
+    return { head: await mirrorHead(mirror), commits }
+}
+
+/** The branch that HEAD of the mirror names. Undefined for a HEAD that names no branch. */
+async function mirrorHead(mirror: string): Promise<string | undefined> {
     try {
-        head = /^ref:\s*(\S+)/.exec(await readFile(join(mirror, "HEAD"), "utf8"))?.[1]
+        return /^ref:\s*(\S+)/.exec(await readFile(join(mirror, "HEAD"), "utf8"))?.[1]
     } catch {
-        head = undefined
+        return undefined
     }
-    return { head, commits }
+}
+
+/**
+ * The branch that HEAD of the remote names, such as `refs/heads/main`, which Argo CD reads through `ls-remote` for an empty revision and `HEAD`.
+ * `git clone --mirror` sets HEAD of the mirror once.
+ * A fetch with git 2.47 or earlier leaves it there after the remote changes its default branch.
+ * Undefined for a remote without a branch at HEAD, such as an empty one.
+ */
+async function remoteHead(mirror: string): Promise<string | undefined> {
+    const listing = await git(
+        ["--git-dir", mirror, "ls-remote", "--symref", "origin", "HEAD"],
+        GIT_NETWORK_TIMEOUT_MS
+    )
+    return /^ref: (refs\/\S+)\tHEAD$/m.exec(listing)?.[1]
+}
+
+/** Points HEAD of the mirror at `ref`, where it names another branch. */
+async function pointHead(mirror: string, ref: string): Promise<void> {
+    if ((await mirrorHead(mirror)) === ref) return
+    await git(["--git-dir", mirror, "symbolic-ref", "HEAD", ref], GIT_LOCAL_TIMEOUT_MS)
 }
 
 /**

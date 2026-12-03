@@ -231,6 +231,7 @@ This covers the `targetRevision` of each Argo CD source, `$values` ref sources i
 The extension clones each such repository once with `git clone --mirror`.
 It writes out the files of each commit that a release reads into a folder of their own.
 Each mirror fetches again once its last fetch lies 10 minutes back, and on `Reload Releases`.
+Each fetch reads the default branch of the remote, which an empty `targetRevision` and `HEAD` name, as Argo CD reads it.
 The output logs the commit of each revision, such as `web: v1.2.0 resolved to` followed by the commit.
 A source whose checkout holds the revision keeps reading the checkout.
 

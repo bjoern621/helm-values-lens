@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- With `helmValuesLens.gitSources` set to `cache`, an Argo CD source with an empty `targetRevision` or `HEAD` follows a remote that makes another branch its default, on the next fetch (kept the default branch of the clone with git 2.47 and earlier).
+
 ## v1.17.0 (2026-12-03)
 
 ### Added
