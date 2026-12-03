@@ -12,7 +12,7 @@ import {
     type YAMLMap
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
-import { sameValue } from "../coalesce"
+import { isPlainMap, sameValue } from "../coalesce"
 import { isFolder, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
@@ -822,7 +822,7 @@ function conditionEnabled(condition: string, values: Record<string, unknown>): b
         const path = keys.slice(0, index + 1).join(".")
         if (value === undefined)
             return `helmfile refuses the condition ${condition}, since the values lack ${path}`
-        if (!isObject(value))
+        if (!isPlainMap(value))
             return `helmfile refuses the condition ${condition}, since ${path} holds no map`
         current = value
     }
@@ -1211,7 +1211,7 @@ function valuesFileData(
     if (first !== undefined) return `holds ${described(first)}`
     try {
         const parsed: unknown = parse(rendered?.text ?? text, "goYamlV3")
-        return isObject(parsed) ? parsed : {}
+        return isPlainMap(parsed) ? parsed : {}
     } catch {
         return "holds no valid YAML"
     }
@@ -1227,14 +1227,10 @@ function merged(
         const old = result[key]
         if (value === null || value === undefined) {
             if (!(key in result)) result[key] = null
-        } else if (isObject(value) && isObject(old)) result[key] = merged(old, value)
+        } else if (isPlainMap(value) && isPlainMap(old)) result[key] = merged(old, value)
         else result[key] = value
     }
     return result
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 /** The values that `.Values` shows: the defaults of `values:`, then the environment values. */
@@ -1567,7 +1563,7 @@ function valuesEntry(
 function renderedData(state: State, value: unknown, data: TemplateData): unknown {
     if (typeof value === "string") return renderField(state, value, data)
     if (Array.isArray(value)) return value.map((item) => renderedData(state, item, data))
-    if (isObject(value))
+    if (isPlainMap(value))
         return Object.fromEntries(
             Object.entries(value).map(([key, item]) => [key, renderedData(state, item, data)])
         )

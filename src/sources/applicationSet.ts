@@ -24,6 +24,7 @@ import {
     sourcesOf,
     sourceTitle
 } from "../argo"
+import { isPlainMap } from "../coalesce"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
@@ -553,7 +554,7 @@ function renderData(data: unknown, params: Params, mode: Mode): unknown {
         }
     }
     if (Array.isArray(data)) return data.map((item) => renderData(item, params, mode))
-    if (isObject(data))
+    if (isPlainMap(data))
         return Object.fromEntries(
             Object.entries(data).map(([key, value]) => [key, renderData(value, params, mode)])
         )
@@ -566,12 +567,12 @@ function renderData(data: unknown, params: Params, mode: Mode): unknown {
  * The generator then renders that value with its own parameters, such as the `server` of a cluster.
  */
 function renderChild(generator: unknown, params: Params, mode: Mode): unknown {
-    if (!isObject(generator)) return generator
+    if (!isPlainMap(generator)) return generator
     return Object.fromEntries(
         Object.entries(generator).map(([kind, spec]) => {
             // Argo CD reads the selector before it renders the generator.
             if (kind === "selector") return [kind, spec]
-            if (!isObject(spec) || !isObject(spec.values))
+            if (!isPlainMap(spec) || !isPlainMap(spec.values))
                 return [kind, renderData(spec, params, mode)]
             const { values, ...rest } = spec
             const strict = { ...mode, missingKeyError: true }
@@ -594,9 +595,9 @@ function renderChild(generator: unknown, params: Params, mode: Mode): unknown {
  * A generator without a selector keeps every set.
  */
 function generate(generator: unknown, mode: Mode, context: GeneratorContext): Params[] {
-    if (!isObject(generator)) throw new Skip("the generator holds no map")
+    if (!isPlainMap(generator)) throw new Skip("the generator holds no map")
     const paramSets = generatedParams(generator, mode, context)
-    if (!isObject(generator.selector)) return paramSets
+    if (!isPlainMap(generator.selector)) return paramSets
     const matches = labelMatcher(generator.selector)
     return paramSets.filter((params) => matches(flatParams(params)))
 }
@@ -613,7 +614,7 @@ function flatParams(params: Params): Record<string, string> {
     const visit = (value: unknown, key: string): void => {
         if (Array.isArray(value) && !typedLists.has(value))
             value.forEach((item, index) => visit(item, `${key}.${index}`))
-        else if (isObject(value))
+        else if (isPlainMap(value))
             for (const [name, item] of Object.entries(value)) visit(item, `${key}.${name}`)
         else flat[key] = goText(value)
     }
@@ -635,7 +636,7 @@ function typedList<T>(items: T[]): T[] {
 /** Writes a value as Go's `%v` writes it: `[apps web]` for a list, `map[a:1 b:2]` with sorted keys for a map. */
 function goText(value: unknown): string {
     if (Array.isArray(value)) return `[${value.map(goText).join(" ")}]`
-    if (isObject(value))
+    if (isPlainMap(value))
         return `map[${Object.keys(value)
             .sort()
             .map((key) => `${key}:${goText(value[key])}`)
@@ -648,14 +649,14 @@ function generatedParams(
     mode: Mode,
     context: GeneratorContext
 ): Params[] {
-    if (isObject(generator.template) && !isEmptyTemplate(generator.template))
+    if (isPlainMap(generator.template) && !isEmptyTemplate(generator.template))
         throw new Skip("the reader does not apply a template set on the generator")
     const kind = Object.keys(generator).find((key) => key !== "selector" && key !== "template")
     const spec = kind === undefined ? undefined : generator[kind]
-    if (kind === undefined || !isObject(spec)) throw new Skip("the generator names no kind")
+    if (kind === undefined || !isPlainMap(spec)) throw new Skip("the generator names no kind")
     if (OUTSIDE_GENERATORS.includes(kind))
         throw new Skip(`the ${kind} generator reads state outside the workspace`)
-    if (isObject(spec.template) && !isEmptyTemplate(spec.template))
+    if (isPlainMap(spec.template) && !isEmptyTemplate(spec.template))
         throw new Skip(`the reader does not apply ${kind}.template`)
     switch (kind) {
         case "list":
@@ -677,7 +678,7 @@ function generatedParams(
 function isEmptyTemplate(data: unknown): boolean {
     if (data === null || data === "" || data === undefined) return true
     if (Array.isArray(data)) return data.length === 0
-    if (isObject(data)) return Object.values(data).every(isEmptyTemplate)
+    if (isPlainMap(data)) return Object.values(data).every(isEmptyTemplate)
     return false
 }
 
@@ -694,7 +695,7 @@ function listParams(spec: Record<string, unknown>, mode: Mode): Params[] {
         elements.push(...parsed)
     }
     return elements.map((element) => {
-        if (!isObject(element)) throw new Skip("a list element holds no map")
+        if (!isPlainMap(element)) throw new Skip("a list element holds no map")
         return mode.goTemplate ? element : flatten(element)
     })
 }
@@ -718,7 +719,7 @@ function gitParams(spec: Record<string, unknown>, mode: Mode, context: Generator
               ))
     if (problem !== undefined) context.problems.add(problem)
     const prefix = typeof spec.pathParamPrefix === "string" ? spec.pathParamPrefix : ""
-    const values = isObject(spec.values) ? spec.values : {}
+    const values = isPlainMap(spec.values) ? spec.values : {}
     const withValues = (params: Params): Params => {
         const appended = appendValues(params, values, mode)
         if (problem !== undefined) paramProblems.set(appended, [problem])
@@ -802,7 +803,7 @@ function fileContents(checkout: string, file: string): Record<string, unknown>[]
     }
     const items = Array.isArray(data) ? data : [data]
     return items.map((item) => {
-        if (!isObject(item)) throw new Skip(`${file} holds no map`)
+        if (!isPlainMap(item)) throw new Skip(`${file} holds no map`)
         return item
     })
 }
@@ -842,7 +843,7 @@ function clusterParams(
     mode: Mode,
     context: GeneratorContext
 ): Params[] {
-    const selector = isObject(spec.selector) ? spec.selector : {}
+    const selector = isPlainMap(spec.selector) ? spec.selector : {}
     const selected = labelMatcher(selector)
     const matches = (labels: Record<string, string>) =>
         labels[SECRET_TYPE_LABEL] === "cluster" && selected(labels)
@@ -852,12 +853,12 @@ function clusterParams(
     const clusters = [...byName.values()].sort((a, b) =>
         compareText(a.data.name ?? "", b.data.name ?? "")
     )
-    const values = isObject(spec.values) ? spec.values : {}
+    const values = isPlainMap(spec.values) ? spec.values : {}
     const paramSets = clusters.map((secret) =>
         appendValues(secretParams(secret, mode), values, mode)
     )
     const selects =
-        Object.keys(isObject(selector.matchLabels) ? selector.matchLabels : {}).length > 0 ||
+        Object.keys(isPlainMap(selector.matchLabels) ? selector.matchLabels : {}).length > 0 ||
         (Array.isArray(selector.matchExpressions) && selector.matchExpressions.length > 0)
     // A note in place of a Skip: inside a matrix, the other parameter sets keep their Applications.
     if (clusters.length === 0 && selects)
@@ -950,12 +951,12 @@ function labelMatcher(
     selector: Record<string, unknown>
 ): (labels: Record<string, string>) => boolean {
     const tests: ((labels: Record<string, string>) => boolean)[] = []
-    const matchLabels = isObject(selector.matchLabels) ? selector.matchLabels : {}
+    const matchLabels = isPlainMap(selector.matchLabels) ? selector.matchLabels : {}
     for (const [key, value] of Object.entries(matchLabels))
         tests.push((labels) => labels[key] === String(value))
     const expressions = Array.isArray(selector.matchExpressions) ? selector.matchExpressions : []
     for (const expression of expressions) {
-        if (!isObject(expression) || typeof expression.key !== "string")
+        if (!isPlainMap(expression) || typeof expression.key !== "string")
             throw new Skip("a matchExpressions entry names no key")
         const key = expression.key
         const values = Array.isArray(expression.values) ? expression.values.map(String) : []
@@ -985,13 +986,13 @@ function labelMatcher(
 
 /** Writes a label selector the way `kubectl get -l` takes it: `env=prod,tier in (api,web)`. */
 function selectorText(selector: Record<string, unknown>): string {
-    const parts = Object.entries(isObject(selector.matchLabels) ? selector.matchLabels : {}).map(
+    const parts = Object.entries(isPlainMap(selector.matchLabels) ? selector.matchLabels : {}).map(
         ([key, value]) => `${key}=${String(value)}`
     )
     for (const expression of Array.isArray(selector.matchExpressions)
         ? selector.matchExpressions
         : []) {
-        if (!isObject(expression)) continue
+        if (!isPlainMap(expression)) continue
         const key = String(expression.key)
         const values = Array.isArray(expression.values)
             ? expression.values.map(String).join(",")
@@ -1073,7 +1074,7 @@ function globs(entries: unknown[]): { include: string[][]; exclude: string[][] }
     const include: string[][] = []
     const exclude: string[][] = []
     for (const entry of entries) {
-        if (!isObject(entry) || typeof entry.path !== "string") continue
+        if (!isPlainMap(entry) || typeof entry.path !== "string") continue
         const segments = entry.path.replace(/^(\.?\/)+/, "").split("/")
         ;(entry.exclude === true ? exclude : include).push(segments)
     }
@@ -1190,7 +1191,7 @@ function flatten(data: Record<string, unknown>): Params {
     const params: Params = {}
     const visit = (value: unknown, key: string): void => {
         if (Array.isArray(value)) value.forEach((item, index) => visit(item, `${key}.${index}`))
-        else if (isObject(value))
+        else if (isPlainMap(value))
             for (const [child, item] of Object.entries(value))
                 visit(item, key === "" ? child : `${key}.${child}`)
         else params[key] = value === null ? "<nil>" : String(value)
@@ -1203,7 +1204,7 @@ function deepMerge(base: Params, override: Params): Params {
     const merged: Params = { ...base }
     for (const [key, value] of Object.entries(override)) {
         const current = merged[key]
-        merged[key] = isObject(current) && isObject(value) ? deepMerge(current, value) : value
+        merged[key] = isPlainMap(current) && isPlainMap(value) ? deepMerge(current, value) : value
     }
     return merged
 }
@@ -1211,14 +1212,10 @@ function deepMerge(base: Params, override: Params): Params {
 function lookupDotted(params: Params, key: string): unknown {
     let value: unknown = params
     for (const segment of key.split(".")) {
-        if (!isObject(value) || !Object.hasOwn(value, segment)) return undefined
+        if (!isPlainMap(value) || !Object.hasOwn(value, segment)) return undefined
         value = value[segment]
     }
     return value
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 // Go templates
@@ -1501,7 +1498,7 @@ function executeRange(
     const value = evaluatePipe({ ...node.pipe, variables: [] }, scope)
     let entries: [unknown, unknown][]
     if (Array.isArray(value)) entries = value.map((item, index) => [index, item])
-    else if (isObject(value))
+    else if (isPlainMap(value))
         entries = Object.keys(value)
             .sort(compareText)
             .map((key) => [key, value[key]])
@@ -1581,7 +1578,7 @@ function evaluateOperand(operand: Operand, scope: Scope): unknown {
 
 function fieldOf(value: unknown, path: readonly string[], missingKeyError: boolean): unknown {
     path.forEach((segment, index) => {
-        if (!isObject(value)) throw new Unevaluable("a key is missing")
+        if (!isPlainMap(value)) throw new Unevaluable("a key is missing")
         if (Object.hasOwn(value, segment)) value = value[segment]
         else if (missingKeyError || index < path.length - 1)
             throw new Unevaluable("a key is missing")
@@ -1623,7 +1620,7 @@ function callFunction(name: string, thunks: (() => unknown)[]): unknown {
                     if (key < 0 || key >= value.length)
                         throw new Unevaluable(`index ${key} lies outside a list of ${value.length}`)
                     value = value[key]
-                } else if (isObject(value) && typeof key === "string") {
+                } else if (isPlainMap(value) && typeof key === "string") {
                     value = Object.hasOwn(value, key) ? value[key] : undefined
                 } else {
                     throw new Unevaluable(
@@ -1658,7 +1655,7 @@ function callFunction(name: string, thunks: (() => unknown)[]): unknown {
             const [value] = args
             if (typeof value === "string") return Buffer.byteLength(value)
             if (Array.isArray(value)) return value.length
-            if (isObject(value)) return Object.keys(value).length
+            if (isPlainMap(value)) return Object.keys(value).length
             throw new Unevaluable(`len of ${printedType(value)}`)
         }
         case "list":
@@ -1670,7 +1667,7 @@ function callFunction(name: string, thunks: (() => unknown)[]): unknown {
             return map
         }
         case "hasKey":
-            return isObject(args[0]) && Object.hasOwn(args[0], text(args[1]))
+            return isPlainMap(args[0]) && Object.hasOwn(args[0], text(args[1]))
         case "print":
             return args
                 .map((value, index) =>
@@ -1781,7 +1778,7 @@ function goJson(value: unknown): string {
     const sorted = (data: unknown): unknown =>
         Array.isArray(data)
             ? data.map(sorted)
-            : isObject(data)
+            : isPlainMap(data)
               ? Object.fromEntries(
                     Object.keys(data)
                         .sort(compareText)
@@ -1798,7 +1795,7 @@ function isEmpty(value: unknown): boolean {
     if (value === undefined || value === null || value === "" || value === 0 || value === false)
         return true
     if (Array.isArray(value)) return value.length === 0
-    if (isObject(value)) return Object.keys(value).length === 0
+    if (isPlainMap(value)) return Object.keys(value).length === 0
     return false
 }
 
@@ -1812,6 +1809,6 @@ function printed(value: unknown): string {
 
 function printedType(value: unknown): string {
     if (Array.isArray(value)) return "a list"
-    if (isObject(value)) return "a map"
+    if (isPlainMap(value)) return "a map"
     return value === undefined || value === null ? "a missing value" : typeof value
 }

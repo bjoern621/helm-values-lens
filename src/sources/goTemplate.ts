@@ -1,3 +1,5 @@
+import { isPlainMap } from "../coalesce"
+
 /**
  * Renders the part of Go's text/template that helmfile state files use in their fields:
  * field chains (`.Values.image.tag`), literals, pipelines and a few functions of Sprig and helmfile.
@@ -315,7 +317,7 @@ function operand(token: Token, data: TemplateData): unknown {
     let value = data.fields[field]
     let path = `.${field}`
     for (const key of keys) {
-        if (!isObject(value))
+        if (!isPlainMap(value))
             throw new Unrenderable(`which fails, since ${path} holds ${typeName(value)}`)
         if (!Object.hasOwn(value, key)) throw missingKey(`${path}.${key}`, data)
         value = value[key]
@@ -384,7 +386,7 @@ function get(name: string, args: unknown[], data: TemplateData): unknown {
     let value = args[args.length - 1]
     if (path === "") return value
     for (const key of path.split(".")) {
-        if (isObject(value) && Object.hasOwn(value, key)) {
+        if (isPlainMap(value) && Object.hasOwn(value, key)) {
             value = value[key]
             continue
         }
@@ -397,16 +399,12 @@ function get(name: string, args: unknown[], data: TemplateData): unknown {
     return value
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
 /** Sprig's `empty`: nil, false, zero, an empty string, list or map. */
 function isEmpty(value: unknown): boolean {
     if (value === undefined || value === null || value === "" || value === 0 || value === false)
         return true
     if (Array.isArray(value)) return value.length === 0
-    if (isObject(value)) return Object.keys(value).length === 0
+    if (isPlainMap(value)) return Object.keys(value).length === 0
     return false
 }
 
@@ -423,7 +421,7 @@ export function printed(value: unknown): string {
     if (typeof value === "number") return goNumber(value)
     if (typeof value === "boolean") return String(value)
     if (Array.isArray(value)) return `[${value.map(printed).join(" ")}]`
-    if (isObject(value))
+    if (isPlainMap(value))
         return `map[${Object.keys(value)
             .sort()
             .map((key) => `${key}:${printed(value[key])}`)
@@ -449,7 +447,7 @@ function goQuote(text: string): string {
 function goJson(value: unknown): string {
     const sorted = (each: unknown): unknown => {
         if (Array.isArray(each)) return each.map(sorted)
-        if (isObject(each))
+        if (isPlainMap(each))
             return Object.fromEntries(
                 Object.keys(each)
                     .sort()
