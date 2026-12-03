@@ -27,6 +27,7 @@ import {
 import { isPlainMap, mergeMaps, valueAt } from "../coalesce"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
+import { goJson, isEmpty } from "./goTemplate"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import {
@@ -1785,32 +1786,6 @@ function formatted(format: string, args: unknown[]): string {
         const value = args[next++]
         return verb === "q" ? JSON.stringify(printed(value)) : printed(value)
     })
-}
-
-/** Writes JSON as Go's `encoding/json` does: map keys in order, `<`, `>` and `&` escaped. */
-function goJson(value: unknown): string {
-    const sorted = (data: unknown): unknown =>
-        Array.isArray(data)
-            ? data.map(sorted)
-            : isPlainMap(data)
-              ? Object.fromEntries(
-                    Object.keys(data)
-                        .sort(compareText)
-                        .map((key) => [key, sorted(data[key])])
-                )
-              : data
-    return (JSON.stringify(sorted(value ?? null)) ?? "null")
-        .replaceAll("<", "\\u003c")
-        .replaceAll(">", "\\u003e")
-        .replaceAll("&", "\\u0026")
-}
-
-function isEmpty(value: unknown): boolean {
-    if (value === undefined || value === null || value === "" || value === 0 || value === false)
-        return true
-    if (Array.isArray(value)) return value.length === 0
-    if (isPlainMap(value)) return Object.keys(value).length === 0
-    return false
 }
 
 /** Writes a value the way Go prints it. A map and a list throw, since their text would be no real value. */

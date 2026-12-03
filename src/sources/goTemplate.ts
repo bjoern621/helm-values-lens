@@ -400,7 +400,7 @@ function get(name: string, args: unknown[], data: TemplateData): unknown {
 }
 
 /** Sprig's `empty`: nil, false, zero, an empty string, list or map. */
-function isEmpty(value: unknown): boolean {
+export function isEmpty(value: unknown): boolean {
     if (value === undefined || value === null || value === "" || value === 0 || value === false)
         return true
     if (Array.isArray(value)) return value.length === 0
@@ -443,8 +443,8 @@ function goQuote(text: string): string {
     )
 }
 
-/** Writes JSON as Go's `encoding/json` does: map keys sorted, `<`, `>` and `&` escaped. */
-function goJson(value: unknown): string {
+/** Writes JSON as Go's `encoding/json` does: map keys sorted, `<`, `>`, `&` and the line and paragraph separators escaped. */
+export function goJson(value: unknown): string {
     const sorted = (each: unknown): unknown => {
         if (Array.isArray(each)) return each.map(sorted)
         if (isPlainMap(each))

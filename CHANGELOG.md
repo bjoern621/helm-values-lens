@@ -8,6 +8,7 @@
 - A chart whose `templates` folder holds a link to a folder loads, with each linked folder read once (failed with `EISDIR: illegal operation on a directory`, or with `ELOOP` for a link back up the chart).
 - A Git source that the cache cannot fetch without git names the cause as `git did not start. Install it and put it on the PATH of VS Code.` (showed `Error: git did not start.`).
 - A `--set` parameter whose name starts with a member that every JavaScript object holds, such as `constructor.a` or `toString[0]`, sets its value (refused as `constructor holds no map`).
+- `toJson` in an ApplicationSet with `goTemplate` writes a line separator (U+2028) or a paragraph separator (U+2029) as `\u2028` or `\u2029`, as Argo CD does (wrote the character as it stands).
 
 ## v1.19.1 (2026-12-03)
 

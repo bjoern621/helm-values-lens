@@ -1024,6 +1024,12 @@ ${template(expression.replaceAll('"', '\\"'), "charts/app")}`).releases[0]?.name
         expect(name("{{ .labels | toJson }}", "{ labels: { b: 1, a: x } }")).toBe('{"a":"x","b":1}')
         expect(name('{{ "a" | nindent 2 | trim }}', "{ env: dev }")).toBe("a")
     })
+
+    it("escapes a line separator in toJson as Go's encoding/json does", () => {
+        expect(name("{{ .labels | toJson }}", '{ labels: { a: "x\\u2028y" } }')).toBe(
+            '{"a":"x\\u2028y"}'
+        )
+    })
 })
 
 describe("YAML that Argo CD reads with go-yaml v2", () => {
