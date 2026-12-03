@@ -10,6 +10,7 @@ import {
 } from "./argo"
 import { buildDependencies, chartDir, loadChart, localRepository, type OnDownload } from "./chart"
 import type { LoadedChart } from "./chart"
+import { cacheFolders } from "./diskCache"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
@@ -660,7 +661,7 @@ export async function loadRelease(
     log: Log = SILENT,
     onDownload?: OnDownload
 ): Promise<Release> {
-    const dir = await chartDir(spec.chart, join(cacheDir, "charts"), helmPath, log, onDownload)
+    const dir = await chartDir(spec.chart, cacheFolders(cacheDir).charts, helmPath, log, onDownload)
     let chart = charts.get(dir)
     if (chart?.dependencyFailure !== undefined && Date.now() >= chart.dependencyFailure.retryAt)
         chart = undefined

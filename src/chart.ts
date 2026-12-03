@@ -18,6 +18,7 @@ import { HelmNotFoundError } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import {
     backedOff,
+    cacheFolders,
     type Failure,
     FolderRecords,
     freshPartial,
@@ -815,7 +816,7 @@ export async function buildDependencies(
                 localRepository(dir, dependency.repository) !== undefined ||
                 EXACT_VERSION.test(String(dependency.version ?? ""))
         )
-    const buildsDir = join(cacheDir, "charts")
+    const buildsDir = cacheFolders(cacheDir).charts
     const inputs = JSON.stringify([
         declared,
         lock,
@@ -1047,8 +1048,7 @@ function nestedUnder(layer: Layer, path: ValuePath): Layer {
  */
 async function unpackedDependency(archive: string, cacheDir: string): Promise<string> {
     const target = join(
-        cacheDir,
-        "dependencies",
+        cacheFolders(cacheDir).dependencies,
         safeName(`${archive}_${statSync(archive).mtimeMs}`)
     )
     if (existsSync(target)) return target

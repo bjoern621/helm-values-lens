@@ -13,6 +13,20 @@ import {
     TargetTakenError
 } from "./move"
 
+/** The folder of each cache under `storage`, the global storage of the extension that every window and workspace shares. */
+export function cacheFolders(storage: string) {
+    return {
+        /** Downloaded charts, version ranges, dependency builds and the records of their failures. */
+        charts: join(storage, "charts"),
+        /** Packaged dependencies under `charts/` of a chart, unpacked. */
+        dependencies: join(storage, "dependencies"),
+        /** The output of `helm template` for each release. */
+        renders: join(storage, "renders"),
+        /** A mirror and the files of each commit read, per Git repository. */
+        git: join(storage, "git")
+    }
+}
+
 /**
  * Hands out a partial path for `target`, after creating the folder of `target` and removing the partials in it that a closed window left behind.
  * The partial path does not exist yet.

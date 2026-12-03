@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename } from "node:path"
 import * as vscode from "vscode"
 import { registerCodeActions } from "./editor/codeActions"
 import { registerCodeLens } from "./editor/codeLens"
@@ -17,6 +17,7 @@ import { StatusBar } from "./editor/statusBar"
 import { registerValueViews } from "./editor/valueViews"
 import { VirtualDocs } from "./editor/virtualDocs"
 import { WorkingFile } from "./editor/workingFile"
+import { cacheFolders } from "./diskCache"
 import { GitCache } from "./gitCache"
 import { RenderCache } from "./renderCache"
 import { RELEASE_FILE } from "./workspace"
@@ -24,14 +25,16 @@ import { RELEASE_FILE } from "./workspace"
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel(DIAGNOSTIC_SOURCE, { log: true })
     const state = new LensState(context.workspaceState)
-    const renderCache = new RenderCache(join(context.globalStorageUri.fsPath, "renders"))
+    const caches = cacheFolders(context.globalStorageUri.fsPath)
+    const renderCache = new RenderCache(caches.renders)
     void renderCache.prune()
     // The storage of the workspace holds the renders of an older version, which nothing reads.
     if (context.storageUri !== undefined)
-        void rm(join(context.storageUri.fsPath, "renders"), { recursive: true, force: true }).catch(
-            () => undefined
-        )
-    const gitCache = new GitCache(join(context.globalStorageUri.fsPath, "git"))
+        void rm(cacheFolders(context.storageUri.fsPath).renders, {
+            recursive: true,
+            force: true
+        }).catch(() => undefined)
+    const gitCache = new GitCache(caches.git)
     const indexer = new Indexer(
         state,
         output,

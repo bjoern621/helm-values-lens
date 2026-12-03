@@ -1,6 +1,7 @@
-import { join, relative } from "node:path"
+import { relative } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
+import { cacheFolders } from "../diskCache"
 import type { GitCache } from "../gitCache"
 import { HelmNotFoundError } from "../helmBinary"
 import { releaseTitle } from "../hints"
@@ -68,7 +69,7 @@ export class Indexer implements vscode.Disposable {
     reload(): void {
         this.charts.clear()
         this.walk = undefined
-        forgetFailedPulls(join(this.cacheDir, "charts"))
+        forgetFailedPulls(cacheFolders(this.cacheDir).charts)
         this.gitCache.forget()
         forgetDiskTexts()
         clearParsedTexts()
