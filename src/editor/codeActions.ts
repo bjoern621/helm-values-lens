@@ -45,14 +45,16 @@ interface RegionKeys {
  */
 export function registerCodeActions(
     state: LensState,
-    /** True for a file of the Git cache, whose edits git overwrites and no release of the workspace reads. */
+    /** True for a file of the Git cache. An edit there changes no file of a repository, so no fix edits one. */
     cached: (fsPath: string) => boolean
 ): vscode.Disposable {
     return vscode.languages.registerCodeActionsProvider(
         DOCUMENT_SELECTOR,
         {
             provideCodeActions: (document, range, context) =>
-                cached(document.uri.fsPath) ? [] : codeActions(state, document, range, context)
+                cached(document.uri.fsPath)
+                    ? []
+                    : codeActions(state, document, range, context, cached)
         },
         { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }
     )
@@ -62,7 +64,8 @@ function codeActions(
     state: LensState,
     document: vscode.TextDocument,
     range: vscode.Range,
-    context: vscode.CodeActionContext
+    context: vscode.CodeActionContext,
+    cached: (fsPath: string) => boolean
 ): vscode.CodeAction[] {
     const text = document.getText()
     const actions: vscode.CodeAction[] = []
@@ -112,7 +115,9 @@ function codeActions(
             if (use === undefined) continue
             if (use.readers.length > 0) {
                 const value = valueAt(groupLayer(group).data, path)
-                for (const target of moveTargets(use, state.releases).slice(0, MOVES_OFFERED)) {
+                for (const target of moveTargets(use, state.releases)
+                    .filter((target) => !cached(target))
+                    .slice(0, MOVES_OFFERED)) {
                     const targetText = textOf(target)
                     const insertion =
                         targetText === undefined
