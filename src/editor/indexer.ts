@@ -9,7 +9,7 @@ import { clearParsedTexts } from "../yaml"
 import { forgetDiskTexts, readFromDisk, readIfFile, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
-import { countOf, helmError, indented, loggedHelmError, messageOf } from "../text"
+import { countOf, helmError, indented, loggedHelmError, messageOf, noteLine } from "../text"
 import {
     discover,
     inBatches,
@@ -338,10 +338,7 @@ export class Indexer implements vscode.Disposable {
                 const spec = this.state.byId(id)?.spec
                 return spec === undefined ? [] : [failedRenderLine(releaseTitle(spec), error)]
             }),
-            ...[...notes, ...logs].map(
-                ({ fsPath, start, message }) =>
-                    `${message} (${workspacePath(fsPath)}:${start.line + 1})`
-            )
+            ...[...notes, ...logs].map((note) => noteLine(note, workspacePath))
         ]
         const summary = [head, ...lines].join("\n")
         if (summary === this.lastSummary) return

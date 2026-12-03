@@ -1,4 +1,5 @@
 import type { WorkspacePath } from "./hints"
+import type { SourceNote } from "./sources/types"
 
 /**
  * The message of a thrown value: `message` of an Error, the value as text otherwise.
@@ -78,6 +79,19 @@ export function errorLines(
         .map((line) => line.trimEnd())
         .filter((line) => line.trim() !== "")
     return { headline, details }
+}
+
+/** Names a line of a file on screen, such as `apps/web.yaml:12`. `line` counts from 0, as a YAML position does. */
+export function fileLine(workspacePath: WorkspacePath, fsPath: string, line: number): string {
+    return `${workspacePath(fsPath)}:${line + 1}`
+}
+
+/** A note of a reader as one line of the output channel or a tooltip, with the file and line that it concerns. */
+export function noteLine(
+    { fsPath, start, message }: SourceNote,
+    workspacePath: WorkspacePath
+): string {
+    return `${message} (${fileLine(workspacePath, fsPath, start.line)})`
 }
 
 /** A headline for the output channel, with each of `details` indented on a line of its own under it. */

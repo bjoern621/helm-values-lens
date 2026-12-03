@@ -1,7 +1,7 @@
 import * as vscode from "vscode"
 import { workspacePath } from "./folders"
 import { releaseTitle } from "../hints"
-import { countOf, helmError } from "../text"
+import { countOf, helmError, noteLine } from "../text"
 import { readSettings } from "./config"
 import type { LensState } from "./state"
 
@@ -95,10 +95,7 @@ function problemKinds(state: LensState): ProblemKind[] {
         },
         {
             heading: (n) => `${countOf(n, "warning")} in release files`,
-            lines: state.notes.map(
-                ({ fsPath, start, message }) =>
-                    `${message} (${workspacePath(fsPath)}:${start.line + 1})`
-            )
+            lines: state.notes.map((note) => noteLine(note, workspacePath))
         }
     ]
 }

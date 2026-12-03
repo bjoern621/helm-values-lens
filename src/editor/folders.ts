@@ -2,6 +2,7 @@ import { homedir } from "node:os"
 import * as vscode from "vscode"
 import type { ReleaseSpec } from "../argo"
 import { sameFile, tildePath } from "../paths"
+import { fileLine } from "../text"
 
 /** The path of each folder that `localFolders` gives. */
 export function roots(): string[] {
@@ -36,5 +37,5 @@ export function where(spec: ReleaseSpec): string {
         return spec.setting.file === undefined
             ? "the user settings"
             : workspacePath(spec.setting.file)
-    return `${workspacePath(spec.appFile)}:${spec.appLine + 1}`
+    return fileLine(workspacePath, spec.appFile, spec.appLine)
 }

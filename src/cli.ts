@@ -10,7 +10,7 @@ import { unknownKeys } from "./release"
 import { renderRelease } from "./render"
 import { dottedPath, splitPathKey } from "./yamlPaths"
 import { discover } from "./workspace"
-import { countOf, indented, loggedHelmError } from "./text"
+import { countOf, fileLine, indented, loggedHelmError } from "./text"
 
 const [root = ".", only] = process.argv.slice(2)
 const workspacePath = (fsPath: string) => pathFrom(root, fsPath)
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
         if (!wanted(spec.name)) continue
         const layers = release.trace.layers
         console.log(
-            `\n${releaseTitle(spec)} [${spec.origin}] (${workspacePath(spec.appFile)}:${spec.appLine + 1})`
+            `\n${releaseTitle(spec)} [${spec.origin}] (${fileLine(workspacePath, spec.appFile, spec.appLine)})`
         )
         console.log(`  chart ${release.chart.name} at ${workspacePath(release.chart.dir)}`)
         layers.forEach((layer, index) => console.log(`  ${index}. ${layer.label}`))
