@@ -69,6 +69,52 @@ spec:
             api: { replicas: 2, sidecar: false }
         })
     })
+
+    it("reads path: . as the root of the checkout", () => {
+        const [root] = readApplications(APP, text.replace("path: ./", "path: ."), checkoutOf)
+        expect(root!.chart).toEqual({ kind: "directory", dir: "/repos/web" })
+    })
+})
+
+describe("a values file read as helm reads it, with go-yaml v2", () => {
+    const chart = mkdtempSync(join(tmpdir(), "go-yaml-numbers-test-"))
+    writeFileSync(join(chart, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+    // The stock YAML 1.1 tags of the yaml package read the first five as numbers and the upper-case prefixes as strings.
+    const plain = {
+        dot: [".", "."],
+        signedDot: ["-.", "-."],
+        underscoreAfterDot: ["._5", "._5"],
+        exponentAfterDot: [".e3", ".e3"],
+        bareExponent: ["e3", "e3"],
+        signedUnderscoreAfterDot: ["+._5", 0.5],
+        upperHex: ["0X1F", 31],
+        upperBinary: ["0B101", 5],
+        upperOctal: ["0O12", 10],
+        zeroUnderscore: ["0_", 0],
+        fraction: ["1.10", 1.1],
+        exponent: ["1e3", 1000]
+    }
+    writeFileSync(
+        join(chart, "values.yaml"),
+        Object.entries(plain)
+            .map(([key, [text]]) => `${key}: ${text}\n`)
+            .join("")
+    )
+    afterAll(() => rmSync(chart, { recursive: true, force: true }))
+
+    const load = () => loadRelease(withParameters(chart, "argo", {}), join(chart, ".cache"), "helm")
+
+    it("reads each plain scalar as go-yaml v2 resolves it", async () => {
+        const release = await load()
+        expect(release.trace.final).toEqual(
+            Object.fromEntries(Object.entries(plain).map(([key, [, value]]) => [key, value]))
+        )
+    })
+
+    it.skipIf(!hasHelm)("reads the same values as helm", async () => {
+        const { ours, helm } = oursAndHelms(await load())
+        expect(ours).toEqual(helm)
+    })
 })
 
 describe("an Application with several Helm sources", () => {
