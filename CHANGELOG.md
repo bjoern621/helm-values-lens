@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.19.1 (2026-12-03)
+
 ### Fixed
 
 - A rename that a values file blocks names that file as the hover does, such as `envs/prod.yaml` (showed the entry as the Application writes it, such as `$values/envs/prod.yaml`).
