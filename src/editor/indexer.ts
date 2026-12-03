@@ -143,7 +143,7 @@ export class Indexer implements vscode.Disposable {
             this.state.storeRenderError(id, messageOf(error))
             // A chart that nothing deploys may need values from a parent to render.
             const log = isChartDefaults(release.spec) ? this.output.info : this.output.warn
-            log.call(this.output, `${title}: helm template failed: ${loggedHelmError(error)}`)
+            log.call(this.output, failedRenderLine(title, error))
             if (announce)
                 void vscode.window
                     .showErrorMessage(
@@ -334,9 +334,7 @@ export class Indexer implements vscode.Disposable {
             ),
             ...[...renderErrors].flatMap(([id, error]) => {
                 const spec = this.state.byId(id)?.spec
-                return spec === undefined
-                    ? []
-                    : [`${releaseTitle(spec)}: helm template failed: ${loggedHelmError(error)}`]
+                return spec === undefined ? [] : [failedRenderLine(releaseTitle(spec), error)]
             }),
             ...[...notes, ...logs].map(
                 ({ fsPath, start, message }) =>
@@ -349,6 +347,11 @@ export class Indexer implements vscode.Disposable {
         this.output.info(head)
         for (const line of lines) this.output.warn(line)
     }
+}
+
+/** The line of the output channel for a failed `helm template` of the release that `title` names. */
+function failedRenderLine(title: string, error: unknown): string {
+    return `${title}: helm template failed: ${loggedHelmError(error)}`
 }
 
 /** Reads a file from its editor where one holds it open, from the disk otherwise. */
