@@ -431,9 +431,10 @@ async function loggedDownload(
             )
             throw error
         }
-        failedPulls.set(target, { at: Date.now(), message })
+        const failure = { at: Date.now(), message }
+        failedPulls.set(target, failure)
         log.warn(
-            `${message} (after ${durationSince(started)}). The next try waits until ${clock(Date.now() + PULL_RETRY_DELAY_MS)} or Reload Releases.`
+            `${message} (after ${durationSince(started)}). The next try waits until ${clock(retryAt(failure))} or Reload Releases.`
         )
         throw error
     }
