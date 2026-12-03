@@ -267,6 +267,10 @@ These stay out of the trace:
 - A parameter setting a list item (`list[0].name`).
 - The globals that Helm copies from a parent into its dependencies at render time.
 - Helmfile `secrets`.
+- A Helmfile state file read with go-yaml v2, as Helmfile v0.x and `HELMFILE_GO_YAML_V3=false` read it.
+  The trace reads it as Helmfile v1 does, where a plain `on` stays a text and `0777` gives 511.
+- A plain date in a Helmfile state file, such as `2001-12-14`, which Helmfile hands helm as `2001-12-14T00:00:00Z`.
+  The trace keeps the text as written.
 - Helmfile template expressions beyond `.Environment.Name`, `.Release.Name` and `.Release.Namespace`.
   A layer holding another expression shows a warning on the release.
 - Flux `valuesFiles` that leave out `values.yaml`: Flux then drops the chart defaults, which the trace keeps.

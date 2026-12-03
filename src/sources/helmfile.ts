@@ -1,6 +1,15 @@
 import { existsSync, readdirSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
-import { isMap, isScalar, isSeq, LineCounter, type Node, parse, type YAMLMap } from "../yaml"
+import {
+    goYamlV3Bool,
+    isMap,
+    isScalar,
+    isSeq,
+    LineCounter,
+    type Node,
+    parse,
+    type YAMLMap
+} from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { sameValue } from "../coalesce"
 import { sameFile } from "../paths"
@@ -250,7 +259,7 @@ function writtenEntryPaths(holder: WorkspaceFile): (string | undefined)[] {
         const text = isTemplated(holder.fsPath)
             ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
             : part.text
-        return mapDocuments(text, "yaml12").roots.flatMap((root) =>
+        return mapDocuments(text, "goYamlV3").roots.flatMap((root) =>
             itemsAt(root, "helmfiles").map((entry) => {
                 const raw = isMap(entry)
                     ? textAt(entry, "path")
@@ -291,7 +300,7 @@ function callerOf(state: State, entry: Node, parent: Caller | undefined): Caller
               )
             : []
     const own = isMap(entry) && isSeq(nodeAt(entry, "selectors")) ? strings("selectors") : undefined
-    const inherited = isMap(entry) && scalarAt(entry, "selectorsInherited") === true
+    const inherited = isMap(entry) && goYamlV3Bool(scalarAt(entry, "selectorsInherited")) === true
     return {
         state,
         path: normalize(isAbsolute(raw) ? raw : join(state.dir, raw)),
@@ -320,7 +329,7 @@ function entryProblem(entry: Node): { node: Node; message: string } | undefined 
     )
     if (
         inherited !== undefined &&
-        scalarAt(entry, "selectorsInherited") === true &&
+        goYamlV3Bool(scalarAt(entry, "selectorsInherited")) === true &&
         selectors.length > 0
     )
         return {
@@ -526,7 +535,7 @@ function declaredEnvironments(file: WorkspaceFile, context: SourceContext): stri
             const rendered = isTemplated(fsPath)
                 ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
                 : part.text
-            for (const root of mapDocuments(rendered, "yaml12").roots) {
+            for (const root of mapDocuments(rendered, "goYamlV3").roots) {
                 const environments = mapAt(resolvedIn(root, root), "environments")
                 for (const pair of environments?.items ?? [])
                     if (isScalar(pair.key)) names.add(String(pair.key.value))
@@ -769,7 +778,7 @@ function stateReleases(
 function skipped(state: State, sources: Source[], fields: ReleaseFields): boolean | string {
     const installed = templatedBool(state, sources, "installedTemplate", fields)
     if (typeof installed === "string") return installed
-    if ((installed ?? scalarOf(sources, "installed")) === false) return true
+    if ((installed ?? goYamlV3Bool(scalarOf(sources, "installed"))) === false) return true
     const condition = templatedBool(state, sources, "conditionTemplate", fields)
     if (typeof condition === "string") return condition
     const text =
@@ -785,7 +794,7 @@ function skipped(state: State, sources: Source[], fields: ReleaseFields): boolea
 
 /**
  * Renders `key` with the fields of the release and reads it as a bool, as `updateBoolTemplatedValues` of helmfile does.
- * Its YAML parser takes `yes`, `on` and the like for a bool.
+ * Its YAML parser takes `yes`, `on` and the like for a bool, quoted or plain.
  * It takes an empty text for false.
  */
 function templatedBool(
@@ -801,12 +810,13 @@ function templatedBool(
     if (unread !== undefined) return `${key} holds ${described(unread)}`
     let value: unknown
     try {
-        value = parse(raw, "goYamlV2")
+        value = parse(raw, "goYamlV3")
     } catch {
         value = raw
     }
     if (value === null) return false
-    if (typeof value === "boolean") return value
+    const bool = goYamlV3Bool(value)
+    if (bool !== undefined) return bool
     return `helmfile refuses ${key}, which renders as ${raw.trim()} in place of true or false`
 }
 
@@ -969,8 +979,7 @@ function labelsOf(sources: Source[]): Record<string, string> {
     const labels: Record<string, string> = {}
     for (const source of sources) {
         const node = nodeAt(source.entry, "labels")
-        if (!source.except.includes("labels") && isMap(node))
-            Object.assign(labels, stringMap(node.toJSON()))
+        if (!source.except.includes("labels") && isMap(node)) Object.assign(labels, stringMap(node))
     }
     return labels
 }
@@ -986,7 +995,7 @@ function* partContents(state: State, file: WorkspaceFile, withBases: boolean): G
             ? render(state, part.text, stateData(state))
             : { text: part.text, sourceOffset: (offset: number) => offset }
         const at: At = (offset) => positions(part.start + rendered.sourceOffset(offset))
-        yield partContent(state, mapDocuments(rendered.text, "yaml12").roots, file, at, withBases)
+        yield partContent(state, mapDocuments(rendered.text, "goYamlV3").roots, file, at, withBases)
     }
 }
 
@@ -1019,14 +1028,14 @@ function partContent(
             const unread = unrenderedIn(state, url)
             state.repositories.set(name, {
                 url,
-                oci: scalarAt(repository, "oci") === true,
+                oci: goYamlV3Bool(scalarAt(repository, "oci")) === true,
                 unread: unread === undefined ? undefined : described(unread)
             })
         }
         state.missingFileHandler = textAt(root, "missingFileHandler") ?? state.missingFileHandler
         state.kubeContext = textAt(mapAt(root, "helmDefaults"), "kubeContext") ?? state.kubeContext
         const labels = nodeAt(root, "commonLabels")
-        if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels.toJSON()))
+        if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels))
         for (const pair of mapAt(root, "templates")?.items ?? []) {
             if (isScalar(pair.key) && isMap(pair.value))
                 state.templates.set(String(pair.key.value), { entry: pair.value, file, at })
@@ -1137,9 +1146,13 @@ function textOf(node: Node): string {
     return isScalar(node) ? String(node.value) : "a values entry"
 }
 
-function stringMap(data: unknown): Record<string, string> {
-    if (data === null || typeof data !== "object") return {}
-    return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, String(value)]))
+/** The texts of a map, as go-yaml v3 decodes a `map[string]string`: each scalar as written, a null as empty. */
+function stringMap(map: YAMLMap): Record<string, string> {
+    const texts: Record<string, string> = {}
+    for (const pair of map.items)
+        if (isScalar(pair.key) && isScalar(pair.value))
+            texts[scalarText(pair.key) ?? ""] = scalarText(pair.value) ?? ""
+    return texts
 }
 
 /**
@@ -1212,7 +1225,7 @@ function valuesFileData(
     const first = rendered?.unread[0]
     if (first !== undefined) return `holds ${described(first)}`
     try {
-        const parsed: unknown = parse(rendered?.text ?? text, "yaml12")
+        const parsed: unknown = parse(rendered?.text ?? text, "goYamlV3")
         return isObject(parsed) ? parsed : {}
     } catch {
         return "holds no valid YAML"

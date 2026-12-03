@@ -206,3 +206,19 @@ export function stringify(
 export function newDocument(value: unknown, dialect: Dialect): Document {
     return new Document(value, DIALECTS[dialect])
 }
+
+const GO_YAML_V3_TRUE_WORDS = ["y", "Y", "yes", "Yes", "YES", "on", "On", "ON"]
+const GO_YAML_V3_FALSE_WORDS = ["n", "N", "no", "No", "NO", "off", "Off", "OFF"]
+
+/**
+ * The boolean that go-yaml v3 decodes a parsed `value` into where the Go field holds a `bool`, as `installed` of a Helmfile release does.
+ * Such a field takes the YAML 1.1 words, such as `on`, `yes` and `n`, plain or quoted, beside `true` and `false`.
+ * Undefined for any other value, which go-yaml v3 refuses.
+ */
+export function goYamlV3Bool(value: unknown): boolean | undefined {
+    if (typeof value === "boolean") return value
+    if (typeof value !== "string") return undefined
+    if (GO_YAML_V3_TRUE_WORDS.includes(value)) return true
+    if (GO_YAML_V3_FALSE_WORDS.includes(value)) return false
+    return undefined
+}

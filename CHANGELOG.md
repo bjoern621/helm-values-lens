@@ -18,6 +18,10 @@
 - The hints of two releases of one name open on the title that tells them apart, such as `platform (staging): ` and `platform (production): ` (both opened on `platform: `).
 - The note on an `elementsYaml` or a file of a Git generator that does not parse names the cause alone, such as `elementsYaml does not parse: Missing closing "quote at line 1, column 7:` (put `YAMLParseError: ` in front of it).
 - A kustomize `helmCharts` entry takes the fields that a `<<` key merges into it (missed them: a merged `name` left the chart unresolved).
+- A Helmfile state file and its environment values read as Helmfile v1 reads them, with go-yaml v3.
+  A plain `0777` reads as 511, `1_000` as 1000 and `0X1F` as 31 (read 777 and the texts `1_000` and `0X1F`).
+  A release with `installed: off` or an `installedTemplate` that renders `"no"` stays out (showed the release, or a problem).
+  A label keeps its text as written, such as `0777`.
 
 ## v1.17.0 (2026-12-03)
 

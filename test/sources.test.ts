@@ -308,6 +308,49 @@ describe("readHelmfile", () => {
         })
     })
 
+    it("reads a state file and its environment values as go-yaml v3 does", () => {
+        const environment = {
+            fsPath: join(FIXTURES, "helmfile", "conditions", "env.yaml"),
+            text: "size: 1_000\nmode: 0777\n"
+        }
+        const text = [
+            "environments:",
+            "  default:",
+            "    values:",
+            "      - env.yaml",
+            "---",
+            "commonLabels: { tier: 0777 }",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/dump",
+            "    labels: { size: 1_000 }",
+            "    values:",
+            "      - hex: 0X1F",
+            "        mode: 0777",
+            "        size: 1_000",
+            "        sidecar: on",
+            "    valuesTemplate:",
+            "      - environment: '{{ .Values.size }} {{ .Values.mode }}'",
+            "        labels: '{{ .Release.Labels.size }} {{ .Release.Labels.tier }}'",
+            "  - name: api",
+            "    chart: ../../charts/dump",
+            "    installed: off",
+            "  - name: cache",
+            "    chart: ../../charts/dump",
+            "    installedTemplate: '\"no\"'",
+            ""
+        ].join("\n")
+        const specs = readText(readHelmfile, HELMFILE_CONDITIONS, text, environment)
+        expect(specs.map((spec) => spec.name)).toEqual(["web"])
+        expect(specs[0]!.problems ?? []).toEqual([])
+        expect(specs[0]!.layers.map((each) => (each.kind === "object" ? each.data : each))).toEqual(
+            [
+                { environment: "1000 511", labels: "1_000 0777" },
+                { hex: 31, mode: 511, size: 1000, sidecar: "on" }
+            ]
+        )
+    })
+
     it("leaves a layer or a chart unread where it holds an expression that fails or reads the machine", () => {
         const fsPath = join(FIXTURES, "helmfile", "templated", "helmfile.yaml.gotmpl")
         const text = [
