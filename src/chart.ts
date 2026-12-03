@@ -23,10 +23,11 @@ import {
 import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
-import { clock, type Log, SILENT, durationSince } from "./log"
+import { type Log, SILENT, durationSince } from "./log"
 import {
     backedOff,
     cacheFolders,
+    failedTryLine,
     type Failure,
     FolderRecords,
     freshPartial,
@@ -455,9 +456,7 @@ async function loggedDownload(
         }
         const failure = { at: Date.now(), message }
         failedPulls.set(target, failure)
-        log.warn(
-            `${message} (after ${durationSince(started)}). The next try waits until ${clock(retryAt(failure))} or Reload Releases.`
-        )
+        log.warn(failedTryLine(failure, started))
         throw error
     }
 }

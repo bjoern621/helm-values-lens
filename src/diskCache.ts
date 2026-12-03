@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { mkdir, readdir, stat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { sha256 } from "./hash"
-import { clock } from "./log"
+import { clock, durationSince } from "./log"
 import {
     dropStalePartials,
     moveIfFree,
@@ -153,6 +153,11 @@ export function backedOff(failure: Failure | undefined, now = Date.now()): boole
 /** The message of a failure that still holds, with the time of its try and the way to try again. */
 export function retryText(failure: Failure): string {
     return `${failure.message}. Last try at ${clock(failure.at)}. Reload Releases tries again.`
+}
+
+/** The log line of a fresh failure: its message, how long the try since `started` ran and when the next try may run. */
+export function failedTryLine(failure: Failure, started: number): string {
+    return `${failure.message} (after ${durationSince(started)}). The next try waits until ${clock(retryAt(failure))} or Reload Releases.`
 }
 
 /**

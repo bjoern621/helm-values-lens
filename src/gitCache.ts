@@ -5,9 +5,10 @@ import { type CheckoutOf, normalizeRepoURL } from "./argo"
 import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { isFile, isInside } from "./paths"
-import { clock, durationSince, type Log, SILENT } from "./log"
+import { durationSince, type Log, SILENT } from "./log"
 import {
     backedOff,
+    failedTryLine,
     type Failure,
     PULL_RETRY_DELAY_MS,
     pruneUnread,
@@ -388,7 +389,7 @@ export class GitCache {
             state.failure = { at: this.now(), message, retryAt }
             this.forced.delete(key)
             log.warn(
-                `${message} (after ${durationSince(started)}). The next try waits until ${clock(retryAt)} or Reload Releases.${cloning ? "" : " The releases read the mirror as it stands."}`
+                `${failedTryLine(state.failure, started)}${cloning ? "" : " The releases read the mirror as it stands."}`
             )
             throw new Error(message)
         }
