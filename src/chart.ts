@@ -25,7 +25,8 @@ import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
-import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
+import { freshPartial, placeInto, writeIntoPlace } from "./diskCache"
+import { moveIntoPlace, removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgramSync } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
@@ -375,7 +376,10 @@ function loggedPull(
         `${ref.chart} ${ref.version}`,
         ref.repoURL,
         target,
-        () => pullChart(ref, target, helmPath),
+        async () => {
+            await writeIntoPlace(target, (partial) => pullChart(ref, partial, helmPath))
+            return target
+        },
         log,
         onPull
     )
@@ -472,34 +476,30 @@ function writeFailures(cacheDir: string): void {
 }
 
 /**
- * Downloads a chart into `target` with `helm pull`.
+ * Downloads a chart into the folder `into` with `helm pull`, which unpacks it into a folder of the chart's name.
  * A chart from a Helm repository that helm's repositories file lists gets pulled by the name of that entry, after a fresh index.
  * `helm pull --repo` would ignore the credentials and the TLS files of the entry.
  */
 async function pullChart(
     ref: { repoURL: string; chart: string; version: string },
-    target: string,
+    into: string,
     helmPath: string
-): Promise<string> {
+): Promise<void> {
     const oci = !/^https?:\/\//.test(ref.repoURL)
     const registry = ref.repoURL.replace(/^oci:\/\//, "").replace(/\/$/, "")
     const entry = oci ? undefined : await repositoryEntry(ref.repoURL, helmPath)
-    const partial = partialPath(target)
-    await dropStalePartials(dirname(target))
-    await removeTree(partial)
-    mkdirSync(partial, { recursive: true })
+    await mkdir(into, { recursive: true })
     const args = oci
         ? ["pull", `oci://${registry}/${ref.chart}`]
         : entry !== undefined
           ? ["pull", `${entry.name}/${ref.chart}`]
           : ["pull", ref.chart, "--repo", ref.repoURL]
     if (ref.version !== "") args.push("--version", ref.version)
-    args.push("--untar", "--untardir", partial)
+    args.push("--untar", "--untardir", into)
     try {
         if (entry !== undefined) await refreshIndex(entry.name, helmPath)
         await runHelm(helmPath, args, { timeoutMs: PULL_TIMEOUT_MS })
     } catch (error) {
-        await removeTree(partial)
         if (error instanceof HelmNotFoundError) throw error
         const { stdout, stderr } = error as { stdout?: string; stderr?: string }
         const reason =
@@ -514,8 +514,6 @@ async function pullChart(
             `${ref.chart} ${ref.version} did not download from ${ref.repoURL}: ${reason}`
         )
     }
-    await moveIntoPlace(partial, target)
-    return target
 }
 
 /** Helm did not download a chart: the server failed, refused or sent something else, or helm failed. */
@@ -955,10 +953,8 @@ async function runDependencyBuild(
     target: string,
     helmPath: string
 ): Promise<string> {
-    const partial = partialPath(target)
-    await dropStalePartials(dirname(target))
+    const partial = await freshPartial(target)
     await dropUnreadBuilds(dirname(target))
-    await removeTree(partial)
     const repositories = declared
         .map((dependency) => dependency.repository)
         .filter((repository): repository is string => typeof repository === "string")
@@ -1016,8 +1012,11 @@ async function runDependencyBuild(
     await mkdir(charts, { recursive: true })
     for (const vendored of unsourced) await removeTree(join(charts, vendored))
     await writeFile(join(charts, BUILT_STAMP), "")
-    await moveIntoPlace(charts, target)
-    await removeTree(partial)
+    try {
+        await placeInto(charts, target)
+    } finally {
+        await removeTree(partial)
+    }
     return target
 }
 

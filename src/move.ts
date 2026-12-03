@@ -41,6 +41,13 @@ const DISK: MoveSteps = {
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** Thrown by `moveIfFree` where `to` exists, such as a download that another window put in place first. */
+export class TargetTakenError extends Error {
+    constructor(readonly target: string) {
+        super(`${target} exists`)
+    }
+}
+
 /**
  * Moves a file or a folder to `to`, replacing what `to` holds.
  * A file replaces `to` in one step. A reader of `to` never sees half a file.
@@ -48,14 +55,28 @@ const DISK: MoveSteps = {
  * A rename that Windows refuses for a lock gets tried again for up to `MOVE_RETRY_DURATION_MS`, then the move copies `from` and removes it.
  * Where the move fails, it removes `from` and a half copy at `to`, then throws the error.
  */
-export async function moveIntoPlace(
-    from: string,
-    to: string,
-    steps: MoveSteps = DISK
-): Promise<void> {
+export function moveIntoPlace(from: string, to: string, steps: MoveSteps = DISK): Promise<void> {
+    return move(from, to, steps, true)
+}
+
+/**
+ * Like `moveIntoPlace`, for a `to` that does not exist.
+ * Where `to` exists, or another process puts it in place during the move, it removes `from` and throws `TargetTakenError`.
+ * The folder at `to` stays as it is, since another window may read it.
+ */
+export function moveIfFree(from: string, to: string, steps: MoveSteps = DISK): Promise<void> {
+    return move(from, to, steps, false)
+}
+
+async function move(from: string, to: string, steps: MoveSteps, replace: boolean): Promise<void> {
     try {
-        if (await steps.isFolder(from)) await steps.remove(to)
-        if (await renamed(from, to, steps)) return
+        if (replace) {
+            if (await steps.isFolder(from)) await steps.remove(to)
+        } else if (await taken(to, steps)) {
+            throw new TargetTakenError(to)
+        }
+        if (await renamed(from, to, steps, replace)) return
+        if (!replace && (await taken(to, steps))) throw new TargetTakenError(to)
         try {
             await steps.copy(from, to)
         } catch (error) {
@@ -71,8 +92,17 @@ export async function moveIntoPlace(
     await steps.remove(from).catch(() => undefined)
 }
 
-/** Renames `from` to `to`, trying again while Windows refuses it for a lock. Returns false once the tries ran out. */
-async function renamed(from: string, to: string, steps: MoveSteps): Promise<boolean> {
+/**
+ * Renames `from` to `to`, trying again while Windows refuses it for a lock. Returns false once the tries ran out.
+ * Without `replace`, a refusal while `to` exists throws `TargetTakenError`.
+ * Linux refuses to rename onto a folder that holds files, Windows onto any folder.
+ */
+async function renamed(
+    from: string,
+    to: string,
+    steps: MoveSteps,
+    replace: boolean
+): Promise<boolean> {
     let delay = MOVE_FIRST_RETRY_DELAY_MS
     let waited = 0
     for (;;) {
@@ -80,6 +110,7 @@ async function renamed(from: string, to: string, steps: MoveSteps): Promise<bool
             await steps.rename(from, to)
             return true
         } catch (error) {
+            if (!replace && (await taken(to, steps))) throw new TargetTakenError(to)
             if (!BUSY_CODES.has(String((error as { code?: unknown }).code))) throw error
             if (waited + delay > MOVE_RETRY_DURATION_MS) return false
         }
@@ -87,6 +118,13 @@ async function renamed(from: string, to: string, steps: MoveSteps): Promise<bool
         waited += delay
         delay *= 2
     }
+}
+
+function taken(path: string, steps: MoveSteps): Promise<boolean> {
+    return steps.isFolder(path).then(
+        () => true,
+        () => false
+    )
 }
 
 /** Removes a file or a folder with all it holds, trying again for a while where Windows refuses it for a lock. */
@@ -99,12 +137,17 @@ export function removeTree(path: string): Promise<void> {
     })
 }
 
+let partials = 0
+
 /**
  * The path that a download or a write for `target` goes to before it moves to `target`.
- * Each process writes its own, since windows of VS Code share the cache and would remove or move each other's.
+ * Each call hands out a path of its own, since windows of VS Code share the cache.
+ * One window may run two writes of one target at once as well.
+ * Two writes on one path would remove or move each other's.
  */
 export function partialPath(target: string): string {
-    return `${target}.${process.pid}.partial`
+    partials += 1
+    return `${target}.${process.pid}-${partials}.partial`
 }
 
 /** Removes each partial download or write in `dir` older than `PARTIAL_LIFETIME_MS`. A partial that another window removes meanwhile gets skipped. */

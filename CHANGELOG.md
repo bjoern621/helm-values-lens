@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- A clone of the Git cache that this machine could not move into place, such as one that a virus scanner held open on Windows, gets tried again after a minute (waited an hour, as for a remote out of reach).
+- A render kept on disk removes the half writes that a closed or crashed window left in the folder of renders (kept them for 30 days).
 - With `helmValuesLens.gitSources` set to `cache`, an Argo CD source with an empty `targetRevision` or `HEAD` follows a remote that makes another branch its default, on the next fetch (kept the default branch of the clone with git 2.47 and earlier).
 - Two windows of VS Code that fetch one repository of the Git cache at once both get the new commits (the later one could fail on a lock of the other and skip fetches for an hour).
   A lock that stays, such as one that a crashed git process left behind, holds the next fetch for a minute.

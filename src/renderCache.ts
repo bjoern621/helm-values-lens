@@ -1,19 +1,11 @@
-import {
-    mkdirSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    statSync,
-    utimesSync,
-    writeFileSync
-} from "node:fs"
-import { readdir, rm, stat } from "node:fs/promises"
+import { readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs"
+import { readdir, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { writeIntoPlace } from "./diskCache"
 import { sha256 } from "./hash"
 import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
-import { moveIntoPlace, partialPath } from "./move"
 import { treeStamp } from "./paths"
 import { programPath } from "./process"
 import type { Release } from "./release"
@@ -85,10 +77,9 @@ export class RenderCache {
             manifests: rendered.manifests
         }
         try {
-            mkdirSync(this.dir, { recursive: true })
-            const partial = partialPath(this.fileOf(release))
-            writeFileSync(partial, JSON.stringify(entry))
-            await moveIntoPlace(partial, this.fileOf(release))
+            await writeIntoPlace(this.fileOf(release), (partial) =>
+                writeFile(partial, JSON.stringify(entry))
+            )
         } catch (error) {
             log.warn(
                 `${releaseTitle(release.spec)}: could not keep the render on disk: ${messageOf(error)}`

@@ -241,6 +241,7 @@ A clone or fetch that fails names its reason as the reason why the release could
 The next try waits an hour, or until `Reload Releases`.
 A fetch that meets a lock of another git process on the mirror, such as the fetch of another window, tries again a few seconds later.
 Where the lock stays, the next fetch waits a minute.
+A clone that this machine could not move into the cache, such as one that a virus scanner holds open on Windows, waits a minute as well.
 
 A release that reads a revision from the cache takes its chart and its values files from there.
 The hints of a values file in the workspace leave out such a release, since the release reads the copy of that file from the commit.

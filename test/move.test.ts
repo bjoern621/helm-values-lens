@@ -16,9 +16,11 @@ import {
     dropStalePartials,
     MOVE_FIRST_RETRY_DELAY_MS,
     MOVE_RETRY_DURATION_MS,
+    moveIfFree,
     moveIntoPlace,
     type MoveSteps,
-    PARTIAL_LIFETIME_MS
+    PARTIAL_LIFETIME_MS,
+    TargetTakenError
 } from "../src/move"
 
 const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-move-"))
@@ -98,6 +100,31 @@ describe("moveIntoPlace", () => {
         await expect(moveIntoPlace(from, to, steps)).rejects.toThrow("EXDEV")
         expect(waits).toEqual([])
         expect(existsSync(from)).toBe(false)
+    })
+})
+
+describe("moveIfFree", () => {
+    it("moves to a destination that does not exist", async () => {
+        await moveIfFree(from, to)
+        expect(readFileSync(join(to, "Chart.yaml"), "utf8")).toBe("name: web\n")
+    })
+
+    it("keeps the folder at the destination, removes the source and names the clash", async () => {
+        mkdirSync(to)
+        writeFileSync(join(to, "Chart.yaml"), "name: other\n")
+        await expect(moveIfFree(from, to)).rejects.toBeInstanceOf(TargetTakenError)
+        expect(readFileSync(join(to, "Chart.yaml"), "utf8")).toBe("name: other\n")
+        expect(existsSync(from)).toBe(false)
+    })
+
+    it("names the clash where another process puts the destination in place during a rename that Windows refuses", async () => {
+        const { steps } = refusingSteps("EPERM", Infinity)
+        steps.rename = async () => {
+            mkdirSync(to, { recursive: true })
+            throw codeError("EPERM")
+        }
+        await expect(moveIfFree(from, to, steps)).rejects.toBeInstanceOf(TargetTakenError)
+        expect(readdirSync(to)).toEqual([])
     })
 })
 

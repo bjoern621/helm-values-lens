@@ -399,6 +399,34 @@ describe("GitCache against a remote that changes", () => {
         expect(replicasIn(restarted.lookup(url, main))).toBe("replicas: 5")
     })
 
+    it("tries a clone that this machine refused to move into the cache again after a short delay", async () => {
+        vi.resetModules()
+        vi.doMock("../src/move", async (original) => ({
+            ...(await original<typeof import("../src/move")>()),
+            moveIfFree: () =>
+                Promise.reject(
+                    Object.assign(new Error("EPERM: operation not permitted, rename"), {
+                        code: "EPERM"
+                    })
+                )
+        }))
+        try {
+            const refusing = await import("../src/gitCache")
+            const cacheRoot = join(root, "cache")
+            const main = { tool: "argo", revision: "main" } as const
+            const cache = new refusing.GitCache(cacheRoot, clock)
+            cache.lookup(url, main)
+            await cache.fetchPending()
+            expect(cache.lookup(url, main).kind).toBe("failed")
+            now += GIT_LOCK_RETRY_DELAY_MS
+            const restarted = new refusing.GitCache(cacheRoot, clock)
+            expect(restarted.lookup(url, main).kind).toBe("pending")
+        } finally {
+            vi.doUnmock("../src/move")
+            vi.resetModules()
+        }
+    })
+
     describe("with a git that leaves the HEAD of a mirror as cloned", () => {
         // git 2.50 moves HEAD of a mirror on fetch. git 2.47 leaves it as cloned.
         beforeEach(() => {

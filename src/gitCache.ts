@@ -7,8 +7,9 @@ import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { isInside } from "./paths"
 import { clock, durationSince, type Log, SILENT } from "./log"
-import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
-import { ProgramMissingError, ProgramTimeoutError, runProgram } from "./process"
+import { writeIntoPlace } from "./diskCache"
+import { removeTree } from "./move"
+import { ProgramError, ProgramMissingError, ProgramTimeoutError, runProgram } from "./process"
 import { messageOf } from "./text"
 import {
     differsFromCheckout,
@@ -365,15 +366,16 @@ export class GitCache {
         log.info(`${cloning ? "Cloning" : "Fetching"} ${displayURL(state.url)}`)
         try {
             if (cloning) {
-                const partial = partialPath(mirror)
-                await mkdir(join(mirror, ".."), { recursive: true })
-                await dropStalePartials(join(mirror, ".."))
-                await removeTree(partial)
-                await git(
-                    ["clone", "--mirror", "--quiet", "--", state.url, partial],
-                    GIT_NETWORK_TIMEOUT_MS
+                await writeIntoPlace(
+                    mirror,
+                    async (partial) => {
+                        await git(
+                            ["clone", "--mirror", "--quiet", "--", state.url, partial],
+                            GIT_NETWORK_TIMEOUT_MS
+                        )
+                    },
+                    existsSync
                 )
-                await moveInto(partial, mirror)
             } else {
                 await this.fetch(mirror)
             }
@@ -386,8 +388,9 @@ export class GitCache {
         } catch (error) {
             if (error instanceof GitNotFoundError) throw error
             const message = `${displayURL(state.url)} did not ${verb}: ${gitReason(error)}`
-            const retryAt =
-                this.now() + (isLockClash(error) ? GIT_LOCK_RETRY_DELAY_MS : PULL_RETRY_DELAY_MS)
+            // A lock, or a move of the clone that this machine refused, says nothing about the remote.
+            const local = isLockClash(error) || !(error instanceof ProgramError)
+            const retryAt = this.now() + (local ? GIT_LOCK_RETRY_DELAY_MS : PULL_RETRY_DELAY_MS)
             state.failure = { at: this.now(), message, retryAt }
             this.forced.delete(key)
             log.warn(
@@ -447,32 +450,32 @@ export class GitCache {
      * A partial folder takes the files first, so that a failed or a parallel export leaves no half folder under the commit.
      */
     private async export(mirror: string, commitDir: string, commit: string): Promise<void> {
-        const partial = partialPath(commitDir)
         const index = `${commitDir}.${process.pid}.index`
-        await mkdir(join(commitDir, ".."), { recursive: true })
-        await dropStalePartials(join(commitDir, ".."))
-        await removeTree(partial)
-        await mkdir(partial)
         try {
-            await git(
-                [
-                    "-c",
-                    "core.autocrlf=false",
-                    "--git-dir",
-                    mirror,
-                    "--work-tree",
-                    partial,
-                    "read-tree",
-                    "-u",
-                    "--reset",
-                    commit
-                ],
-                GIT_LOCAL_TIMEOUT_MS,
-                { GIT_INDEX_FILE: index }
+            await writeIntoPlace(
+                commitDir,
+                async (partial) => {
+                    await mkdir(partial)
+                    await git(
+                        [
+                            "-c",
+                            "core.autocrlf=false",
+                            "--git-dir",
+                            mirror,
+                            "--work-tree",
+                            partial,
+                            "read-tree",
+                            "-u",
+                            "--reset",
+                            commit
+                        ],
+                        GIT_LOCAL_TIMEOUT_MS,
+                        { GIT_INDEX_FILE: index }
+                    )
+                },
+                existsSync
             )
-            await moveInto(partial, commitDir)
         } catch (error) {
-            await removeTree(partial)
             if (error instanceof GitNotFoundError) throw error
             throw new Error(`commit ${shortCommit(commit)} did not check out: ${gitReason(error)}`)
         } finally {
@@ -650,12 +653,6 @@ async function commitOf(
         if (error instanceof GitNotFoundError) throw error
         return undefined
     }
-}
-
-/** Moves a finished folder into place. A folder that another window put there first stays, since that window may read it, and the copy goes. */
-async function moveInto(partial: string, target: string): Promise<void> {
-    if (existsSync(target)) await removeTree(partial)
-    else await moveIntoPlace(partial, target)
 }
 
 /** Runs git with `GIT_ENV` and hands back its output. A missing git throws `GitNotFoundError`. */

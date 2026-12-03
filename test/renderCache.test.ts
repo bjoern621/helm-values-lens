@@ -11,6 +11,7 @@ import {
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
+import { PARTIAL_LIFETIME_MS } from "../src/move"
 import type { Release } from "../src/release"
 import { resourcesOf } from "../src/render"
 import {
@@ -163,6 +164,18 @@ describe("RenderCache", () => {
         expect(cache.get(fresh, "helm")).toBeDefined()
         expect(cache.get(unread, "helm")).toBeUndefined()
         expect(readdirSync(cacheDir)).toHaveLength(2)
+    })
+
+    it("removes the partial write that a closed window left behind", async () => {
+        const cache = new RenderCache(cacheDir)
+        mkdirSync(cacheDir, { recursive: true })
+        const left = join(cacheDir, "0123.json.4242-1.partial")
+        writeFileSync(left, "{")
+        const old = new Date(Date.now() - PARTIAL_LIFETIME_MS - 60_000)
+        utimesSync(left, old, old)
+        await cache.put(release, "helm", rendered)
+        expect(readdirSync(cacheDir)).toHaveLength(1)
+        expect(cache.get(release, "helm")).toBeDefined()
     })
 })
 
