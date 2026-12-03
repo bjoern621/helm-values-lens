@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { rmSync } from "node:fs"
 import { cp, readdir, rename, rm, stat } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -131,6 +132,19 @@ function taken(path: string, steps: MoveSteps): Promise<boolean> {
 /** Removes a file or a folder with all it holds, trying again for a while where Windows refuses it for a lock. */
 export function removeTree(path: string): Promise<void> {
     return rm(path, {
+        recursive: true,
+        force: true,
+        maxRetries: REMOVE_MAX_RETRIES,
+        retryDelay: REMOVE_RETRY_DELAY_MS
+    })
+}
+
+/**
+ * Like `removeTree`, for a removal that has to finish before the next write to that path, such as a records file.
+ * It blocks the thread while it waits for Windows to let go of a lock.
+ */
+export function removeTreeSync(path: string): void {
+    rmSync(path, {
         recursive: true,
         force: true,
         maxRetries: REMOVE_MAX_RETRIES,

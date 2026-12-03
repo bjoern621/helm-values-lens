@@ -14,6 +14,7 @@
 - A Helmfile release whose `chart` names a file, such as a chart archive, says that the reader reads no chart from a file (read the file as a chart folder and failed).
 - A kustomize `helmCharts` entry whose local chart path leads to a file pulls the chart from its `repo`, as kustomize does (read the file as a chart folder and failed).
 - An ApplicationSet with `goTemplate` reads a Go escape such as `"\x41"` in a string of an action. A string with an octal escape gives a release whose chart names that string as the reason (every ApplicationSet of the file went missing, with `Bad escaped character in JSON` in the output channel).
+- A render on Windows waits a moment where a virus scanner or the search indexer holds a file of its scratch folder open (failed with `EBUSY` or `EPERM` after helm had rendered).
 
 ## v1.19.1 (2026-12-03)
 

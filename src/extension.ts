@@ -1,4 +1,3 @@
-import { rm } from "node:fs/promises"
 import { basename, join } from "node:path"
 import * as vscode from "vscode"
 import { registerCodeActions } from "./editor/codeActions"
@@ -19,6 +18,7 @@ import { VirtualDocs } from "./editor/virtualDocs"
 import { WorkingFile } from "./editor/workingFile"
 import { cacheFolders } from "./diskCache"
 import { GitCache } from "./gitCache"
+import { removeTree } from "./move"
 import { RenderCache } from "./renderCache"
 import { RELEASE_FILE } from "./workspace"
 
@@ -31,10 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // The storage of the workspace holds the renders of an older version, which nothing reads.
     // The folder keeps its old name whatever cacheFolders names the renders.
     if (context.storageUri !== undefined)
-        void rm(join(context.storageUri.fsPath, "renders"), {
-            recursive: true,
-            force: true
-        }).catch(() => undefined)
+        void removeTree(join(context.storageUri.fsPath, "renders")).catch(() => undefined)
     const gitCache = new GitCache(caches.git)
     const indexer = new Indexer(
         state,

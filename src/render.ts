@@ -1,17 +1,10 @@
-import {
-    cpSync,
-    mkdirSync,
-    mkdtempSync,
-    readdirSync,
-    rmSync,
-    symlinkSync,
-    writeFileSync
-} from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { cp, mkdir, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { parse } from "./yaml"
 import { HelmNotFoundError } from "./helmBinary"
+import { removeTree } from "./move"
 import { isFolder } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm } from "./process"
 import { setArgument } from "./strvals"
@@ -192,7 +185,7 @@ export async function renderRelease(
                 : message.replaceAll(call.linked.to, call.linked.from)
         )
     } finally {
-        rmSync(scratch, { recursive: true, force: true })
+        await removeTree(scratch)
     }
 }
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
 import { mkdir, readdir, stat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { sha256 } from "./hash"
@@ -10,6 +10,7 @@ import {
     PARTIAL_SUFFIX,
     partialPath,
     removeTree,
+    removeTreeSync,
     TargetTakenError
 } from "./move"
 
@@ -242,7 +243,7 @@ export class FolderRecords<T> {
     clear(dir: string): void {
         for (const path of [...this.records.keys()])
             if (dirname(path) === dir) this.records.delete(path)
-        rmSync(join(dir, this.fileName), { force: true })
+        removeTreeSync(join(dir, this.fileName))
     }
 
     /** Replaces each record of the folder `dir` with what `change` returns for it. */

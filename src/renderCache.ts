@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, rmSync, statSync } from "node:fs"
+import { readFileSync, realpathSync, statSync } from "node:fs"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { pruneUnread, readJson, touch, writeIntoPlace } from "./diskCache"
@@ -6,6 +6,7 @@ import { sha256 } from "./hash"
 import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
+import { removeTreeSync } from "./move"
 import { mtimeOf, treeStamp } from "./paths"
 import { programPath } from "./process"
 import type { Release } from "./release"
@@ -110,7 +111,7 @@ export class RenderCache {
     /** Deletes `file` once no release of this window uses it. */
     private dropUnused(file: string): void {
         for (const used of this.files.values()) if (used === file) return
-        rmSync(file, { force: true })
+        removeTreeSync(file)
     }
 
     /**

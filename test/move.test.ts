@@ -20,6 +20,8 @@ import {
     moveIntoPlace,
     type MoveSteps,
     PARTIAL_LIFETIME_MS,
+    removeTree,
+    removeTreeSync,
     TargetTakenError
 } from "../src/move"
 
@@ -140,5 +142,19 @@ describe("dropStalePartials", () => {
         }
         await dropStalePartials(dir, now)
         expect(readdirSync(dir).sort()).toEqual(["web", "web.2.partial"])
+    })
+})
+
+describe("removeTree", () => {
+    it("removes a file, a folder with all it holds and nothing where the path leads nowhere", async () => {
+        const file = join(from, "Chart.yaml")
+        removeTreeSync(file)
+        expect(existsSync(file)).toBe(false)
+        mkdirSync(join(from, "templates"))
+        writeFileSync(join(from, "templates", "web.yaml"), "kind: Service\n")
+        removeTreeSync(from)
+        expect(existsSync(from)).toBe(false)
+        removeTreeSync(from)
+        await removeTree(from)
     })
 })
