@@ -27,7 +27,7 @@ import {
 import { isPlainMap, mergeMaps, valueAt } from "../coalesce"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
-import { goJson, isEmpty } from "./goTemplate"
+import { goJson, goString, isEmpty } from "./goTemplate"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import {
@@ -1405,7 +1405,10 @@ function tokenize(source: string): Token[] {
         if ((match = /^(:=|[|(),=])/.exec(rest)) !== null) {
             tokens.push({ kind: "punct", text: match[0] as ":=" })
         } else if ((match = /^"(?:[^"\\]|\\.)*"/.exec(rest)) !== null) {
-            tokens.push({ kind: "literal", value: JSON.parse(match[0]) as string })
+            const value = goString(match[0])
+            if (value === undefined)
+                throw new Unevaluable(`the reader does not read the string ${match[0]}`)
+            tokens.push({ kind: "literal", value })
         } else if ((match = /^`[^`]*`/.exec(rest)) !== null) {
             tokens.push({ kind: "literal", value: match[0].slice(1, -1) })
         } else if ((match = /^-?\d+(?:\.\d+)?(?![\w.])/.exec(rest)) !== null) {

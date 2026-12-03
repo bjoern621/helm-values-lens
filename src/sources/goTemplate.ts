@@ -196,7 +196,9 @@ function tokenize(source: string): Token[] {
             tokens.push({ kind: rest[0] === "|" ? "pipe" : rest[0] === "(" ? "open" : "close" })
             index++
         } else if ((match = /^"(?:[^"\\\n]|\\.)*"/.exec(rest)) !== null) {
-            tokens.push({ kind: "literal", value: goString(match[0]) })
+            const value = goString(match[0])
+            if (value === undefined) throw new Unrenderable()
+            tokens.push({ kind: "literal", value })
             index += match[0].length
         } else if ((match = /^`[^`]*`/.exec(rest)) !== null) {
             tokens.push({ kind: "literal", value: match[0].slice(1, -1) })
@@ -226,8 +228,8 @@ function tokenize(source: string): Token[] {
     return tokens
 }
 
-/** The text of a Go string literal with its escapes. An octal escape leaves the action unread. */
-function goString(literal: string): string {
+/** The text of a Go string literal, quotes included, with its escapes read. Undefined for an octal escape, which the reader leaves unread, and for a literal that Go refuses. */
+export function goString(literal: string): string | undefined {
     const json = literal.replace(/\\(x[\da-fA-F]{2}|[\s\S])/g, (all, escape: string) => {
         if (escape === "a") return "\\u0007"
         if (escape === "v") return "\\u000b"
@@ -238,7 +240,7 @@ function goString(literal: string): string {
     try {
         return JSON.parse(json) as string
     } catch {
-        throw new Unrenderable()
+        return undefined
     }
 }
 

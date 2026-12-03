@@ -13,6 +13,7 @@
 - A dependency that `charts/` holds as a link to a chart folder loads as helm loads it (got left out with its defaults and its schema).
 - A Helmfile release whose `chart` names a file, such as a chart archive, says that the reader reads no chart from a file (read the file as a chart folder and failed).
 - A kustomize `helmCharts` entry whose local chart path leads to a file pulls the chart from its `repo`, as kustomize does (read the file as a chart folder and failed).
+- An ApplicationSet with `goTemplate` reads a Go escape such as `"\x41"` in a string of an action. A string with an octal escape gives a release whose chart names that string as the reason (every ApplicationSet of the file went missing, with `Bad escaped character in JSON` in the output channel).
 
 ## v1.19.1 (2026-12-03)
 

@@ -1030,6 +1030,23 @@ ${template(expression.replaceAll('"', '\\"'), "charts/app")}`).releases[0]?.name
             '{"a":"x\\u2028y"}'
         )
     })
+
+    it("reads the escapes of a Go string literal that JSON lacks", () => {
+        expect(name('{{ "\\\\x41" }}', "{ env: dev }")).toBe("A")
+    })
+
+    it("gives a release with an unresolved chart where a string holds an octal escape", () => {
+        const reading = readText(`${header}  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - name: one
+${template("{{ .name }}", 'charts/{{ \\"\\\\101\\" }}')}`)
+        expect(reading.releases[0]?.chart).toMatchObject({
+            kind: "unresolved",
+            reason: expect.stringContaining('the reader does not read the string "\\101"')
+        })
+    })
 })
 
 describe("YAML that Argo CD reads with go-yaml v2", () => {
