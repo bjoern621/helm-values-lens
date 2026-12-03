@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
-import { chartNameLine, readChartFile } from "../src/chartFile"
+import { chartNameLine, holdsChart, readChartFile } from "../src/chartFile"
+import { holdsKustomization } from "../src/kustomization"
+import { pathFrom } from "../src/paths"
 import { errorLines, FileError } from "../src/text"
 import { indexWorkspace } from "../src/workspace"
 
@@ -83,7 +85,7 @@ describe("the reader of a Chart.yaml", () => {
             thrown = error
         }
         expect(thrown).toBeInstanceOf(FileError)
-        expect(errorLines(thrown, (fsPath) => relative(workspace!, fsPath)).headline).toBe(
+        expect(errorLines(thrown, (fsPath) => pathFrom(workspace!, fsPath)).headline).toBe(
             "missing/Chart.yaml does not exist"
         )
     })
@@ -92,5 +94,30 @@ describe("the reader of a Chart.yaml", () => {
         const dir = chartWith('# A chart\napiVersion: v2\n"name": web\n')
         expect(chartNameLine(join(dir, "Chart.yaml"))).toBe(2)
         expect(chartNameLine(join(dir, "missing.yaml"))).toBe(0)
+    })
+})
+
+describe("a folder that holds a chart", () => {
+    it("holds one where its Chart.yaml leads to a file", () => {
+        workspace = mkdtempSync(join(tmpdir(), "chart-file-test-"))
+        writeFileSync(join(workspace, "Chart.yaml"), "name: web\n")
+        expect(holdsChart(workspace)).toBe(true)
+    })
+
+    it("holds none where its Chart.yaml leads to a folder or does not exist", () => {
+        workspace = mkdtempSync(join(tmpdir(), "chart-file-test-"))
+        mkdirSync(join(workspace, "folder", "Chart.yaml"), { recursive: true })
+        expect(holdsChart(join(workspace, "folder"))).toBe(false)
+        expect(holdsChart(join(workspace, "gone"))).toBe(false)
+    })
+
+    it("holds a kustomization under each name that kustomize reads, as a file alone", () => {
+        workspace = mkdtempSync(join(tmpdir(), "chart-file-test-"))
+        for (const name of ["kustomization.yaml", "kustomization.yml", "Kustomization"]) {
+            mkdirSync(join(workspace, name, name), { recursive: true })
+            writeFileSync(join(workspace, name, name, name), "")
+            expect(holdsKustomization(join(workspace, name, name))).toBe(true)
+            expect(holdsKustomization(join(workspace, name))).toBe(false)
+        }
     })
 })

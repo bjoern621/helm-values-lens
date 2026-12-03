@@ -1,3 +1,4 @@
+import { CHART_FILE } from "../chartFile"
 import { basename, dirname, join, sep } from "node:path"
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
@@ -196,7 +197,7 @@ async function addRelease(state: LensState): Promise<void> {
     const ownValues = join(chartDir, "values.yaml")
     const files = index.files
         .filter((fsPath) => /\.ya?ml$/.test(fsPath) && !sameFile(fsPath, ownValues))
-        .filter((fsPath) => basename(fsPath) !== "Chart.yaml")
+        .filter((fsPath) => basename(fsPath) !== CHART_FILE)
         .sort((a, b) => nearness(b, chartDir) - nearness(a, chartDir) || a.localeCompare(b))
     // A chart alone in the workspace leaves no file to pick: the release then reads the chart defaults.
     const picked =

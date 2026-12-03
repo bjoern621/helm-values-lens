@@ -25,11 +25,19 @@ export interface ChartFile {
     dependencies?: DeclaredDependency[]
 }
 
+/** The file that makes a folder a chart. */
+export const CHART_FILE = "Chart.yaml"
+
+/** Whether the folder `dir` holds a chart. False where its `Chart.yaml` leads to a folder or does not exist. */
+export function holdsChart(dir: string): boolean {
+    return isFile(join(dir, CHART_FILE))
+}
+
 /** The files that pin the dependencies of a chart, in the order that helm loads them, so that the last one present wins. */
 export const LOCK_FILES = ["Chart.lock", "requirements.lock"]
 
 /** The files of a chart that list or pin its dependencies, which `helm dependency build` reads. */
-export const DEPENDENCY_FILES = ["Chart.yaml", "requirements.yaml", ...LOCK_FILES]
+export const DEPENDENCY_FILES = [CHART_FILE, "requirements.yaml", ...LOCK_FILES]
 
 /**
  * Reads the Chart.yaml in `dir` as helm reads it, with its `<<` keys merged.
@@ -39,7 +47,7 @@ export const DEPENDENCY_FILES = ["Chart.yaml", "requirements.yaml", ...LOCK_FILE
  * With `partial`, it returns the fields that parse in its place, so that a chart keeps its name while the user types in its Chart.yaml.
  */
 export function readChartFile(dir: string, { partial = false } = {}): ChartFile {
-    const chart = chartFields(join(dir, "Chart.yaml"), partial)
+    const chart = chartFields(join(dir, CHART_FILE), partial)
     const requirements = join(dir, "requirements.yaml")
     return isFile(requirements) ? { ...chart, ...chartFields(requirements, partial) } : chart
 }

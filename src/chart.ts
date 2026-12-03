@@ -16,6 +16,7 @@ import {
     type ChartFile,
     type DeclaredDependency,
     DEPENDENCY_FILES,
+    holdsChart,
     LOCK_FILES,
     readChartFile
 } from "./chartFile"
@@ -176,7 +177,7 @@ export async function chartDir(
         return rangeChartDir(ref, cacheDir, helmPath, log, onDownload)
     const target = versionFolder(cacheDir, ref)
     const chartFolder = join(target, ref.chart)
-    if (existsSync(join(chartFolder, "Chart.yaml"))) return chartFolder
+    if (holdsChart(chartFolder)) return chartFolder
     const failed = failedPulls.get(target)
     if (backedOff(failed)) throw new Error(retryText(failed!))
     await shared(pulls, target, () =>
@@ -245,12 +246,12 @@ function versionFolder(cacheDir: string, ref: RepositoryChart): string {
 /** The folder of a downloaded version of a chart, or undefined where that version has no download. */
 function downloadedChart(cacheDir: string, ref: RepositoryChart): string | undefined {
     const folder = versionFolder(cacheDir, ref)
-    return holdsChart(ref.chart)(folder) ? join(folder, ref.chart) : undefined
+    return holdsDownloadOf(ref.chart)(folder) ? join(folder, ref.chart) : undefined
 }
 
 /** Tells whether a download folder holds the whole chart `chart`, which helm unpacks into a folder of that name. */
-function holdsChart(chart: string): (folder: string) => boolean {
-    return (folder) => existsSync(join(folder, chart, "Chart.yaml"))
+function holdsDownloadOf(chart: string): (folder: string) => boolean {
+    return (folder) => holdsChart(join(folder, chart))
 }
 
 /**
@@ -266,7 +267,7 @@ async function pullVersion(
     await writeIntoPlace(
         target,
         (partial) => pullChart(ref, partial, helmPath),
-        holdsChart(ref.chart)
+        holdsDownloadOf(ref.chart)
     )
     return target
 }
@@ -289,7 +290,7 @@ async function pullRange(ref: RepositoryChart, target: string, helmPath: string)
     await placeInto(
         partial,
         versionFolder(dirname(target), { ...ref, version }),
-        holdsChart(ref.chart)
+        holdsDownloadOf(ref.chart)
     )
     return version
 }
@@ -376,7 +377,7 @@ async function adoptRangeDownload(
     target: string
 ): Promise<void> {
     const old = versionFolder(cacheDir, ref)
-    if (!existsSync(join(old, ref.chart, "Chart.yaml"))) return
+    if (!holdsChart(join(old, ref.chart))) return
     const version = String(readChartFile(join(old, ref.chart)).version ?? "")
     if (!EXACT_VERSION.test(version)) return
     try {
@@ -396,7 +397,7 @@ async function moveToVersionFolder(
     cacheDir: string,
     ref: RepositoryChart
 ): Promise<void> {
-    await placeInto(download, versionFolder(cacheDir, ref), holdsChart(ref.chart))
+    await placeInto(download, versionFolder(cacheDir, ref), holdsDownloadOf(ref.chart))
 }
 
 /** Runs `pull` for a chart, writing the start, the duration and a failure to `log` and keeping a failure on disk under `target`. */
@@ -711,7 +712,7 @@ async function chartsIn(chartsDir: string, cacheDir: string): Promise<PackedChar
             : item.name.endsWith(".tgz")
               ? await unpackedDependency(entry, cacheDir)
               : undefined
-        if (dir === undefined || !existsSync(join(dir, "Chart.yaml"))) continue
+        if (dir === undefined || !holdsChart(dir)) continue
         charts.push({ dir, name: String(readChartFile(dir).name ?? item.name), entry })
     }
     return charts
@@ -803,7 +804,7 @@ export async function buildDependencies(
     const sources = declared
         .map((dependency) => localRepository(dir, dependency.repository))
         .filter((source): source is string => source !== undefined)
-        .filter((source) => existsSync(join(source, "Chart.yaml")))
+        .filter(holdsChart)
     const lock = LOCK_FILES.map((file) => join(dir, file))
         .filter(isFile)
         .map((path) => readFileSync(path, "utf8"))
@@ -977,7 +978,7 @@ function leadingUps(path: string): number {
  * A folder without a Chart.yaml stays out, since a path such as `../..` would copy a whole checkout. Helm then names the missing chart.
  */
 async function copyLocalDependency(source: string, mirror: string, partial: string): Promise<void> {
-    if (!existsSync(join(source, "Chart.yaml")) || !isInside(mirror, partial)) return
+    if (!holdsChart(source) || !isInside(mirror, partial)) return
     await cp(source, mirror, {
         recursive: true,
         dereference: true,

@@ -10,7 +10,7 @@ import {
 } from "./argo"
 import { buildDependencies, chartDir, loadChart, localRepository, type OnDownload } from "./chart"
 import type { LoadedChart } from "./chart"
-import { type ChartFile, chartNameLine, readChartFile } from "./chartFile"
+import { CHART_FILE, type ChartFile, chartNameLine, readChartFile } from "./chartFile"
 import { cacheFolders } from "./diskCache"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle, type WorkspacePath } from "./hints"
@@ -146,7 +146,7 @@ function* walkSteps(
         index.dirs.push(dir)
         const entries = yield dir
         if (entries === undefined) return
-        const isChart = entries.some((entry) => entry.isFile() && entry.name === "Chart.yaml")
+        const isChart = entries.some((entry) => entry.isFile() && entry.name === CHART_FILE)
         if (isChart)
             index.charts.push(
                 workspaceChart(
@@ -503,7 +503,7 @@ function configuredReleases(
             setting: {
                 file: entry.resolved === undefined ? settingsFile : entry.resolved.settingsFile
             },
-            appFile: join(chartDir, "Chart.yaml"),
+            appFile: join(chartDir, CHART_FILE),
             appLine: 0,
             releaseName: entry.releaseName ?? entry.name,
             namespace: entry.namespace,
@@ -555,7 +555,7 @@ function chartReleases(
             usedNames.has(chart.name)
         )
             continue
-        const chartFile = join(chart.dir, "Chart.yaml")
+        const chartFile = join(chart.dir, CHART_FILE)
         releases.push({
             id: `${chartFile}:defaults`,
             name: chart.name,

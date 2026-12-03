@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs"
 import { basename, join, normalize, resolve } from "node:path"
 import {
     isMap,
@@ -12,7 +11,8 @@ import {
 } from "./yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
 import type { CheckoutHead } from "./gitHead"
-import { KUSTOMIZATION_NAMES } from "./kustomization"
+import { holdsChart } from "./chartFile"
+import { holdsKustomization } from "./kustomization"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
 import { addNote, blockOffset, mapAt, scalarAt, stringAt } from "./sources/yamlNodes"
@@ -239,10 +239,7 @@ export function isChartFolder(source: YAMLMap, checkoutOf: CheckoutOf): boolean 
     const checkout = checkoutOf(String(scalarAt(source, "repoURL") ?? ""), argoRevision(source))
     if (checkout === undefined) return false
     const dir = resolve(checkout, String(path))
-    return (
-        existsSync(join(dir, "Chart.yaml")) &&
-        !KUSTOMIZATION_NAMES.some((name) => existsSync(join(dir, name)))
-    )
+    return holdsChart(dir) && !holdsKustomization(dir)
 }
 
 /**

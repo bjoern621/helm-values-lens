@@ -1,3 +1,4 @@
+import { CHART_FILE } from "./chartFile"
 import { join } from "node:path"
 import type { Layer, Setting } from "./coalesce"
 import { sameValue, valueAt } from "./coalesce"
@@ -174,7 +175,7 @@ export function releaseMarkdown(
     const { chart } = release
     const lines = [
         `**${markdownText(releaseTitle(release.spec))}** · ${release.spec.origin}`,
-        `$(package) Chart [${markdownText(`${chart.name} ${chart.version}`)}](${fileLink(join(chart.dir, "Chart.yaml"))})`
+        `$(package) Chart [${markdownText(`${chart.name} ${chart.version}`)}](${fileLink(join(chart.dir, CHART_FILE))})`
     ]
     release.trace.layers.forEach((layer, layerIndex) => {
         if (layerIndex < release.firstUserLayer - 1) return
