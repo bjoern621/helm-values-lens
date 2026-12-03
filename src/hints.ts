@@ -100,7 +100,7 @@ function placed(
  * A setting that a later layer overrides, replaces or deletes names that layer and the final value.
  * A user setting equal to the chart default says so.
  * A key without a default in the chart and without a template that reads it gets flagged.
- * Several releases reading one file each prefix their hints with their name.
+ * Several releases reading one file each prefix their hints with their title, which tells releases of one name apart.
  * A file that feeds several layers of one release, such as the chart's `values.yaml` listed again under `valueFiles`, gets the hints of its last layer.
  */
 export function valueHints(
