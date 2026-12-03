@@ -11,6 +11,7 @@ import { DIAGNOSTIC_SOURCE, SETTINGS_SECTION } from "./editor/config"
 import { Diagnostics } from "./editor/diagnostics"
 import { Indexer } from "./editor/indexer"
 import { CHART_FILES, WATCHED_FILES } from "./editor/refresh"
+import { ProblemsStatus } from "./editor/problemsStatus"
 import { LensState } from "./editor/state"
 import { StatusBar } from "./editor/statusBar"
 import { registerValueViews } from "./editor/valueViews"
@@ -44,6 +45,7 @@ export function activate(context: vscode.ExtensionContext): void {
         docs,
         workingFile,
         new StatusBar(state, workingFile),
+        new ProblemsStatus(state, output),
         new Diagnostics(state),
         ...registerValueViews(state),
         registerCodeActions(state),

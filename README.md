@@ -65,6 +65,12 @@ Click the code lens above each Application, Helmfile release, HelmRelease or kus
 One values file often feeds staging and production.
 Click the release in the status bar to pick the one whose values the hints show.
 
+## See what did not load
+
+A warning icon with a count in the status bar sums up the releases that could not load their chart or render, and the problems of the releases and their files.
+Its tooltip lists them by kind.
+A click opens the Problems panel.
+
 ## Install
 
 Search for Helm Values Lens in the Extensions view or run:

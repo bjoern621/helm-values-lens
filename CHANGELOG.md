@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- A warning icon with a count in the status bar sums up the releases that could not load their chart or render, and the problems of the releases and their files.
+  Its tooltip lists them by kind, such as `api: chart download refused` under "2 releases could not load the chart", whichever file the editor holds.
+  A click opens the Problems panel (showed them in the Problems panel and the output alone).
+
 ## v1.15.0 (2026-12-01)
 
 ### Added
