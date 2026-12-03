@@ -24,13 +24,21 @@ export interface ParsedValues {
     errors: string[]
 }
 
-/** Joins a path to one map key. Segments may hold dots, so they get joined with a character that YAML keys rarely hold. */
+/** Segments may hold dots, so `pathKey` joins them with a character that YAML keys rarely hold. */
+const PATH_KEY_SEPARATOR = "\u0000"
+
+/** Joins a path to one map key. */
 export function pathKey(path: ValuePath): string {
-    return path.join("\u0000")
+    return path.join(PATH_KEY_SEPARATOR)
 }
 
 export function splitPathKey(key: string): string[] {
-    return key === "" ? [] : key.split("\u0000")
+    return key === "" ? [] : key.split(PATH_KEY_SEPARATOR)
+}
+
+/** Whether the path of `key` lies inside the path of `parent`. False for `parent` itself. */
+export function isKeyBelow(key: string, parent: string): boolean {
+    return key.startsWith(parent + PATH_KEY_SEPARATOR)
 }
 
 export function samePath(a: ValuePath, b: ValuePath): boolean {

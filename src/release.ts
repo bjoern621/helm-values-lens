@@ -6,7 +6,14 @@ import { parametersData } from "./strvals"
 import { coalesce, isPlainMap, type Layer, mergeMaps, type Trace, valueAt } from "./coalesce"
 import { filesUnder, isFile, isFolder } from "./paths"
 import { type SchemaError, schemaErrors, type SchemaField, schemaField, schemaKeys } from "./schema"
-import { parseValues, pathKey, splitPathKey, startsWith, type ValuePath } from "./yamlPaths"
+import {
+    isKeyBelow,
+    parseValues,
+    pathKey,
+    splitPathKey,
+    startsWith,
+    type ValuePath
+} from "./yamlPaths"
 
 /** A release with its layers merged. */
 export interface Release {
@@ -322,8 +329,7 @@ export function knownKeys(release: Release, parent: ValuePath): Map<string, Know
 }
 
 function readsBelow(readPaths: Set<string>, key: string): boolean {
-    const prefix = key + "\u0000"
-    for (const read of readPaths) if (read.startsWith(prefix)) return true
+    for (const read of readPaths) if (isKeyBelow(read, key)) return true
     return false
 }
 

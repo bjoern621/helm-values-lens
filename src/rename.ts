@@ -6,6 +6,7 @@ import { type Place, templateDirs } from "./navigation"
 import { type ReadText, type Release, templateFiles } from "./release"
 import { schemaField } from "./schema"
 import {
+    isKeyBelow,
     pathKey,
     type Position,
     samePath,
@@ -333,8 +334,7 @@ function usesPath(release: Release, path: ValuePath): boolean {
     if (path.length === 1 && path[0] === "global") return true
     if (release.trace.layers.some((layer) => valueAt(layer.data, path) !== undefined)) return true
     const key = pathKey(path)
-    if ([...release.readPaths].some((read) => read === key || read.startsWith(key + "\u0000")))
-        return true
+    if ([...release.readPaths].some((read) => read === key || isKeyBelow(read, key))) return true
     return schemaField(release.chart.schemas, path) !== undefined
 }
 

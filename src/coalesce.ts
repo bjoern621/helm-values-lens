@@ -1,4 +1,11 @@
-import { type KeySite, type Offset, pathKey, splitPathKey, type ValuePath } from "./yamlPaths"
+import {
+    isKeyBelow,
+    type KeySite,
+    type Offset,
+    pathKey,
+    splitPathKey,
+    type ValuePath
+} from "./yamlPaths"
 
 export type LayerKind = "chart" | "subchart" | "file" | "inline" | "object" | "parameters"
 
@@ -97,9 +104,8 @@ function record(settings: Map<string, Setting[]>, key: string, layerIndex: numbe
 
 /** Drops the origins inside `key` and gives `key` itself the layer that sets it, if any. */
 function replaceSubtree(origin: Map<string, number>, key: string, layerIndex: number | undefined) {
-    const prefix = key + "\u0000"
     for (const known of origin.keys()) {
-        if (known === key || known.startsWith(prefix)) origin.delete(known)
+        if (known === key || isKeyBelow(known, key)) origin.delete(known)
     }
     if (layerIndex !== undefined) origin.set(key, layerIndex)
 }
