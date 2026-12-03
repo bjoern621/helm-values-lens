@@ -75,25 +75,6 @@ The extension resolves each range again once a day and on `Reload Releases`.
 Where the repository gives no answer, the release keeps the version that the range resolved to before.
 The hover names the version in its chart line.
 
-A chart from a private repository downloads with the credentials that you gave helm.
-For a Helm repository over HTTP, add it to helm with your user name and type the password at the prompt:
-
-```sh
-helm repo add example https://charts.example.com --username <user>
-```
-
-The extension then pulls each chart of that repository as `example/<chart>`, with the credentials and TLS files of the entry.
-Before each download, it refreshes the index of the entry as `helm repo update example` does.
-It reads the entries from the file that `helm env HELM_REPOSITORY_CONFIG` names.
-For an OCI registry, sign in once:
-
-```sh
-helm registry login registry.example.com
-```
-
-A download that the server refuses names the command for its repository or registry.
-After the command, run `Reload Releases` to download again.
-
 One values file often feeds several releases, such as one chart deployed to staging and production.
 The status bar names the release whose values the hints show, with the number of releases that read the file.
 To pick another release or all of them, click it or run `Helm Values Lens: Select Release for Hints`.
@@ -118,6 +99,73 @@ The commands, under `Helm Values Lens:` in the command palette:
 
 The trace of a release lists each value with the layers that set it.
 To print the trace of each release without VS Code, run `npm run trace -- <folder> [release]`.
+
+### Give helm access to your charts
+
+A chart outside the workspace downloads with `helm pull`, with the repositories and credentials that you gave helm.
+A download that the server refuses names the command for its repository or registry, in the problem on the release and in the status bar tooltip.
+After the command, run `Reload Releases` to download again.
+
+For a Helm repository that asks for a sign-in, add it to helm with your user name and type the password at the prompt:
+
+```sh
+helm repo add example https://charts.example.com --username <user>
+```
+
+To pass a token from a variable, read the password from stdin:
+
+```sh
+echo "$CHARTS_TOKEN" | helm repo add example https://charts.example.com --username <user> --password-stdin
+```
+
+The extension then pulls each chart of that repository as `example/<chart>`, with the credentials and TLS files of the entry.
+Before each download, it refreshes the index of the entry as `helm repo update example` does.
+It reads the entries from the file that `helm env HELM_REPOSITORY_CONFIG` names.
+For an entry that helm already lists without credentials, add `--force-update` to replace it.
+
+For an OCI registry, sign in once:
+
+```sh
+helm registry login registry.example.com --username <user>
+```
+
+A cloud registry takes a token from its own CLI:
+
+```sh
+# GitHub Container Registry, with a personal access token that may read packages
+echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username <user> --password-stdin
+
+# Amazon ECR, whose token expires after 12 hours
+aws ecr get-login-password --region eu-central-1 \
+  | helm registry login 123456789012.dkr.ecr.eu-central-1.amazonaws.com --username AWS --password-stdin
+
+# Google Artifact Registry, whose token expires after an hour
+gcloud auth print-access-token \
+  | helm registry login europe-west3-docker.pkg.dev --username oauth2accesstoken --password-stdin
+
+# Azure Container Registry
+az acr login --name example --expose-token --output tsv --query accessToken \
+  | helm registry login example.azurecr.io --username 00000000-0000-0000-0000-000000000000 --password-stdin
+```
+
+Once a token expires, the registry refuses the download: sign in again, then run `Reload Releases`.
+
+A repository whose certificate comes from your own certificate authority needs that authority:
+
+- For a Helm repository, add it to the entry: `helm repo add example https://charts.example.com --ca-file ca.crt`.
+- For an OCI registry, add it to the trust store of your system, since the extension pulls with no `--ca-file`.
+
+A chart in the workspace whose `Chart.yaml` lists dependencies needs them in its `charts/` folder.
+Without them, `helm template` stops with `found in Chart.yaml, but missing in charts/ directory`.
+The hints then lack the defaults of the dependencies.
+Download them once, after `helm repo add` for each private repository that they come from:
+
+```sh
+helm dependency build charts/web
+```
+
+A chart that an Argo CD Application or a Flux GitRepository takes from a Git repository loads from the checkout of that repository in the workspace, without helm.
+Open the checkout in the workspace, or map its URL to a folder in `helmValuesLens.repositories`.
 
 ## How it orders the layers
 

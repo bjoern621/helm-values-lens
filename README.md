@@ -81,7 +81,24 @@ code --install-extension bjoern621.helm-values-lens
 
 To download remote charts and render manifests, put `helm` on your `PATH` or set its path in `helmValuesLens.helmPath`.
 The hints of a chart in your workspace work without it.
-A chart from a private repository downloads with the credentials that `helm repo add` or `helm registry login` gave helm.
+
+## Give helm access to your charts
+
+A chart from a private repository or registry downloads with the credentials that you gave helm.
+Run the command for each once, then `Helm Values Lens: Reload Releases`:
+
+```sh
+# Helm repository
+helm repo add example https://charts.example.com --username <user>
+
+# OCI registry
+helm registry login registry.example.com --username <user>
+
+# Chart in the workspace with dependencies in its Chart.yaml
+helm dependency build charts/web
+```
+
+The [reference](docs/reference.md#give-helm-access-to-your-charts) shows tokens, cloud registries and your own certificate authority.
 
 ## Where it works
 
