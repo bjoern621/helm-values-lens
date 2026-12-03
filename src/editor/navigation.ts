@@ -13,6 +13,7 @@ import { DOCUMENT_SELECTOR } from "./config"
 import type { LensState } from "./state"
 import { everyTargetUnderCursor, targetsUnderCursor } from "./valueViews"
 import { sameFile } from "../paths"
+import type { Position } from "../yamlPaths"
 
 /**
  * Lets the user jump from a key or a `.Values` read to where its value comes from (F12) and to every place that sets or reads it (Shift+F12).
@@ -92,6 +93,6 @@ function locations(places: readonly Place[]): vscode.Location[] {
     return unique.map((place) => new vscode.Location(vscode.Uri.file(place.fsPath), rangeOf(place)))
 }
 
-export function rangeOf(place: Place): vscode.Range {
-    return new vscode.Range(place.start.line, place.start.column, place.end.line, place.end.column)
+export function rangeOf({ start, end }: { start: Position; end: Position }): vscode.Range {
+    return new vscode.Range(start.line, start.column, end.line, end.column)
 }

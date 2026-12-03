@@ -1,6 +1,7 @@
 import * as vscode from "vscode"
 import { resolvedReleases, resolvedRepositories, type SettingBases } from "../settingPaths"
 import type { ConfiguredRelease } from "../workspace"
+import { localFolders } from "./folders"
 
 export const SETTINGS_SECTION = "helmValuesLens"
 export const DIAGNOSTIC_SOURCE = "Helm Values Lens"
@@ -73,9 +74,10 @@ export function readSettings(): Settings {
 export function settingBases(): SettingBases {
     const file = vscode.workspace.workspaceFile
     return {
-        folders: (vscode.workspace.workspaceFolders ?? [])
-            .filter((folder) => folder.uri.scheme === "file")
-            .map((folder) => ({ name: folder.name, fsPath: folder.uri.fsPath })),
+        folders: localFolders().map((folder) => ({
+            name: folder.name,
+            fsPath: folder.uri.fsPath
+        })),
         workspaceFile: file?.scheme === "file" ? file.fsPath : undefined
     }
 }

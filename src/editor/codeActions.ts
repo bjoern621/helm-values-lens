@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs"
 import * as vscode from "vscode"
 import { workspacePath } from "./folders"
+import { editorTextIfFile } from "./indexer"
 import { valueAt } from "../coalesce"
 import {
     documentEdits,
@@ -19,11 +19,11 @@ import {
     type ValuesRegion
 } from "../quickFixes"
 import { countOf } from "../text"
+import { positionsOf } from "../yaml"
 import { dottedPath } from "../yamlPaths"
 import { DIAGNOSTIC_SOURCE, DOCUMENT_SELECTOR } from "./config"
 import { MarkerCode } from "./diagnostics"
 import type { LensState } from "./state"
-import { sameFile } from "../paths"
 
 /** How many spellings a rename offers for an unknown key. */
 const RENAMES_OFFERED = 3
@@ -120,7 +120,7 @@ function codeActions(
                 for (const target of moveTargets(use, state.releases)
                     .filter((target) => !cached(target))
                     .slice(0, MOVES_OFFERED)) {
-                    const targetText = textOf(target)
+                    const targetText = editorTextIfFile(target)
                     const insertion =
                         targetText === undefined
                             ? undefined
@@ -131,9 +131,10 @@ function codeActions(
                         inRegion(removeKeysEdits(region.text, [path]))
                     )
                     if (fix === undefined) continue
+                    const { line, column } = positionsOf(targetText!)(insertion.start)
                     fix.edit!.insert(
                         vscode.Uri.file(target),
-                        positionIn(targetText!, insertion.start),
+                        new vscode.Position(line, column),
                         insertion.text
                     )
                     fix.diagnostics = markers(MarkerCode.PartlyRead)
@@ -190,22 +191,4 @@ function regionKeys(documentText: string, groups: readonly KeyGroup[]): RegionKe
             })
     }
     return [...regions.values()]
-}
-
-/** The text of a file, from the editor where it holds unsaved changes. */
-function textOf(fsPath: string): string | undefined {
-    const open = vscode.workspace.textDocuments.find((document) =>
-        sameFile(document.uri.fsPath, fsPath)
-    )
-    if (open !== undefined) return open.getText()
-    try {
-        return readFileSync(fsPath, "utf8")
-    } catch {
-        return undefined
-    }
-}
-
-function positionIn(text: string, offset: number): vscode.Position {
-    const lines = text.slice(0, offset).split("\n")
-    return new vscode.Position(lines.length - 1, lines.at(-1)!.length)
 }

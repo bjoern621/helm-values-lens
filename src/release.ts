@@ -4,7 +4,7 @@ import type { LayerSource, ReleaseSpec } from "./argo"
 import type { Dependency, LoadedChart } from "./chart"
 import { mergeMaps, parametersData } from "./strvals"
 import { coalesce, isPlainMap, type Layer, type Trace, valueAt } from "./coalesce"
-import { filesUnder, isFolder } from "./paths"
+import { filesUnder, isFile, isFolder } from "./paths"
 import { type SchemaError, schemaErrors, type SchemaField, schemaField, schemaKeys } from "./schema"
 import { parseValues, pathKey, splitPathKey, startsWith, type ValuePath } from "./yamlPaths"
 
@@ -42,6 +42,11 @@ export const readFromDisk: ReadText = (fsPath) => {
     const text = readFileSync(fsPath, "utf8")
     diskTexts.set(fsPath, { mtimeMs, size, text })
     return text
+}
+
+/** Reads a file from disk as `readFromDisk` does. Undefined where the path leads to no file, such as a folder or nothing. */
+export function readIfFile(fsPath: string): string | undefined {
+    return isFile(fsPath) ? readFromDisk(fsPath) : undefined
 }
 
 /** Drops every text that `readFromDisk` kept, for Reload Releases. */

@@ -6,7 +6,7 @@ import { HelmNotFoundError } from "../helmBinary"
 import { releaseTitle } from "../hints"
 import { durationSince } from "../log"
 import { clearParsedTexts } from "../yaml"
-import { forgetDiskTexts, readFromDisk, type Release } from "../release"
+import { forgetDiskTexts, readFromDisk, readIfFile, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import { countOf, helmError, indented, loggedHelmError, messageOf } from "../text"
@@ -356,11 +356,19 @@ function failedRenderLine(title: string, error: unknown): string {
     return `${title}: helm template failed: ${loggedHelmError(error)}`
 }
 
-/** Reads a file from its editor where one holds it open, from the disk otherwise. */
+/** Reads a file from its editor where one holds it open, from the disk otherwise. Throws where neither holds a file at the path. */
 export function editorText(fsPath: string): string {
-    return (
-        vscode.workspace.textDocuments
-            .find((document) => sameFile(document.uri.fsPath, fsPath))
-            ?.getText() ?? readFromDisk(fsPath)
-    )
+    return openText(fsPath) ?? readFromDisk(fsPath)
+}
+
+/** Like `editorText`. Undefined where neither the editor nor the disk holds a file at the path. */
+export function editorTextIfFile(fsPath: string): string | undefined {
+    return openText(fsPath) ?? readIfFile(fsPath)
+}
+
+/** The text of the editor that holds the file open, with its unsaved changes. */
+function openText(fsPath: string): string | undefined {
+    return vscode.workspace.textDocuments
+        .find((document) => sameFile(document.uri.fsPath, fsPath))
+        ?.getText()
 }

@@ -11,6 +11,7 @@ import {
 import { agreeing, countOf, helmError, listed } from "../text"
 import { dottedPath, type Position } from "../yamlPaths"
 import { DIAGNOSTIC_SOURCE, readSettings, RELEASES_NAMED } from "./config"
+import { rangeOf } from "./navigation"
 import type { LensState } from "./state"
 import { sameFile } from "../paths"
 
@@ -67,13 +68,7 @@ export class Diagnostics implements vscode.Disposable {
             const line = span.start.line
             if (list.some((other) => other.message === message && other.range.start.line === line))
                 return
-            const range = new vscode.Range(
-                span.start.line,
-                span.start.column,
-                span.end.line,
-                span.end.column
-            )
-            const diagnostic = new vscode.Diagnostic(range, message, severity)
+            const diagnostic = new vscode.Diagnostic(rangeOf(span), message, severity)
             diagnostic.source = DIAGNOSTIC_SOURCE
             diagnostic.code = code
             list.push(diagnostic)

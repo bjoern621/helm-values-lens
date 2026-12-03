@@ -3,11 +3,16 @@ import * as vscode from "vscode"
 import type { ReleaseSpec } from "../argo"
 import { sameFile, tildePath } from "../paths"
 
-/** The folders of the workspace on the local disk. */
+/** The path of each folder that `localFolders` gives. */
 export function roots(): string[] {
-    return (vscode.workspace.workspaceFolders ?? [])
-        .filter((folder) => folder.uri.scheme === "file")
-        .map((folder) => folder.uri.fsPath)
+    return localFolders().map((folder) => folder.uri.fsPath)
+}
+
+/** The folders of the workspace on the local disk, with their names. A folder of a remote file system stays out. */
+export function localFolders(): vscode.WorkspaceFolder[] {
+    return (vscode.workspace.workspaceFolders ?? []).filter(
+        (folder) => folder.uri.scheme === "file"
+    )
 }
 
 /**
