@@ -12,7 +12,17 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
-import { freshPartial, pruneUnread, touch, writeIntoPlace } from "../src/diskCache"
+import {
+    backedOff,
+    FolderRecords,
+    freshPartial,
+    PULL_RETRY_DELAY_MS,
+    pruneUnread,
+    safeName,
+    shared,
+    touch,
+    writeIntoPlace
+} from "../src/diskCache"
 import { PARTIAL_LIFETIME_MS, partialPath } from "../src/move"
 
 const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-disk-cache-"))
@@ -137,5 +147,114 @@ describe("pruneUnread", () => {
 
     it("leaves a missing folder alone", async () => {
         await expect(pruneUnread(join(dir, "missing"), lifetime, now)).resolves.toBeUndefined()
+    })
+})
+
+describe("shared", () => {
+    it("hands callers that ask for one key at once the same run, and runs again once it settled", async () => {
+        const inFlight = new Map<string, Promise<number>>()
+        let runs = 0
+        const work = async () => ++runs
+        const [first, second] = await Promise.all([
+            shared(inFlight, "web", work),
+            shared(inFlight, "web", work)
+        ])
+        expect([first, second, inFlight.size]).toEqual([1, 1, 0])
+        expect(await shared(inFlight, "web", work)).toBe(2)
+    })
+
+    it("lets the next call run again after a run that failed", async () => {
+        const inFlight = new Map<string, Promise<string>>()
+        await expect(
+            shared(inFlight, "web", async () => {
+                throw new Error("helm pull failed")
+            })
+        ).rejects.toThrow("helm pull failed")
+        expect(await shared(inFlight, "web", async () => "pulled")).toBe("pulled")
+    })
+})
+
+describe("backedOff", () => {
+    const at = Date.now()
+
+    it("holds a failure for PULL_RETRY_DELAY_MS after its try", () => {
+        const failure = { at, message: "timeout" }
+        expect(backedOff(failure, at + PULL_RETRY_DELAY_MS - 1)).toBe(true)
+        expect(backedOff(failure, at + PULL_RETRY_DELAY_MS)).toBe(false)
+    })
+
+    it("holds a failure with retryAt until that time", () => {
+        expect(backedOff({ at, message: "locked", retryAt: at + 60_000 }, at + 60_000)).toBe(false)
+    })
+
+    it("lets a try run without a failure", () => {
+        expect(backedOff(undefined, at)).toBe(false)
+    })
+})
+
+describe("safeName", () => {
+    it("drops the scheme and replaces each run of other characters", () => {
+        expect(safeName("https://charts.example.com/stable")).toBe("charts.example.com_stable")
+    })
+
+    it("cuts a long name and keeps two long names that share a start apart", () => {
+        const start = `oci://registry.example.com/${"a".repeat(300)}`
+        const first = safeName(`${start}/web`)
+        expect(first.length).toBeLessThanOrEqual(200)
+        expect(first).not.toBe(safeName(`${start}/api`))
+    })
+})
+
+describe("FolderRecords", () => {
+    const file = join(dir, "failed-pulls.json")
+    const web = join(dir, "web_1.0.0")
+    const api = join(dir, "api_2.0.0")
+    const other = join(scratch, "other", "web_1.0.0")
+
+    beforeEach(() => rmSync(join(scratch, "other"), { recursive: true, force: true }))
+
+    it("reads the records that another window saved, and saves each change of a folder", () => {
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(file, JSON.stringify({ [web]: "saved" }))
+        const records = new FolderRecords<string>("failed-pulls.json")
+        expect(records.get(web)).toBe("saved")
+        records.set(api, "new")
+        expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ [web]: "saved", [api]: "new" })
+    })
+
+    it("keeps a record in memory over one that the file gets after the first read", () => {
+        const records = new FolderRecords<string>("failed-pulls.json")
+        records.set(web, "mine")
+        writeFileSync(file, JSON.stringify({ [web]: "theirs" }))
+        expect(records.get(web)).toBe("mine")
+    })
+
+    it("writes the records of each folder into the file of that folder alone", () => {
+        const records = new FolderRecords<string>("failed-pulls.json")
+        records.set(web, "here")
+        records.set(other, "there")
+        expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toEqual([web])
+    })
+
+    it("clears one folder and its file, and keeps the records of another folder", () => {
+        const records = new FolderRecords<string>("failed-pulls.json")
+        records.set(web, "here")
+        records.set(other, "there")
+        records.clear(dir)
+        expect([records.get(web), records.get(other), existsSync(file)]).toEqual([
+            undefined,
+            "there",
+            false
+        ])
+    })
+
+    it("replaces each record of one folder and saves them", () => {
+        const records = new FolderRecords<{ at: number }>("resolved-versions.json")
+        records.set(web, { at: 5 })
+        records.set(other, { at: 5 })
+        records.replaceEach(dir, () => ({ at: 0 }))
+        expect([records.get(web), records.get(other)]).toEqual([{ at: 0 }, { at: 5 }])
+        const again = new FolderRecords<{ at: number }>("resolved-versions.json")
+        expect(again.get(web)).toEqual({ at: 0 })
     })
 })

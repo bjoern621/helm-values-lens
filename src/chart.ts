@@ -1,12 +1,4 @@
-import {
-    existsSync,
-    mkdirSync,
-    readdirSync,
-    readFileSync,
-    rmSync,
-    statSync,
-    writeFileSync
-} from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import {
     basename,
@@ -24,7 +16,21 @@ import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
-import { freshPartial, placeInto, pruneUnread, touch, writeIntoPlace } from "./diskCache"
+import {
+    backedOff,
+    type Failure,
+    FolderRecords,
+    freshPartial,
+    placeInto,
+    PULL_RETRY_DELAY_MS,
+    pruneUnread,
+    retryAt,
+    retryText,
+    safeName,
+    shared,
+    touch,
+    writeIntoPlace
+} from "./diskCache"
 import { removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
@@ -116,22 +122,10 @@ const BUILT_STAMP = ".built"
 /** How long the check for a web page in place of a chart may take after a failed download. */
 const PAGE_CHECK_TIMEOUT_MS = 10_000
 
-/**
- * How long a failed download stays failed before the next attempt, across restarts of VS Code.
- * A registry out of reach, such as one behind a VPN, would otherwise hold every start for `PULL_TIMEOUT_MS`.
- */
-export const PULL_RETRY_DELAY_MS = 60 * 60_000
-
 const pulls = new Map<string, Promise<string>>()
-interface FailedPull {
-    at: number
-    message: string
-}
 
 /** The failed downloads by target folder, read from and written to a file in their cache folder. */
-const failedPulls = new Map<string, FailedPull>()
-/** The cache folders whose file of failed downloads got read. */
-const failuresRead = new Set<string>()
+const failedPulls = new FolderRecords<Failure>("failed-pulls.json")
 /** The time of the last `forgetFailedPulls` by cache folder. A build of dependencies with a version range from before it builds again. */
 const forgotten = new Map<string, number>()
 
@@ -150,9 +144,7 @@ interface Resolution {
 }
 
 /** The version that each range resolved to by its download folder, read from and written to a file in their cache folder. */
-const resolutions = new Map<string, Resolution>()
-/** The cache folders whose file of resolved versions got read. */
-const resolutionsRead = new Set<string>()
+const resolutions = new FolderRecords<Resolution>("resolved-versions.json")
 /** The resolutions in flight by download folder, so that releases that ask for one range at once share one download. */
 const resolving = new Map<string, Promise<string>>()
 
@@ -177,24 +169,17 @@ export async function chartDir(
     const target = versionFolder(cacheDir, ref)
     const chartFolder = join(target, ref.chart)
     if (existsSync(join(chartFolder, "Chart.yaml"))) return chartFolder
-    readFailures(cacheDir)
     const failed = failedPulls.get(target)
-    if (failed !== undefined && Date.now() - failed.at < PULL_RETRY_DELAY_MS)
-        throw new Error(
-            `${failed.message}. Last try at ${clock(failed.at)}. Reload Releases tries again.`
-        )
-    let pull = pulls.get(target)
-    if (pull === undefined) {
-        pull = loggedPull(
+    if (backedOff(failed)) throw new Error(retryText(failed!))
+    await shared(pulls, target, () =>
+        loggedPull(
             ref,
             target,
             () => pullVersion(ref, target, helmPath),
             log,
             (download) => onDownload?.(`${ref.chart} ${ref.version}`, download, false)
-        ).finally(() => pulls.delete(target))
-        pulls.set(target, pull)
-    }
-    await pull
+        )
+    )
     return chartFolder
 }
 
@@ -277,16 +262,8 @@ async function rangeChartDir(
     onDownload: OnDownload | undefined
 ): Promise<string> {
     const target = rangeFolder(cacheDir, ref)
-    readResolutions(cacheDir)
-    if (!resolutions.has(target)) {
-        let adoption = adoptions.get(target)
-        if (adoption === undefined) {
-            adoption = adoptRangeDownload(ref, cacheDir, target).finally(() =>
-                adoptions.delete(target)
-            )
-            adoptions.set(target, adoption)
-        }
-        await adoption
+    if (resolutions.get(target) === undefined) {
+        await shared(adoptions, target, () => adoptRangeDownload(ref, cacheDir, target))
     }
     const known = resolutions.get(target)
     const knownDir =
@@ -299,23 +276,15 @@ async function rangeChartDir(
         Date.now() - known.at < RANGE_REFRESH_DURATION_MS
     )
         return knownDir
-    readFailures(cacheDir)
     const failed = failedPulls.get(target)
-    if (failed !== undefined && Date.now() - failed.at < PULL_RETRY_DELAY_MS) {
+    if (backedOff(failed)) {
         if (knownDir !== undefined) return knownDir
-        throw new Error(
-            `${failed.message}. Last try at ${clock(failed.at)}. Reload Releases tries again.`
-        )
-    }
-    let resolve = resolving.get(target)
-    if (resolve === undefined) {
-        resolve = resolveRange(ref, target, helmPath, log, onDownload).finally(() =>
-            resolving.delete(target)
-        )
-        resolving.set(target, resolve)
+        throw new Error(retryText(failed!))
     }
     try {
-        return await resolve
+        return await shared(resolving, target, () =>
+            resolveRange(ref, target, helmPath, log, onDownload)
+        )
     } catch (error) {
         if (knownDir !== undefined) return knownDir
         throw error
@@ -344,7 +313,6 @@ async function resolveRange(
     )
     const cacheDir = dirname(target)
     resolutions.set(target, { version, at: Date.now() })
-    writeResolutions(cacheDir)
     log.info(
         `${ref.version === "" ? `The latest ${ref.chart}` : `${ref.chart} ${ref.version}`} resolved to ${version}`
     )
@@ -371,7 +339,6 @@ async function adoptRangeDownload(
         return
     }
     resolutions.set(target, { version, at: 0 })
-    writeResolutions(cacheDir)
 }
 
 /** The adoptions of old range downloads in flight by download folder, so that releases that ask for one range at once move it once. */
@@ -384,32 +351,6 @@ async function moveToVersionFolder(
     ref: RepositoryChart
 ): Promise<void> {
     await placeInto(download, versionFolder(cacheDir, ref), holdsChart(ref.chart))
-}
-
-function resolutionsFile(cacheDir: string): string {
-    return join(cacheDir, "resolved-versions.json")
-}
-
-function readResolutions(cacheDir: string): void {
-    if (resolutionsRead.has(cacheDir)) return
-    resolutionsRead.add(cacheDir)
-    let saved: Record<string, Resolution>
-    try {
-        saved = JSON.parse(readFileSync(resolutionsFile(cacheDir), "utf8")) as Record<
-            string,
-            Resolution
-        >
-    } catch {
-        return
-    }
-    for (const [target, resolution] of Object.entries(saved))
-        if (!resolutions.has(target)) resolutions.set(target, resolution)
-}
-
-function writeResolutions(cacheDir: string): void {
-    const own = [...resolutions].filter(([target]) => dirname(target) === cacheDir)
-    mkdirSync(cacheDir, { recursive: true })
-    writeFileSync(resolutionsFile(cacheDir), JSON.stringify(Object.fromEntries(own)))
 }
 
 /** Runs `pull` for a chart, writing the start, the duration and a failure to `log` and keeping a failure on disk under `target`. */
@@ -435,7 +376,6 @@ async function loggedDownload(
     log: Log,
     onPull: (pull: Promise<string>) => void
 ): Promise<string> {
-    const cacheDir = dirname(target)
     const started = Date.now()
     log.info(`Pulling ${name} from ${source}`)
     try {
@@ -443,7 +383,7 @@ async function loggedDownload(
         onPull(pull)
         const dir = await pull
         log.info(`Pulled ${name} in ${durationSince(started)}`)
-        if (failedPulls.delete(target)) writeFailures(cacheDir)
+        failedPulls.delete(target)
         return dir
     } catch (error) {
         const { message } = error as Error
@@ -460,7 +400,6 @@ async function loggedDownload(
             throw error
         }
         failedPulls.set(target, { at: Date.now(), message })
-        writeFailures(cacheDir)
         log.warn(
             `${message} (after ${durationSince(started)}). The next try waits until ${clock(Date.now() + PULL_RETRY_DELAY_MS)} or Reload Releases.`
         )
@@ -474,43 +413,8 @@ async function loggedDownload(
  */
 export function forgetFailedPulls(cacheDir: string): void {
     forgotten.set(cacheDir, Date.now())
-    for (const target of [...failedPulls.keys()])
-        if (dirname(target) === cacheDir) failedPulls.delete(target)
-    rmSync(failuresFile(cacheDir), { force: true })
-    readResolutions(cacheDir)
-    let stale = false
-    for (const [target, resolution] of resolutions)
-        if (dirname(target) === cacheDir) {
-            resolution.at = 0
-            stale = true
-        }
-    if (stale) writeResolutions(cacheDir)
-}
-
-function failuresFile(cacheDir: string): string {
-    return join(cacheDir, "failed-pulls.json")
-}
-
-function readFailures(cacheDir: string): void {
-    if (failuresRead.has(cacheDir)) return
-    failuresRead.add(cacheDir)
-    let saved: Record<string, FailedPull>
-    try {
-        saved = JSON.parse(readFileSync(failuresFile(cacheDir), "utf8")) as Record<
-            string,
-            FailedPull
-        >
-    } catch {
-        return
-    }
-    for (const [target, failure] of Object.entries(saved))
-        if (!failedPulls.has(target)) failedPulls.set(target, failure)
-}
-
-function writeFailures(cacheDir: string): void {
-    const own = [...failedPulls].filter(([target]) => dirname(target) === cacheDir)
-    mkdirSync(cacheDir, { recursive: true })
-    writeFileSync(failuresFile(cacheDir), JSON.stringify(Object.fromEntries(own)))
+    failedPulls.clear(cacheDir)
+    resolutions.replaceEach(cacheDir, (resolution) => ({ ...resolution, at: 0 }))
 }
 
 /**
@@ -626,12 +530,7 @@ const refreshes = new Map<string, Promise<unknown>>()
  * Throws with the output of helm where the index did not download.
  */
 async function refreshIndex(name: string, helmPath: string): Promise<void> {
-    let refresh = refreshes.get(name)
-    if (refresh === undefined) {
-        refresh = updateRepository(name, helmPath).finally(() => refreshes.delete(name))
-        refreshes.set(name, refresh)
-    }
-    await refresh
+    await shared(refreshes, name, () => updateRepository(name, helmPath))
 }
 
 async function updateRepository(name: string, helmPath: string): Promise<void> {
@@ -913,34 +812,30 @@ export async function buildDependencies(
     if (built) touch(target)
     if (built && (pinned || builtAt(target) >= refreshedSince(buildsDir)))
         return { folder: target, sources }
-    readFailures(buildsDir)
     const failed = failedPulls.get(target)
-    if (failed !== undefined && Date.now() - failed.at < PULL_RETRY_DELAY_MS)
+    if (backedOff(failed))
         return built
             ? { folder: target, sources }
             : {
                   sources,
                   failure: {
-                      message: `${failed.message}. Last try at ${clock(failed.at)}. Reload Releases tries again.`,
-                      retryAt: failed.at + PULL_RETRY_DELAY_MS,
+                      message: retryText(failed!),
+                      retryAt: retryAt(failed!),
                       helmMissing: false
                   }
               }
-    let build = builds.get(target)
-    if (build === undefined) {
-        build = loggedDownload(
-            name,
-            "their repositories",
-            target,
-            () => runDependencyBuild(dir, declared, name, target, helmPath),
-            log,
-            (download) =>
-                onDownload?.(`${meta.name ?? basename(dir)} dependencies`, download, false)
-        ).finally(() => builds.delete(target))
-        builds.set(target, build)
-    }
     try {
-        await build
+        await shared(builds, target, () =>
+            loggedDownload(
+                name,
+                "their repositories",
+                target,
+                () => runDependencyBuild(dir, declared, name, target, helmPath),
+                log,
+                (download) =>
+                    onDownload?.(`${meta.name ?? basename(dir)} dependencies`, download, false)
+            )
+        )
         return { folder: target, sources }
     } catch (error) {
         if (built) return { folder: target, sources }
@@ -1140,14 +1035,9 @@ async function unpackedDependency(archive: string, cacheDir: string): Promise<st
         safeName(`${archive}_${statSync(archive).mtimeMs}`)
     )
     if (existsSync(target)) return target
-    let unpack = unpacks.get(target)
-    if (unpack === undefined) {
-        unpack = writeIntoPlace(target, (partial) => untar(archive, partial), existsSync).finally(
-            () => unpacks.delete(target)
-        )
-        unpacks.set(target, unpack)
-    }
-    await unpack
+    await shared(unpacks, target, () =>
+        writeIntoPlace(target, (partial) => untar(archive, partial), existsSync)
+    )
     return target
 }
 
@@ -1166,18 +1056,4 @@ async function untar(archive: string, into: string): Promise<void> {
             throw new Error(`${archive} did not unpack: ${error.message}`)
         throw error
     }
-}
-
-/**
- * The longest folder name in the cache, below the 255 bytes that common file systems take.
- * The name of a dependency of a dependency holds the path of its parent's folder in the cache.
- */
-const MAX_NAME_LENGTH = 200
-
-/** A folder name for `text`. A longer one keeps its start and ends on a hash of the whole text. */
-export function safeName(text: string): string {
-    const name = text.replace(/^[a-z]+:\/\//, "").replace(/[^\w.-]+/g, "_")
-    if (name.length <= MAX_NAME_LENGTH) return name
-    const hash = hashOf(text)
-    return `${name.slice(0, MAX_NAME_LENGTH - hash.length - 1)}_${hash}`
 }

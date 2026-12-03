@@ -1,13 +1,24 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { mkdir, readFile } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 import { type CheckoutOf, normalizeRepoURL } from "./argo"
-import { PULL_RETRY_DELAY_MS, safeName } from "./chart"
 import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { isInside } from "./paths"
 import { clock, durationSince, type Log, SILENT } from "./log"
-import { pruneUnread, touch, writeIntoPlace } from "./diskCache"
+import {
+    backedOff,
+    type Failure,
+    PULL_RETRY_DELAY_MS,
+    pruneUnread,
+    readJson,
+    retryText,
+    safeName,
+    shared,
+    touch,
+    writeIntoPlace,
+    writeJson
+} from "./diskCache"
 import { removeTree } from "./move"
 import { ProgramError, ProgramMissingError, ProgramTimeoutError, runProgram } from "./process"
 import { messageOf } from "./text"
@@ -94,11 +105,8 @@ interface RepoState {
     fetchedAt: number
     /** When a discovery last read the repository, for `prune`. */
     usedAt: number
-    /**
-     * The last clone or fetch that failed, which no try repeats before `retryAt`.
-     * Without `retryAt`, the next try waits for `PULL_RETRY_DELAY_MS` after `at`.
-     */
-    failure?: { at: number; message: string; retryAt?: number }
+    /** The last clone or fetch that failed, which no try repeats before its `retryAt`. */
+    failure?: Failure
 }
 
 interface Known {
@@ -415,14 +423,11 @@ export class GitCache {
         onExport: (work: Promise<unknown>) => void
     ): Promise<void> {
         if (!existsSync(commitDir)) {
-            let work = this.exporting.get(commitDir)
-            if (work === undefined) {
-                work = this.export(mirror, commitDir, commit).finally(() =>
-                    this.exporting.delete(commitDir)
-                )
-                this.exporting.set(commitDir, work)
-                onExport(work)
-            }
+            const fresh = !this.exporting.has(commitDir)
+            const work = shared(this.exporting, commitDir, () =>
+                this.export(mirror, commitDir, commit)
+            )
+            if (fresh) onExport(work)
             await work
         } else if (!this.touched.has(commitDir)) touch(commitDir, this.now())
         this.touched.add(commitDir)
@@ -467,9 +472,7 @@ export class GitCache {
     }
 
     private backedOff(state: RepoState): boolean {
-        const { failure } = state
-        if (failure === undefined) return false
-        return this.now() < (failure.retryAt ?? failure.at + PULL_RETRY_DELAY_MS)
+        return backedOff(state.failure, this.now())
     }
 
     private stateOf(key: string): RepoState | undefined {
@@ -477,22 +480,13 @@ export class GitCache {
     }
 
     private readStates(): Record<string, RepoState> {
-        if (this.states !== undefined) return this.states
-        try {
-            this.states = JSON.parse(readFileSync(this.statesFile(), "utf8")) as Record<
-                string,
-                RepoState
-            >
-        } catch {
-            this.states = {}
-        }
+        this.states ??= readJson<Record<string, RepoState>>(this.statesFile()) ?? {}
         return this.states
     }
 
     private writeStates(): void {
         try {
-            mkdirSync(this.root, { recursive: true })
-            writeFileSync(this.statesFile(), JSON.stringify(this.readStates()))
+            writeJson(this.statesFile(), this.readStates())
         } catch {
             // A state that does not save costs a fetch after the next start.
         }
@@ -697,8 +691,4 @@ function displayURL(url: string): string {
 /** The last segment of a repository key, such as `web` for `git.example.com/team/web`. */
 function repositoryName(key: string): string {
     return key.split("/").at(-1) ?? key
-}
-
-function retryText(failure: { at: number; message: string }): string {
-    return `${failure.message}. Last try at ${clock(failure.at)}. Reload Releases tries again.`
 }

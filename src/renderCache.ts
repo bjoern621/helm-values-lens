@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { pruneUnread, touch, writeIntoPlace } from "./diskCache"
+import { pruneUnread, readJson, touch, writeIntoPlace } from "./diskCache"
 import { sha256 } from "./hash"
 import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
@@ -50,12 +50,8 @@ export class RenderCache {
 
     /** Hands back the render kept for the release, or undefined once an input changed since. */
     get(release: Release, helmPath: string): Rendered | undefined {
-        let entry: Entry
-        try {
-            entry = JSON.parse(readFileSync(this.fileOf(release), "utf8")) as Entry
-        } catch {
-            return undefined
-        }
+        const entry = readJson<Entry>(this.fileOf(release))
+        if (entry === undefined) return undefined
         if (entry.fingerprint !== fingerprint(release, helmPath, this.schema)) return undefined
         touch(this.fileOf(release))
         this.use(release)

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { PULL_RETRY_DELAY_MS, safeName } from "../src/chart"
+import { PULL_RETRY_DELAY_MS, safeName } from "../src/diskCache"
 import { normalizeRepoURL } from "../src/argo"
 import {
     GIT_FETCH_INTERVAL_MS,
