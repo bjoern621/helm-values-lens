@@ -26,7 +26,7 @@ import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { freshPartial, placeInto, writeIntoPlace } from "./diskCache"
-import { moveIntoPlace, removeTree } from "./move"
+import { removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgramSync } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
@@ -186,8 +186,12 @@ export async function chartDir(
         )
     let pull = pulls.get(target)
     if (pull === undefined) {
-        pull = loggedPull(ref, target, helmPath, log, (download) =>
-            onDownload?.(`${ref.chart} ${ref.version}`, download, false)
+        pull = loggedPull(
+            ref,
+            target,
+            () => pullVersion(ref, target, helmPath),
+            log,
+            (download) => onDownload?.(`${ref.chart} ${ref.version}`, download, false)
         ).finally(() => pulls.delete(target))
         pulls.set(target, pull)
     }
@@ -210,8 +214,54 @@ function versionFolder(cacheDir: string, ref: RepositoryChart): string {
 
 /** The folder of a downloaded version of a chart, or undefined where that version has no download. */
 function downloadedChart(cacheDir: string, ref: RepositoryChart): string | undefined {
-    const folder = join(versionFolder(cacheDir, ref), ref.chart)
-    return existsSync(join(folder, "Chart.yaml")) ? folder : undefined
+    const folder = versionFolder(cacheDir, ref)
+    return holdsChart(ref.chart)(folder) ? join(folder, ref.chart) : undefined
+}
+
+/** Tells whether a download folder holds the whole chart `chart`, which helm unpacks into a folder of that name. */
+function holdsChart(chart: string): (folder: string) => boolean {
+    return (folder) => existsSync(join(folder, chart, "Chart.yaml"))
+}
+
+/**
+ * Pulls one version of a chart into `target`.
+ * A download that another window put there first stays, since that window may read it.
+ * The download of this call then goes.
+ */
+async function pullVersion(
+    ref: RepositoryChart,
+    target: string,
+    helmPath: string
+): Promise<string> {
+    await writeIntoPlace(
+        target,
+        (partial) => pullChart(ref, partial, helmPath),
+        holdsChart(ref.chart)
+    )
+    return target
+}
+
+/**
+ * Pulls the newest version of a chart that a range allows into a partial folder beside `target`, then moves it to the folder of that version.
+ * Another window that resolves the range at the same time pulls into a partial folder of its own.
+ * Hands back the version.
+ */
+async function pullRange(ref: RepositoryChart, target: string, helmPath: string): Promise<string> {
+    const partial = await freshPartial(target)
+    let version: string
+    try {
+        await pullChart(ref, partial, helmPath)
+        version = String(chartMeta(join(partial, ref.chart)).version ?? "")
+    } catch (error) {
+        await removeTree(partial)
+        throw error
+    }
+    await placeInto(
+        partial,
+        versionFolder(dirname(target), { ...ref, version }),
+        holdsChart(ref.chart)
+    )
+    return version
 }
 
 /** The folder that a range downloads into before it moves to the folder of the version that it resolved to. */
@@ -281,16 +331,19 @@ async function resolveRange(
     log: Log,
     onDownload: OnDownload | undefined
 ): Promise<string> {
-    await loggedPull(ref, target, helmPath, log, (download) =>
-        onDownload?.(
-            `${ref.chart} ${ref.version === "" ? "(latest)" : ref.version}`,
-            download,
-            true
-        )
+    const version = await loggedPull(
+        ref,
+        target,
+        () => pullRange(ref, target, helmPath),
+        log,
+        (download) =>
+            onDownload?.(
+                `${ref.chart} ${ref.version === "" ? "(latest)" : ref.version}`,
+                download,
+                true
+            )
     )
     const cacheDir = dirname(target)
-    const version = String(chartMeta(join(target, ref.chart)).version ?? "")
-    await moveToVersionFolder(target, cacheDir, { ...ref, version })
     resolutions.set(target, { version, at: Date.now() })
     writeResolutions(cacheDir)
     log.info(
@@ -331,11 +384,7 @@ async function moveToVersionFolder(
     cacheDir: string,
     ref: RepositoryChart
 ): Promise<void> {
-    if (downloadedChart(cacheDir, ref) !== undefined) {
-        await removeTree(download)
-        return
-    }
-    await moveIntoPlace(download, versionFolder(cacheDir, ref))
+    await placeInto(download, versionFolder(cacheDir, ref), holdsChart(ref.chart))
 }
 
 function resolutionsFile(cacheDir: string): string {
@@ -364,25 +413,15 @@ function writeResolutions(cacheDir: string): void {
     writeFileSync(resolutionsFile(cacheDir), JSON.stringify(Object.fromEntries(own)))
 }
 
-/** Pulls a chart, writing the start, the duration and a failure to `log` and keeping a failure on disk. */
+/** Runs `pull` for a chart, writing the start, the duration and a failure to `log` and keeping a failure on disk under `target`. */
 function loggedPull(
-    ref: { repoURL: string; chart: string; version: string },
+    ref: RepositoryChart,
     target: string,
-    helmPath: string,
+    pull: () => Promise<string>,
     log: Log,
     onPull: (pull: Promise<string>) => void
 ): Promise<string> {
-    return loggedDownload(
-        `${ref.chart} ${ref.version}`,
-        ref.repoURL,
-        target,
-        async () => {
-            await writeIntoPlace(target, (partial) => pullChart(ref, partial, helmPath))
-            return target
-        },
-        log,
-        onPull
-    )
+    return loggedDownload(`${ref.chart} ${ref.version}`, ref.repoURL, target, pull, log, onPull)
 }
 
 /**

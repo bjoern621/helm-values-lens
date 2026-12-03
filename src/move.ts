@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { cp, readdir, rename, rm, stat } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -137,6 +138,9 @@ export function removeTree(path: string): Promise<void> {
     })
 }
 
+/** Marks the partials of this load of the module, apart from those of another window or of a test that loads it afresh. */
+const WRITER = `${process.pid}-${randomBytes(3).toString("hex")}`
+
 let partials = 0
 
 /**
@@ -147,7 +151,7 @@ let partials = 0
  */
 export function partialPath(target: string): string {
     partials += 1
-    return `${target}.${process.pid}-${partials}.partial`
+    return `${target}.${WRITER}-${partials}.partial`
 }
 
 /** Removes each partial download or write in `dir` older than `PARTIAL_LIFETIME_MS`. A partial that another window removes meanwhile gets skipped. */

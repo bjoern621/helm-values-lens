@@ -377,14 +377,16 @@ describe("a download that does not move into the cache", () => {
 
     it("keeps no failure, so that the next read of the releases downloads again", async () => {
         vi.resetModules()
+        const refused = () =>
+            Promise.reject(
+                Object.assign(new Error("EPERM: operation not permitted, rename"), {
+                    code: "EPERM"
+                })
+            )
         vi.doMock("../src/move", async (original) => ({
             ...(await original<typeof import("../src/move")>()),
-            moveIntoPlace: () =>
-                Promise.reject(
-                    Object.assign(new Error("EPERM: operation not permitted, rename"), {
-                        code: "EPERM"
-                    })
-                )
+            moveIntoPlace: refused,
+            moveIfFree: refused
         }))
         const chart = await import("../src/chart")
         await expect(chart.chartDir(ref, cache, helm)).rejects.toThrow("EPERM")
@@ -397,6 +399,71 @@ describe("a download that does not move into the cache", () => {
         const dir = await fixed.chartDir(ref, cache, helm)
         expect(existsSync(join(dir, "Chart.yaml"))).toBe(true)
         expect(readdirSync(cache).filter((name) => name.endsWith(".partial"))).toEqual([])
+    })
+})
+
+describe("two windows that download one chart at once", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-race-"))
+    const cache = join(scratch, "charts")
+    /** A helm that unpacks the chart `web` into the folder of `--untardir`, slow enough for two calls to overlap. */
+    const slowHelm = join(scratch, "slow-helm")
+    writeFileSync(
+        slowHelm,
+        `#!/usr/bin/env bash\nsleep 0.3\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = --untardir ]; then mkdir -p "$2/web" && printf 'apiVersion: v2\\nname: web\\nversion: 1.0.0\\n' > "$2/web/Chart.yaml"; fi\n  shift\ndone\n`,
+        { mode: 0o755 }
+    )
+    /** A helm that, while it downloads, sees another window put the whole chart in place first. */
+    const overtakenHelm = join(scratch, "overtaken-helm")
+    writeFileSync(
+        overtakenHelm,
+        `#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = --untardir ]; then\n    target="\${2%.*.partial}"\n    mkdir -p "$target/web" "$2/web"\n    printf 'apiVersion: v2\\nname: web\\nversion: 1.0.0\\ndescription: other window\\n' > "$target/web/Chart.yaml"\n    printf 'apiVersion: v2\\nname: web\\nversion: 1.0.0\\n' > "$2/web/Chart.yaml"\n  fi\n  shift\ndone\n`,
+        { mode: 0o755 }
+    )
+    afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+
+    /** Loads the chart module once per window. */
+    async function windows(): Promise<
+        [typeof import("../src/chart"), typeof import("../src/chart")]
+    > {
+        const first = await freshChartModule()
+        const second = await freshChartModule()
+        return [first, second]
+    }
+
+    it("keeps the download of the window that finished first and records no failure", async () => {
+        const [first, second] = await windows()
+        const target = join(cache, "exact")
+        const [a, b] = await Promise.all([
+            first.chartDir(ref, target, slowHelm),
+            second.chartDir(ref, target, slowHelm)
+        ])
+        expect(a).toBe(b)
+        expect(existsSync(join(a, "Chart.yaml"))).toBe(true)
+        expect(existsSync(join(target, "failed-pulls.json"))).toBe(false)
+        expect(readdirSync(target).filter((name) => name.endsWith(".partial"))).toEqual([])
+    })
+
+    it("leaves the chart that another window put in place during the download as it is", async () => {
+        const chart = await freshChartModule()
+        const target = join(cache, "overtaken")
+        const dir = await chart.chartDir(ref, target, overtakenHelm)
+        expect(readFileSync(join(dir, "Chart.yaml"), "utf8")).toContain("other window")
+        expect(existsSync(join(target, "failed-pulls.json"))).toBe(false)
+        expect(readdirSync(target).filter((name) => name.endsWith(".partial"))).toEqual([])
+    })
+
+    it("resolves one range in both windows to one folder of its version", async () => {
+        const [first, second] = await windows()
+        const target = join(cache, "range")
+        const range: ChartRef = { ...ref, version: "1.*" }
+        const [a, b] = await Promise.all([
+            first.chartDir(range, target, slowHelm),
+            second.chartDir(range, target, slowHelm)
+        ])
+        expect(a).toBe(b)
+        expect(readFileSync(join(a, "Chart.yaml"), "utf8")).toContain("version: 1.0.0")
+        expect(existsSync(join(target, "failed-pulls.json"))).toBe(false)
+        expect(readdirSync(target).filter((name) => name.endsWith(".partial"))).toEqual([])
     })
 })
 

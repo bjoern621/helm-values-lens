@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Two windows that download one chart or one version range at once share the download that finished first (the later one failed with `ENOTEMPTY` or replaced the folder that the other read).
 - A clone of the Git cache that this machine could not move into place, such as one that a virus scanner held open on Windows, gets tried again after a minute (waited an hour, as for a remote out of reach).
 - A render kept on disk removes the half writes that a closed or crashed window left in the folder of renders (kept them for 30 days).
 - With `helmValuesLens.gitSources` set to `cache`, an Argo CD source with an empty `targetRevision` or `HEAD` follows a remote that makes another branch its default, on the next fetch (kept the default branch of the clone with git 2.47 and earlier).
