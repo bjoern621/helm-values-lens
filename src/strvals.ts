@@ -110,22 +110,6 @@ export function settingPath(name: string): string[] {
     return path
 }
 
-/**
- * Merges the values of `over` into `base` the way Helm merges its `--values` files: `MergeMaps` of `pkg/chart/v2/loader` in helm 4, `mergeMaps` of `pkg/cli/values` in helm 3.
- * A map merges key by key. Any other value replaces, a null included.
- */
-export function mergeMaps(
-    base: Record<string, unknown>,
-    over: Record<string, unknown>
-): Record<string, unknown> {
-    const merged = { ...base }
-    for (const [key, value] of Object.entries(over)) {
-        const below = merged[key]
-        merged[key] = isPlainMap(value) && isPlainMap(below) ? mergeMaps(below, value) : value
-    }
-    return merged
-}
-
 /** The reader of `--set`: `true`, `false`, `null` and integers turn into their types, as `typedVal` of Helm does. */
 export function typedValue(text: string): unknown {
     const lower = text.toLowerCase()

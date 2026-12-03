@@ -24,7 +24,7 @@ import {
     sourcesOf,
     sourceTitle
 } from "../argo"
-import { isPlainMap } from "../coalesce"
+import { isPlainMap, mergeMaps } from "../coalesce"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
@@ -1044,7 +1044,7 @@ function matrixParams(
         for (const second of generate(renderChild(children[1], first, mode), mode, context))
             result.push(
                 withProblemsOf(
-                    mode.goTemplate ? deepMerge(second, first) : combinedFlat(first, second),
+                    mode.goTemplate ? mergeMaps(second, first) : combinedFlat(first, second),
                     first,
                     second
                 )
@@ -1091,7 +1091,7 @@ function mergeParams(
             const override = key === undefined ? undefined : byKey.get(key)
             if (override === undefined) return params
             return withProblemsOf(
-                mode.goTemplate ? deepMerge(params, override) : { ...params, ...override },
+                mode.goTemplate ? mergeMaps(params, override) : { ...params, ...override },
                 params,
                 override
             )
@@ -1230,16 +1230,6 @@ function flatten(data: Record<string, unknown>): Params {
     }
     visit(data, "")
     return params
-}
-
-/** Merges `override` into `base` as `mergo.Merge` with `mergo.WithOverride` does in `applicationset/generators/merge.go` of Argo CD. */
-function deepMerge(base: Params, override: Params): Params {
-    const merged: Params = { ...base }
-    for (const [key, value] of Object.entries(override)) {
-        const current = merged[key]
-        merged[key] = isPlainMap(current) && isPlainMap(value) ? deepMerge(current, value) : value
-    }
-    return merged
 }
 
 function lookupDotted(params: Params, key: string): unknown {

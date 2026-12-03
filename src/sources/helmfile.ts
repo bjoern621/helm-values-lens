@@ -13,7 +13,7 @@ import {
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
-import { isPlainMap, sameValue } from "../coalesce"
+import { isPlainMap, mergeMaps, sameValue } from "../coalesce"
 import { fromSharedFolder, isFolder, pathFrom, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
@@ -1083,7 +1083,7 @@ function loadContent(state: State, content: Content): void {
     const added = loadValues(state, content.defaults, "Error", data)
     const environment = state.environment
     environment.values = merged(environment.values, values)
-    environment.defaults = overridden(environment.defaults, added)
+    environment.defaults = mergeMaps(environment.defaults, added)
     environment.values = merged(environment.values, state.overrides)
     // `loadEnvValues` of helmfile keeps the kube context of the parts before, where one set it.
     environment.kubeContext ||= content.kubeContext ?? ""
@@ -1151,7 +1151,7 @@ function loadValues(
         if (isMap(node)) {
             const unread = unrenderedIn(state, JSON.stringify(node.toJSON()))
             if (unread !== undefined) environment.incomplete ??= `a map holds ${described(unread)}`
-            else values = overridden(values, node.toJSON() as Record<string, unknown>)
+            else values = mergeMaps(values, node.toJSON() as Record<string, unknown>)
             continue
         }
         if (!isScalar(node) || typeof node.value !== "string") continue
@@ -1187,7 +1187,7 @@ function loadValues(
             const read = valuesFileData(state, text!, isTemplated(matches[index]!), data)
             if (typeof read === "string")
                 environment.incomplete ??= `the values file ${raw} ${read}`
-            else values = overridden(values, read)
+            else values = mergeMaps(values, read)
         }
     }
     return values
@@ -1246,23 +1246,6 @@ function mergedList(base: unknown[], over: unknown[]): unknown[] {
         if (item === null || item === undefined) continue
         const old = result[index]
         result[index] = isPlainMap(item) && isPlainMap(old) ? merged(old, item) : item
-    }
-    return result
-}
-
-/**
- * Merges `over` into `base` as `mergo.Merge` with `mergo.WithOverride` does.
- * Helmfile merges this way the entries of one `values:` list (`mapMerge` in `pkg/state/envvals_loader.go`) and the top-level `values:` of each part (`LoadEnvValues`).
- * Maps merge key by key, and every other value replaces the old one, a null and a list included.
- */
-function overridden(
-    base: Record<string, unknown>,
-    over: Record<string, unknown>
-): Record<string, unknown> {
-    const result: Record<string, unknown> = { ...base }
-    for (const [key, value] of Object.entries(over)) {
-        const old = result[key]
-        result[key] = isPlainMap(value) && isPlainMap(old) ? overridden(old, value) : value
     }
     return result
 }

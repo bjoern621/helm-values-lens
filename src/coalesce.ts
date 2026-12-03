@@ -149,6 +149,25 @@ export function isPlainMap(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Merges the values of `over` into `base`.
+ * A map merges key by key. Any other value replaces, a null and a list included.
+ * Helm merges its `--values` files this way: `MergeMaps` of `pkg/chart/v2/loader` in helm 4, `mergeMaps` of `pkg/cli/values` in helm 3.
+ * Argo CD merges the parameters of a matrix and a merge generator under `goTemplate` with `mergo.Merge` and `mergo.WithOverride`, which merge the same way.
+ * Helmfile merges the entries of one `values:` list (`mapMerge` in `pkg/state/envvals_loader.go`) and the top-level `values:` of each part (`LoadEnvValues`) the same way.
+ */
+export function mergeMaps(
+    base: Record<string, unknown>,
+    over: Record<string, unknown>
+): Record<string, unknown> {
+    const merged = { ...base }
+    for (const [key, value] of Object.entries(over)) {
+        const below = merged[key]
+        merged[key] = isPlainMap(value) && isPlainMap(below) ? mergeMaps(below, value) : value
+    }
+    return merged
+}
+
+/**
  * Whether two values hold the same data, as Helm would render them.
  * Two maps match whatever the order of their keys, since `toYaml` sorts the keys of a map.
  * Two lists match item by item, in order.
