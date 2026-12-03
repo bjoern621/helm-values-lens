@@ -39,6 +39,9 @@ import {
 const MAX_RELEASE_NAME_LENGTH = 53
 const RELEASE_NAME_HASH_LENGTH = 12
 
+/** kustomize-controller builds each manifest with kustomize, which reads it with go-yaml v3, before it applies it. */
+const MANIFEST_DIALECT = "goYamlV3"
+
 /**
  * Finds the Flux HelmReleases in a YAML text and the layers that Flux hands Helm, in the order of
  * `ChartValuesFromReferences` in `fluxcd/pkg/chartutil/values.go`:
@@ -59,11 +62,11 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         context.logs,
         file.fsPath,
         file.text,
-        "goYamlV3",
+        MANIFEST_DIALECT,
         /kind:\s*HelmRelease\b/,
         "the HelmRelease"
     )
-    const { roots, at } = mapDocuments(file.text, "goYamlV3")
+    const { roots, at } = mapDocuments(file.text, MANIFEST_DIALECT)
     const releases: ReleaseSpec[] = []
     for (const root of roots) {
         if (stringAt(root, "kind") !== "HelmRelease") continue
@@ -138,7 +141,7 @@ function chartOf(
         const refNamespace = stringAt(chartRef, "namespace") ?? namespace
         if (kind !== "OCIRepository" && kind !== "HelmChart")
             return unresolved(`a chartRef to a ${kind} gets no lookup`)
-        const source = findResource(context, kind, name, refNamespace)
+        const source = findResource(context, kind, name, refNamespace, MANIFEST_DIALECT)
         if (source === undefined) return unresolved(`no ${kind} ${name} in the workspace`)
         const sourceSpec = mapAt(source.root, "spec")
         return kind === "OCIRepository"
@@ -185,7 +188,7 @@ function helmChart(
     const sourceNamespace = stringAt(sourceRef, "namespace") ?? namespace
     if (kind === "Bucket") {
         // Flux reads a Bucket from object storage, such as S3 or Google Cloud Storage. No field of the Bucket names a folder that the workspace could hold.
-        const bucket = findResource(context, kind, name, sourceNamespace)
+        const bucket = findResource(context, kind, name, sourceNamespace, MANIFEST_DIALECT)
         const bucketName = stringAt(mapAt(bucket?.root, "spec"), "bucketName") ?? name
         return unreadable(
             `the chart sits in the Bucket ${bucketName}, which the workspace cannot read`
@@ -193,7 +196,7 @@ function helmChart(
     }
     if (kind !== "HelmRepository" && kind !== "GitRepository")
         return unreadable(`a chart from a ${kind} gets no lookup`)
-    const source = findResource(context, kind, name, sourceNamespace)
+    const source = findResource(context, kind, name, sourceNamespace, MANIFEST_DIALECT)
     if (source === undefined) return unreadable(`no ${kind} ${name} in the workspace`)
     const url = stringAt(mapAt(source.root, "spec"), "url") ?? ""
 
@@ -302,7 +305,11 @@ function valueLayers(
 }
 
 interface ReferencedValues {
-    /** The text under the key, which a `targetPath` takes as one value. */
+    /**
+     * The text under the key, which a `targetPath` takes as one value.
+     * Without a `targetPath`, helm-controller reads the text with `common.ReadValues` of helm, as helm reads a values file, whatever parser read the manifest around it.
+     * Its layer goes through `parseValues`, which reads `goYamlV2`.
+     */
     text: string
     layer: (label: string) => LayerSource
 }
@@ -319,7 +326,7 @@ function referencedValues(
     context: SourceContext
 ): ReferencedValues | string | undefined {
     if (kind !== "ConfigMap" && kind !== "Secret") return `valuesFrom of a ${kind} gets no lookup`
-    const resource = findResource(context, kind, name, namespace)
+    const resource = findResource(context, kind, name, namespace, MANIFEST_DIALECT)
     if (resource !== undefined) return resourceValues(resource, key)
     const generated = generatedValues(kind, name, key, context)
     return generated

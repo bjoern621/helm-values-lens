@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import {
     type At,
     type Dialect,
@@ -254,11 +254,12 @@ export interface Resource {
     at: At
 }
 
-/** The resources of each parse that `mapDocuments` keeps, by the path of the file that holds the text. */
+/** The resources of each parse that `mapDocuments` keeps, by the path of the file that holds the text. A parse belongs to one dialect. */
 const resourcesIn = new WeakMap<MapDocuments, Map<string, Resource[]>>()
 
 /**
  * Finds a resource by kind and name in the files of the workspace.
+ * `dialect` names the parser that the tool applying the resource reads it with.
  * A resource without a namespace matches any `namespace`. An undefined `namespace` matches any resource.
  * A resource in the exact namespace wins over one that leaves it open.
  * Each file gets parsed once per text.
@@ -267,12 +268,13 @@ export function findResource(
     context: SourceContext,
     kind: string,
     name: string,
-    namespace: string | undefined
+    namespace: string | undefined,
+    dialect: Dialect
 ): Resource | undefined {
     let loose: Resource | undefined
     for (const file of context.files) {
         if (!file.text.includes(kind) || !file.text.includes(name)) continue
-        for (const resource of resourcesOf(file)) {
+        for (const resource of resourcesOf(file, dialect)) {
             if (resource.kind !== kind || resource.name !== name) continue
             if (namespace !== undefined && resource.namespace === namespace) return resource
             if (namespace === undefined || resource.namespace === undefined) loose ??= resource
@@ -281,8 +283,8 @@ export function findResource(
     return loose
 }
 
-function resourcesOf(file: WorkspaceFile): Resource[] {
-    const documents = mapDocuments(file.text, "yaml12")
+function resourcesOf(file: WorkspaceFile, dialect: Dialect): Resource[] {
+    const documents = mapDocuments(file.text, dialect)
     let byPath = resourcesIn.get(documents)
     if (byPath === undefined) {
         byPath = new Map()

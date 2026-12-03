@@ -40,9 +40,9 @@ import type { Position } from "./yamlPaths"
  * The parser that reads a YAML text in reality, which decides what a plain scalar such as `on`, `0777` or `1_000` means.
  * `goYamlV2`: go-yaml v2. Helm reads a values file and a chart with it, through sigs.k8s.io/yaml. Kubectl and Argo CD read a manifest the same way. Kustomize reads a kustomization file the same way.
  * `goYamlV3`: go-yaml v3. Helmfile v1 reads its state files and environment values with it (Helmfile v0.x and `HELMFILE_GO_YAML_V3=false` read go-yaml v2).
- * Kustomize reads a resource with it, such as the HelmRelease that kustomize-controller of Flux builds before it applies it.
+ * Kustomize reads a resource with it, such as a HelmRelease or the ConfigMap of its `valuesFrom` that kustomize-controller of Flux builds before it applies it.
  * `yaml12`: the YAML 1.2 core schema of the yaml package. A hash input takes it, since no tool reads that text.
- * The reader of the Secrets and ConfigMaps of the workspace takes it as well, until the parser that their tool reaches them through gets checked.
+ * The reader of the cluster Secrets of an ApplicationSet takes it as well, until the parser that their tool reaches them through gets checked.
  */
 export type Dialect = "goYamlV2" | "goYamlV3" | "yaml12"
 
@@ -220,7 +220,7 @@ export function isMergePair(pair: Pair): boolean {
  * go-yaml v2 sets each key in the order of the text, a merged one as well: `p: 0` before `<<: *base` takes the `p` of `base`.
  * A `p` after the `<<` key wins.
  * go-yaml v3 lets every key that the map writes win over a merged one, wherever it stands.
- * `yaml12` merges as go-yaml v3 does, since the readers of Flux took that rule before their parser got checked.
+ * `yaml12` merges as go-yaml v3 does.
  * In `<<: [*a, *b]`, the earlier map wins in every dialect.
  * A merged map replaces a map under the same key whole.
  * A merged key carries no range, since the text writes it under another path: `collectSites` gives it no site.

@@ -1474,6 +1474,43 @@ describe("readFluxHelmReleases", () => {
         }
     })
 
+    it("reads a ConfigMap of valuesFrom as kustomize-controller builds it, where a written key wins over a << key", () => {
+        const configMap: WorkspaceFile = {
+            fsPath: join(FIXTURES, "flux", "dialect", "merged.yaml"),
+            text: [
+                "apiVersion: v1",
+                "kind: ConfigMap",
+                "metadata: { name: merged }",
+                "x-base: &base",
+                "  values.yaml: 'from: base'",
+                "  extra.yaml: 'extra: 1'",
+                "data:",
+                "  values.yaml: 'from: own'",
+                "  <<: *base",
+                ""
+            ].join("\n")
+        }
+        const text = [
+            "apiVersion: helm.toolkit.fluxcd.io/v2",
+            "kind: HelmRelease",
+            "metadata: { name: web }",
+            "spec:",
+            "  chart:",
+            "    spec:",
+            "      chart: ./charts/app",
+            "      sourceRef: { kind: GitRepository, name: fixtures, namespace: flux-system }",
+            "  valuesFrom:",
+            "    - { kind: ConfigMap, name: merged }",
+            "    - { kind: ConfigMap, name: merged, valuesKey: extra.yaml }",
+            ""
+        ].join("\n")
+        const fsPath = join(FIXTURES, "flux", "dialect", "release.yaml")
+        const spec = only(readText(readFluxHelmReleases, fsPath, text, configMap))
+        // `kustomize build` writes `values.yaml: from: own` for kustomize-controller.
+        expect(layer(spec, "ConfigMap merged values.yaml")).toMatchObject({ text: "from: own" })
+        expect(layer(spec, "ConfigMap merged extra.yaml")).toMatchObject({ text: "extra: 1" })
+    })
+
     it("passes valuesFiles, valuesFrom, spec.values, then the targetPath values", () => {
         const spec = only(read(readFluxHelmReleases, FLUX_RELEASE))
         expect(layerLabels(spec)).toEqual([
