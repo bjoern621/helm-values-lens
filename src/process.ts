@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { statSync } from "node:fs"
 import { delimiter, isAbsolute, join, sep } from "node:path"
 import { promisify } from "node:util"
@@ -83,34 +83,6 @@ export async function runProgram(
         // Node kills the program on its timeout alone, since nothing else here calls `kill`.
         if (killed === true) throw new ProgramTimeoutError(options.timeoutMs, stdout, stderr)
         throw new ProgramFailedError(messageOf(error), stdout, stderr)
-    }
-}
-
-/**
- * Runs `program` as `runProgram` does, holding the extension host until it ends.
- * Hands back what it wrote to stdout.
- */
-export function runProgramSync(
-    program: string,
-    args: readonly string[],
-    options: Omit<RunOptions, "signal">
-): string {
-    assertTimeout(options.timeoutMs)
-    try {
-        return execFileSync(program, args, {
-            timeout: options.timeoutMs,
-            maxBuffer: options.maxOutputBytes ?? PROCESS_MAX_OUTPUT_BYTES,
-            env: options.env,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "pipe"],
-            windowsHide: true
-        })
-    } catch (error) {
-        const { code, stdout = "", stderr = "" } = error as NodeFailure
-        if (code === "ENOENT") throw new ProgramMissingError(program)
-        if (code === "ETIMEDOUT")
-            throw new ProgramTimeoutError(options.timeoutMs, String(stdout), String(stderr))
-        throw new ProgramFailedError(messageOf(error), String(stdout), String(stderr))
     }
 }
 

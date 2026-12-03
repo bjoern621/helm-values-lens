@@ -5,8 +5,7 @@ import {
     ProgramMissingError,
     ProgramTimeoutError,
     runHelm,
-    runProgram,
-    runProgramSync
+    runProgram
 } from "../src/process"
 
 const NODE = process.execPath
@@ -100,31 +99,5 @@ describe("runHelm", () => {
         )
         expect(error).toBeInstanceOf(HelmNotFoundError)
         expect((error as HelmNotFoundError).helmPath).toBe(NO_PROGRAM)
-    })
-})
-
-describe("runProgramSync", () => {
-    it("hands back what the program wrote to stdout", () => {
-        expect(
-            runProgramSync(NODE, script("process.stdout.write('out')"), { timeoutMs: 10_000 })
-        ).toBe("out")
-    })
-
-    it("fails in the same kinds as runProgram", () => {
-        const failure = (program: string, args: string[], timeoutMs: number) => {
-            try {
-                runProgramSync(program, args, { timeoutMs })
-            } catch (error) {
-                return error
-            }
-            return undefined
-        }
-        expect(failure(NO_PROGRAM, [], 10_000)).toBeInstanceOf(ProgramMissingError)
-        const timedOut = failure(NODE, script("setInterval(() => {}, 1000)"), 300)
-        expect(timedOut).toBeInstanceOf(ProgramTimeoutError)
-        expect((timedOut as Error).message).toBe("no answer within 0.3 s")
-        const failed = failure(NODE, script("process.stderr.write('err'); process.exit(3)"), 10_000)
-        expect(failed).toBeInstanceOf(ProgramFailedError)
-        expect((failed as ProgramFailedError).stderr).toBe("err")
     })
 })

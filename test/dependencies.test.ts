@@ -16,7 +16,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { buildDependencies } from "../src/chart"
 import { helmCall, linkChart, renderRelease } from "../src/render"
 import { findReleases, loadRelease } from "../src/workspace"
@@ -392,5 +392,54 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
         } finally {
             refusing = false
         }
+    })
+})
+
+describe("a packaged dependency in charts/", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-unpack-"))
+    const web = join(scratch, "web")
+    const cacheDir = join(scratch, "cache")
+    const unpacked = join(cacheDir, "dependencies")
+
+    beforeAll(async () => {
+        const source = join(scratch, "source", "cache")
+        mkdirSync(source, { recursive: true })
+        writeFileSync(join(source, "Chart.yaml"), "apiVersion: v2\nname: cache\nversion: 1.0.0\n")
+        writeFileSync(join(source, "values.yaml"), "size: 1\n")
+        mkdirSync(join(web, "charts"), { recursive: true })
+        writeFileSync(join(web, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+        await run("tar", [
+            "-czf",
+            join(web, "charts", "cache-1.0.0.tgz"),
+            "-C",
+            dirname(source),
+            "cache"
+        ])
+    })
+    afterAll(() => {
+        vi.doUnmock("../src/process")
+        rmSync(scratch, { recursive: true, force: true })
+    })
+
+    it("puts the unpacked chart in place once tar has unpacked all of it, once for releases that load at once", async () => {
+        /** The entries of the cache that a reader saw while tar ran. */
+        const seen: string[][] = []
+        vi.resetModules()
+        vi.doMock("../src/process", async (original) => {
+            const actual = await original<typeof import("../src/process")>()
+            return {
+                ...actual,
+                runProgram: (...args: Parameters<typeof actual.runProgram>) => {
+                    seen.push(readdirSync(unpacked).filter((name) => !name.endsWith(".partial")))
+                    return actual.runProgram(...args)
+                }
+            }
+        })
+        const { loadChart } = await import("../src/chart")
+        const charts = await Promise.all([loadChart(web, cacheDir), loadChart(web, cacheDir)])
+        expect(seen).toEqual([[]])
+        for (const chart of charts)
+            expect(chart.dependencies.map((each) => each.key)).toEqual(["cache"])
+        expect(readdirSync(unpacked).filter((name) => name.endsWith(".partial"))).toEqual([])
     })
 })

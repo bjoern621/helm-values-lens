@@ -28,7 +28,7 @@ import { clock, type Log, SILENT, durationSince } from "./log"
 import { freshPartial, placeInto, writeIntoPlace } from "./diskCache"
 import { removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
-import { ProgramError, ProgramTimeoutError, runHelm, runProgramSync } from "./process"
+import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { firstLine, helmError, inOneLine, messageOf } from "./text"
 import { parse } from "./yaml"
@@ -721,13 +721,17 @@ export async function servesWebPage(url: string): Promise<boolean> {
  * Reads the defaults of a chart and of the charts in its `charts/` folder, down to the dependencies of each dependency.
  * A `build` adds each dependency that `charts/` lacks from the folder that `helm dependency build` filled in the cache.
  */
-export function loadChart(dir: string, cacheDir: string, build: DependencyBuild = {}): LoadedChart {
+export async function loadChart(
+    dir: string,
+    cacheDir: string,
+    build: DependencyBuild = {}
+): Promise<LoadedChart> {
     const meta = chartMeta(dir)
-    const own = chartsIn(join(dir, "charts"), cacheDir)
+    const own = await chartsIn(join(dir, "charts"), cacheDir)
     const added =
         build.folder === undefined
             ? []
-            : chartsIn(build.folder, cacheDir).filter(
+            : (await chartsIn(build.folder, cacheDir)).filter(
                   (built) => !own.some((each) => each.name === built.name)
               )
     const chart: LoadedChart = {
@@ -741,7 +745,7 @@ export function loadChart(dir: string, cacheDir: string, build: DependencyBuild 
         dependencySources: build.sources ?? [],
         dependencyFailure: build.failure
     }
-    addDependencies(chart, [...own, ...added], meta, [], cacheDir)
+    await addDependencies(chart, [...own, ...added], meta, [], cacheDir)
     chart.layers.push(defaultsLayer(dir, "chart values.yaml", "chart"))
     const schema = readSchema(dir, [], "values.schema.json")
     if (schema !== undefined) chart.schemas.push(schema)
@@ -784,7 +788,7 @@ interface PackedChart {
 }
 
 /** Lists the charts in the folder `chartsDir`: each folder and each archive that holds a Chart.yaml. An archive gets unpacked into `cacheDir`. */
-function chartsIn(chartsDir: string, cacheDir: string): PackedChart[] {
+async function chartsIn(chartsDir: string, cacheDir: string): Promise<PackedChart[]> {
     if (!existsSync(chartsDir)) return []
     const charts: PackedChart[] = []
     for (const item of readdirSync(chartsDir, { withFileTypes: true })) {
@@ -792,7 +796,7 @@ function chartsIn(chartsDir: string, cacheDir: string): PackedChart[] {
         const dir = item.isDirectory()
             ? entry
             : item.name.endsWith(".tgz")
-              ? unpackedDependency(entry, cacheDir)
+              ? await unpackedDependency(entry, cacheDir)
               : undefined
         if (dir === undefined || !existsSync(join(dir, "Chart.yaml"))) continue
         charts.push({ dir, name: String(chartMeta(dir).name ?? item.name), entry })
@@ -804,13 +808,13 @@ function chartsIn(chartsDir: string, cacheDir: string): PackedChart[] {
  * Adds the charts in `packed` to `chart`, each after the dependencies in its own `charts/` folder.
  * `meta` holds the Chart.yaml of their parent, whose values sit under the key path `parentPath` in `chart`.
  */
-function addDependencies(
+async function addDependencies(
     chart: LoadedChart,
     packed: PackedChart[],
     meta: ChartMeta,
     parentPath: ValuePath,
     cacheDir: string
-): void {
+): Promise<void> {
     for (const { dir: subDir, name: subName } of packed) {
         const subMeta = chartMeta(subDir)
         const declared =
@@ -818,9 +822,9 @@ function addDependencies(
         for (const declaration of declared.length > 0 ? declared : [{ name: subName }]) {
             const path = [...parentPath, declaration.alias ?? declaration.name]
             const key = path.join(".")
-            addDependencies(
+            await addDependencies(
                 chart,
-                chartsIn(join(subDir, "charts"), cacheDir),
+                await chartsIn(join(subDir, "charts"), cacheDir),
                 subMeta,
                 path,
                 cacheDir
@@ -881,7 +885,7 @@ export async function buildDependencies(
         return {}
     }
     const declared = meta.dependencies ?? []
-    const present = chartsIn(join(dir, "charts"), cacheDir).map((each) => each.name)
+    const present = (await chartsIn(join(dir, "charts"), cacheDir)).map((each) => each.name)
     if (declared.every((dependency) => present.includes(dependency.name))) return {}
     const sources = declared
         .map((dependency) => localRepository(dir, dependency.repository))
@@ -1152,27 +1156,39 @@ function nestedUnder(layer: Layer, path: ValuePath): Layer {
  * Unpacks a packaged dependency into `cacheDir`, once per archive path and modification time.
  * Helm would read an unpacked copy inside `charts/` as a second dependency.
  */
-function unpackedDependency(archive: string, cacheDir: string): string | undefined {
+async function unpackedDependency(archive: string, cacheDir: string): Promise<string> {
     const target = join(
         cacheDir,
         "dependencies",
         safeName(`${archive}_${statSync(archive).mtimeMs}`)
     )
-    if (!existsSync(target)) {
-        mkdirSync(target, { recursive: true })
-        try {
-            runProgramSync("tar", ["-xzf", archive, "-C", target, "--strip-components=1"], {
-                timeoutMs: UNPACK_TIMEOUT_MS
-            })
-        } catch (error) {
-            // A folder left in place would count as unpacked on the next read.
-            rmSync(target, { recursive: true, force: true })
-            if (error instanceof ProgramTimeoutError)
-                throw new Error(`${archive} did not unpack: ${error.message}`)
-            throw error
-        }
+    if (existsSync(target)) return target
+    let unpack = unpacks.get(target)
+    if (unpack === undefined) {
+        unpack = writeIntoPlace(target, (partial) => untar(archive, partial), existsSync).finally(
+            () => unpacks.delete(target)
+        )
+        unpacks.set(target, unpack)
     }
+    await unpack
     return target
+}
+
+/** The unpacks of archives in flight by target folder, so that releases of one chart that load at once unpack each archive once. */
+const unpacks = new Map<string, Promise<void>>()
+
+/** Unpacks the chart in `archive` into the folder `into`, leaving out the folder of the chart's name that the archive holds. */
+async function untar(archive: string, into: string): Promise<void> {
+    await mkdir(into)
+    try {
+        await runProgram("tar", ["-xzf", archive, "-C", into, "--strip-components=1"], {
+            timeoutMs: UNPACK_TIMEOUT_MS
+        })
+    } catch (error) {
+        if (error instanceof ProgramTimeoutError)
+            throw new Error(`${archive} did not unpack: ${error.message}`)
+        throw error
+    }
 }
 
 /**

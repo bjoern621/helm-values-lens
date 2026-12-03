@@ -667,7 +667,7 @@ export async function loadRelease(
     if (chart === undefined) {
         const build = await buildDependencies(dir, cacheDir, helmPath, log, onDownload)
         const started = Date.now()
-        chart = loadChart(dir, cacheDir, build)
+        chart = await loadChart(dir, cacheDir, build)
         // Installing helm or fixing the setting has to build at once.
         if (build.failure?.helmMissing !== true) charts.set(dir, chart)
         log.debug(

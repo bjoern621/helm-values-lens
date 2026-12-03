@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- A chart with a packaged dependency under `charts/` loads without holding the other extensions of the window while tar unpacks the dependency (held them until tar ended).
+- A window closed while tar unpacked a dependency leaves no half chart behind (later reads took the half chart as unpacked and missed its files).
 - Two windows that download one chart or one version range at once share the download that finished first (the later one failed with `ENOTEMPTY` or replaced the folder that the other read).
 - A clone of the Git cache that this machine could not move into place, such as one that a virus scanner held open on Windows, gets tried again after a minute (waited an hour, as for a remote out of reach).
 - A render kept on disk removes the half writes that a closed or crashed window left in the folder of renders (kept them for 30 days).
