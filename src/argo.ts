@@ -1,21 +1,21 @@
 import { basename, join, normalize, resolve } from "node:path"
-import {
-    isMap,
-    isScalar,
-    isSeq,
-    parsedText,
-    resolvedIn,
-    type Node,
-    type Scalar,
-    type YAMLMap
-} from "./yaml"
+import { isMap, isScalar, isSeq, parsedText, resolvedIn, type Scalar, type YAMLMap } from "./yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
 import type { CheckoutHead } from "./gitHead"
 import { holdsChart } from "./chartFile"
 import { holdsKustomization } from "./kustomization"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
-import { addNote, blockOffset, mapAt, scalarAt, scalarText, textAt } from "./sources/yamlNodes"
+import {
+    addNote,
+    blockOffset,
+    mapAt,
+    mapsAt,
+    nodeAt,
+    scalarAt,
+    scalarText,
+    textAt
+} from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -167,12 +167,12 @@ export function readApplications(
         const spec = mapAt(root, "spec")
         // A kustomize patch of an Application may carry its metadata alone.
         if (spec === undefined) continue
-        const nameNode = metadata?.get("name", true) as Node | undefined
+        const nameNode = nodeAt(metadata, "name")
         // A template action such as `{{ .Release.Name }}` reads as a map in YAML.
         if (nameNode !== undefined && !isScalar(nameNode)) continue
         const name = textAt(metadata, "name") ?? ""
         if (metadata === undefined || name === "") {
-            const kindNode = root.get("kind", true) as Node | undefined
+            const kindNode = nodeAt(root, "kind")
             addNote(notes, fsPath, kindNode, at, "the Application sets no metadata.name")
             continue
         }
@@ -196,7 +196,7 @@ export function readApplications(
         for (const source of sources) {
             const failure = untypedFetchFailure(source, checkoutOf)
             if (failure !== undefined)
-                addNote(notes, fsPath, source.get("repoURL", true) as Node | undefined, at, failure)
+                addNote(notes, fsPath, nodeAt(source, "repoURL"), at, failure)
         }
     }
     return releases
@@ -373,7 +373,7 @@ export function readRelease(
         refSources.set(ref, other)
     }
 
-    const valueFiles = helm?.get("valueFiles", true)
+    const valueFiles = nodeAt(helm, "valueFiles")
     const ignoreMissing = scalarAt(helm, "ignoreMissingValueFiles") === true
     if (isSeq(valueFiles)) {
         for (const item of valueFiles.items) {
@@ -395,8 +395,8 @@ export function readRelease(
         }
     }
 
-    const valuesNode = helm?.get("values", true) as Node | undefined
-    const valuesObject = helm?.get("valuesObject", true) as Node | undefined
+    const valuesNode = nodeAt(helm, "values")
+    const valuesObject = nodeAt(helm, "valuesObject")
     if (isMap(valuesObject)) {
         const sites = new Map<string, KeySite>()
         collectSites(valuesObject, [], sites, at)
@@ -460,14 +460,13 @@ function parametersLayer(
     at: (offset: number) => Position,
     fields: (item: YAMLMap) => Omit<Parameter, "name">
 ): LayerSource | undefined {
-    const node = helm?.get(key, true)
-    if (!isSeq(node) || node.items.length === 0) return undefined
+    const items = mapsAt(helm, key)
+    if (items === undefined || items.length === 0) return undefined
     const parameters: Parameter[] = []
     const sites = new Map<string, KeySite>()
-    for (const item of node.items) {
-        if (!isMap(item)) continue
+    for (const item of items) {
         const name = textAt(item, "name") ?? ""
-        const nameNode = item.get("name", true) as Node | undefined
+        const nameNode = nodeAt(item, "name")
         parameters.push({ name, ...fields(item) })
         if (nameNode?.range) {
             sites.set(pathKey(settingPath(name)), {
@@ -542,10 +541,8 @@ function scalarSpan(
 
 /** Lists the `sources` of an Application spec, or its one `source`. */
 export function sourcesOf(spec: YAMLMap): YAMLMap[] {
-    const sources = spec.get("sources", true)
-    if (isSeq(sources)) return sources.items.filter((item): item is YAMLMap => isMap(item))
-    const source = spec.get("source", true)
-    return isMap(source) ? [source] : []
+    const source = mapAt(spec, "source")
+    return mapsAt(spec, "sources") ?? (source === undefined ? [] : [source])
 }
 
 /** Turns a Git URL into a form that two spellings of one repository share: `git.example.com/acme/gitops`. */

@@ -29,7 +29,15 @@ import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
-import { logBrokenDocuments, mapAt, mapDocuments, pushNote, scalarAt, textAt } from "./yamlNodes"
+import {
+    logBrokenDocuments,
+    mapAt,
+    mapDocuments,
+    nodeAt,
+    pushNote,
+    scalarAt,
+    textAt
+} from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -130,32 +138,33 @@ export function readApplicationSetsWithSkips(
         if (!(textAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const setName = textAt(mapAt(root, "metadata"), "name") ?? ""
         // An ApplicationSet without a name gets its notes at `kind`.
-        const setSpan = spanOf(
-            (mapAt(root, "metadata")?.get("name", true) ?? root.get("kind", true)) as Node
-        ) ?? { start: { line: 0, column: 0 }, end: { line: 0, column: 0 } }
+        const setSpan = spanOf(nodeAt(mapAt(root, "metadata"), "name") ?? nodeAt(root, "kind")) ?? {
+            start: { line: 0, column: 0 },
+            end: { line: 0, column: 0 }
+        }
         const spec = mapAt(root, "spec")
         const template = mapAt(spec, "template")
         // A kustomize patch of an ApplicationSet may carry its metadata or its generators alone.
         if (spec === undefined || template === undefined) continue
-        const nameNode = mapAt(template, "metadata")?.get("name", true) as Node | undefined
+        const nameNode = nodeAt(mapAt(template, "metadata"), "name")
         if (!isScalar(nameNode)) {
             skip(setSpan, `ApplicationSet ${setName} has no template.metadata.name`)
             continue
         }
-        const patchNode = spec.get("templatePatch", true)
+        const patchNode = nodeAt(spec, "templatePatch")
         const patch = isScalar(patchNode) ? String(patchNode.value ?? "") : undefined
         if (patchNode !== undefined && patch === undefined) {
             skip(setSpan, `ApplicationSet ${setName} sets a templatePatch that holds no text`)
             continue
         }
-        const options = spec.get("goTemplateOptions", true)
+        const options = nodeAt(spec, "goTemplateOptions")
         const mode: Mode = {
             goTemplate: scalarAt(spec, "goTemplate") === true,
             missingKeyError:
                 isSeq(options) &&
                 options.items.some((item) => isScalar(item) && item.value === "missingkey=error")
         }
-        const generators = spec.get("generators", true)
+        const generators = nodeAt(spec, "generators")
         const paramSets: { params: Params; problems: readonly string[] }[] = []
         for (const [index, generator] of (isSeq(generators) ? generators.items : []).entries()) {
             const prefix = `ApplicationSet ${setName}, generator ${index}: `
@@ -215,7 +224,7 @@ export function templateNameLines(text: string): number[] {
         if (!isMap(document.contents)) continue
         if (scalarAt(document.contents, "kind") !== "ApplicationSet") continue
         const template = mapAt(mapAt(document.contents, "spec"), "template")
-        const name = mapAt(template, "metadata")?.get("name", true) as Node | undefined
+        const name = nodeAt(mapAt(template, "metadata"), "name")
         if (name?.range) lines.push(at(name.range[0]).line)
     }
     return lines
