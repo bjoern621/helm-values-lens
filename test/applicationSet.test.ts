@@ -900,6 +900,57 @@ ${template("{{ .env }}-{{ .app }}", "charts/app")}`)
         expect(reading.releases).toEqual([])
     })
 
+    it("keeps the value of the first generator where both set a key under goTemplate", () => {
+        const reading = readText(`${header}  goTemplate: true
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - app: web
+                  env: { name: prod, tier: front }
+          - list:
+              elements:
+                - app: api
+                  env: { name: dev, zone: west }
+${template("{{ .app }}-{{ .env.name }}-{{ .env.tier }}-{{ .env.zone }}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["web-prod-front-west"])
+    })
+
+    it("fails a flat matrix where both generators give one key different values, as Argo CD does", () => {
+        const reading = readText(`${header}  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - app: web
+          - list:
+              elements:
+                - app: api
+${template("{{app}}", "charts/app")}`)
+        expect(reading.releases).toEqual([])
+        expect(messages(reading)).toEqual([
+            "ApplicationSet inline, generator 0: Argo CD fails the matrix generator, since both generators set app: web and api"
+        ])
+        expect(reading.skips[0]?.start.line).toBe(6)
+    })
+
+    it("joins a flat matrix where both generators give one key the same value", () => {
+        const reading = readText(`${header}  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - app: web
+                  env: prod
+          - list:
+              elements:
+                - app: web
+                  tier: front
+${template("{{app}}-{{env}}-{{tier}}", "charts/app")}`)
+        expect(reading.releases.map((release) => release.name)).toEqual(["web-prod-front"])
+    })
+
     it("filters the combined parameter sets of a matrix", () => {
         const reading = readText(`${header}  goTemplate: true
   generators:

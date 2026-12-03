@@ -1018,7 +1018,11 @@ function compareText(a: string, b: string): number {
     return a < b ? -1 : a > b ? 1 : 0
 }
 
-/** Takes the first child's parameters into the second child, the way Argo CD does, and joins each pair. */
+/**
+ * Takes the first child's parameters into the second child and joins each pair, as `GenerateParams` in
+ * `applicationset/generators/matrix.go` of Argo CD does.
+ * Under `goTemplate`, a value of the first child wins over the second.
+ */
 function matrixParams(
     spec: Record<string, unknown>,
     mode: Mode,
@@ -1031,13 +1035,23 @@ function matrixParams(
         for (const second of generate(renderChild(children[1], first, mode), mode, context))
             result.push(
                 withProblemsOf(
-                    mode.goTemplate ? deepMerge(first, second) : { ...first, ...second },
+                    mode.goTemplate ? deepMerge(second, first) : combinedFlat(first, second),
                     first,
                     second
                 )
             )
     }
     return result
+}
+
+/** Joins two flat parameter sets as `CombineStringMaps` of Argo CD does, which fails the matrix on a key that the two sets give different values. */
+function combinedFlat(first: Params, second: Params): Params {
+    for (const [key, value] of Object.entries(second))
+        if (Object.hasOwn(first, key) && String(first[key]) !== String(value))
+            throw new Skip(
+                `Argo CD fails the matrix generator, since both generators set ${key}: ${String(first[key])} and ${String(value)}`
+            )
+    return { ...first, ...second }
 }
 
 /** Overrides each parameter set of the first child with the sets of later children that share its `mergeKeys` values. */

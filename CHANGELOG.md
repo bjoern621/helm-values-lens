@@ -51,6 +51,9 @@
 - An ApplicationSet reads `elementsYaml` and the files of a git files generator as Argo CD does, with go-yaml v2: a plain `on` reads as `true` and `1_000` as 1000 (kept the texts `on` and `1_000`).
   `toYaml` quotes a text such as `"on"` (wrote it bare, which Argo CD reads back as `true`).
 - The final values view quotes a text such as `"on"` (wrote it bare, which helm reads back as `true`).
+- Under `goTemplate: true`, a matrix generator keeps the value of its first generator where both set one key, as Argo CD does (took the value of the second).
+- Without `goTemplate`, a matrix generator yields no Application where its two generators give one key different values, as in Argo CD (took the value of the second).
+  A note at the generator names the key.
 
 ## v1.17.0 (2026-12-03)
 
