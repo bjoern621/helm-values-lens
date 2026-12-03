@@ -279,15 +279,18 @@ export class Indexer implements vscode.Disposable {
         this.freshRenders = new Set()
         const { helmPath } = readSettings()
         const started = Date.now()
+        const pending = this.state.releases.filter((release) => !skipped.has(release.spec.id))
+        const kept = await Promise.all(
+            pending.map((release) => this.renderCache?.get(release, helmPath))
+        )
         const releases: Release[] = []
-        for (const release of this.state.releases) {
-            if (skipped.has(release.spec.id)) continue
-            const kept = this.renderCache?.get(release, helmPath)
-            if (kept === undefined) releases.push(release)
-            else this.store(release, kept)
+        for (const [index, release] of pending.entries()) {
+            const render = kept[index]
+            if (render === undefined) releases.push(release)
+            else this.store(release, render)
         }
         this.state.notify()
-        const fromDisk = this.state.releases.length - skipped.size - releases.length
+        const fromDisk = pending.length - releases.length
         this.output.info(
             `Rendering ${countOf(releases.length, "release")} with helm. ${countOf(fromDisk, "render")} came from disk.`
         )

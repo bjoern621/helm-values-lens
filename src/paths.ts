@@ -1,4 +1,5 @@
-import { readdirSync, realpathSync, statSync } from "node:fs"
+import { statSync } from "node:fs"
+import { readdir, realpath, stat } from "node:fs/promises"
 import { join, posix, win32 } from "node:path"
 
 /**
@@ -28,31 +29,33 @@ export function isInside(child: string, dir: string, platform: string = process.
     return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
 }
 
-/** Lists each file under `dir` with its size and modification time, following links into folders once. */
-export function treeStamp(dir: string): string[] {
+/**
+ * Lists each file under `dir` with its size and modification time, following links into folders once.
+ * The list follows the order of the names, whatever order the reads of one folder finish in.
+ */
+export async function treeStamp(dir: string): Promise<string[]> {
     const stamps: string[] = []
     const visited = new Set<string>()
-    const walk = (folder: string, prefix: string) => {
+    const walk = async (folder: string, prefix: string): Promise<void> => {
         let real: string
         try {
-            real = realpathSync(folder)
+            real = await realpath(folder)
         } catch {
             return
         }
         if (visited.has(real)) return
         visited.add(real)
-        for (const name of readdirSync(folder).sort()) {
-            const path = join(folder, name)
-            let stat
-            try {
-                stat = statSync(path)
-            } catch {
-                continue
-            }
-            if (stat.isDirectory()) walk(path, `${prefix}${name}/`)
-            else stamps.push(`${prefix}${name}:${stat.size}:${stat.mtimeMs}`)
+        const names = (await readdir(folder)).sort()
+        const stats = await Promise.all(
+            names.map((name) => stat(join(folder, name)).catch(() => undefined))
+        )
+        for (const [index, name] of names.entries()) {
+            const each = stats[index]
+            if (each === undefined) continue
+            if (each.isDirectory()) await walk(join(folder, name), `${prefix}${name}/`)
+            else stamps.push(`${prefix}${name}:${each.size}:${each.mtimeMs}`)
         }
     }
-    walk(dir, "")
+    await walk(dir, "")
     return stamps
 }

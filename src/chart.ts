@@ -820,7 +820,7 @@ export async function buildDependencies(
     const inputs = JSON.stringify([
         declared,
         lock,
-        sources.map((source) => [source, treeStamp(source)]),
+        await Promise.all(sources.map(async (source) => [source, await treeStamp(source)])),
         present.sort()
     ])
     const target = join(buildsDir, `${BUILD_PREFIX}${hashOf(resolve(dir))}_${hashOf(inputs)}`)

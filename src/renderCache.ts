@@ -49,10 +49,11 @@ export class RenderCache {
     ) {}
 
     /** Hands back the render kept for the release, or undefined once an input changed since. */
-    get(release: Release, helmPath: string): Rendered | undefined {
+    async get(release: Release, helmPath: string): Promise<Rendered | undefined> {
         const entry = readJson<Entry>(this.fileOf(release))
         if (entry === undefined) return undefined
-        if (entry.fingerprint !== fingerprint(release, helmPath, this.schema)) return undefined
+        if (entry.fingerprint !== (await fingerprint(release, helmPath, this.schema)))
+            return undefined
         touch(this.fileOf(release))
         this.use(release)
         return { manifests: entry.manifests, resources: resourcesOf(entry.manifests) }
@@ -69,7 +70,7 @@ export class RenderCache {
         log: Log = SILENT
     ): Promise<void> {
         const entry: Entry = {
-            fingerprint: fingerprint(release, helmPath, this.schema),
+            fingerprint: await fingerprint(release, helmPath, this.schema),
             manifests: rendered.manifests
         }
         try {
@@ -137,7 +138,7 @@ export async function cachedRender(
     onRender?: (render: Promise<Rendered>) => void
 ): Promise<Rendered> {
     const title = releaseTitle(release.spec)
-    const kept = cache?.get(release, helmPath)
+    const kept = await cache?.get(release, helmPath)
     if (kept !== undefined) {
         log.debug(`${title}: took the render from disk`)
         return kept
@@ -172,7 +173,11 @@ function fileName(release: Release): string {
  * A chart file counts by its size and modification time, which spares reading every template.
  * A dependency that `helm dependency build` added in the cache counts by its path, which changes with each input of the build, and by its modification time, which changes where a version range builds again.
  */
-export function fingerprint(release: Release, helmPath: string, schema: number): string {
+export async function fingerprint(
+    release: Release,
+    helmPath: string,
+    schema: number
+): Promise<string> {
     const layers = release.trace.layers.slice(release.firstUserLayer).map((layer) => {
         if (layer.kind !== "file") return stringify(layer.data ?? {}, "yaml12")
         if (layer.fsPath === undefined) return ""
@@ -190,7 +195,7 @@ export function fingerprint(release: Release, helmPath: string, schema: number):
             call.args,
             [...call.files],
             layers,
-            treeStamp(release.chart.dir),
+            await treeStamp(release.chart.dir),
             (release.chart.built ?? []).map(
                 (entry) => `${entry}:${statSync(entry, { throwIfNoEntry: false })?.mtimeMs}`
             )

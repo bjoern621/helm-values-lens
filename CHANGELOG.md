@@ -11,6 +11,7 @@
 - A render kept on disk removes the half writes that a closed or crashed window left in the folder of renders (kept them for 30 days).
 - A chart repository shares one download and one failed try whatever its trailing slash, such as `https://charts.example.com/` (downloaded each spelling apart and tried each again).
   A registry with and without `oci://` shares them as well.
+- The other extensions of the window keep running while each release looks for its render on disk (each look held them for the time it took to list the files of its chart, about 2 ms for a chart of 300 files).
 - A chart repository whose URL carries a password names the URL without it in the log, in the problems and in the cache (wrote the password into each of them).
 - With `helmValuesLens.gitSources` set to `cache`, an Argo CD source with an empty `targetRevision` or `HEAD` follows a remote that makes another branch its default, on the next fetch (kept the default branch of the clone with git 2.47 and earlier).
 - Two windows of VS Code that fetch one repository of the Git cache at once both get the new commits (the later one could fail on a lock of the other and skip fetches for an hour).

@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { isInside, sameFile } from "../src/paths"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, describe, expect, it } from "vitest"
+import { isInside, sameFile, treeStamp } from "../src/paths"
 
 describe("two paths of one file", () => {
     it("match on Windows whatever the case of the drive letter and the names", () => {
@@ -29,5 +32,41 @@ describe("a file inside a folder", () => {
         expect(isInside("/repos/web", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web-api/a.yaml", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web/a/b.yaml", "/repos/web", "linux")).toBe(true)
+    })
+})
+
+describe("treeStamp", () => {
+    const root = mkdtempSync(join(tmpdir(), "tree-stamp-test-"))
+    const chart = join(root, "web")
+    const shared = join(root, "shared")
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    it("lists each file by its path in the chart, its size and its time, in the order of the names", async () => {
+        mkdirSync(join(chart, "templates"), { recursive: true })
+        mkdirSync(shared, { recursive: true })
+        writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
+        writeFileSync(join(chart, "Chart.yaml"), "name: web\n")
+        writeFileSync(join(chart, "templates", "a.yaml"), "kind: ConfigMap\n")
+        writeFileSync(join(shared, "_helpers.tpl"), "{{/* */}}\n")
+        for (const [path, seconds] of [
+            [join(chart, "values.yaml"), 1000],
+            [join(chart, "Chart.yaml"), 2000],
+            [join(chart, "templates", "a.yaml"), 3000],
+            [join(shared, "_helpers.tpl"), 4000]
+        ] as const)
+            utimesSync(path, seconds, seconds)
+        symlinkSync(shared, join(chart, "lib"))
+        symlinkSync(chart, join(chart, "templates", "loop"))
+        symlinkSync(join(root, "gone"), join(chart, "broken"))
+        expect(await treeStamp(chart)).toEqual([
+            "Chart.yaml:10:2000000",
+            "lib/_helpers.tpl:10:4000000",
+            "templates/a.yaml:16:3000000",
+            "values.yaml:12:1000000"
+        ])
+    })
+
+    it("lists nothing for a folder that does not exist", async () => {
+        expect(await treeStamp(join(root, "gone"))).toEqual([])
     })
 })

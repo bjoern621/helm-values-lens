@@ -52,7 +52,7 @@ describe("RenderCache", () => {
     it("hands back a render while the inputs of helm stay the same", async () => {
         const cache = new RenderCache(cacheDir)
         await cache.put(release, "helm", rendered)
-        const kept = new RenderCache(cacheDir).get(await demoRelease(), "helm")
+        const kept = await new RenderCache(cacheDir).get(await demoRelease(), "helm")
         expect(kept?.manifests).toBe(rendered.manifests)
         expect([...kept!.resources.keys()]).toEqual(["ConfigMap/web"])
     })
@@ -61,21 +61,23 @@ describe("RenderCache", () => {
         const cache = new RenderCache(cacheDir)
         await cache.put(release, "helm", rendered)
         appendFileSync(join(copy, "charts/app/values-base.yaml"), "\nextra: 1\n")
-        expect(cache.get(release, "helm")).toBeUndefined()
+        expect(await cache.get(release, "helm")).toBeUndefined()
     })
 
     it("drops a render once a template of the chart changes", async () => {
         const cache = new RenderCache(cacheDir)
         await cache.put(release, "helm", rendered)
         writeFileSync(join(copy, "charts/app/templates/extra.yaml"), "kind: Secret\n")
-        expect(cache.get(release, "helm")).toBeUndefined()
+        expect(await cache.get(release, "helm")).toBeUndefined()
     })
 
     it("keeps a render across an update of the extension that leaves the schema alone", async () => {
         await new RenderCache(cacheDir, RENDER_CACHE_SCHEMA).put(release, "helm", rendered)
-        expect(new RenderCache(cacheDir).get(release, "helm")?.manifests).toBe(rendered.manifests)
+        expect((await new RenderCache(cacheDir).get(release, "helm"))?.manifests).toBe(
+            rendered.manifests
+        )
         expect(
-            new RenderCache(cacheDir, RENDER_CACHE_SCHEMA + 1).get(release, "helm")
+            await new RenderCache(cacheDir, RENDER_CACHE_SCHEMA + 1).get(release, "helm")
         ).toBeUndefined()
     })
 
@@ -83,7 +85,7 @@ describe("RenderCache", () => {
         const cache = new RenderCache(cacheDir)
         await cache.put(release, "helm", rendered)
         const moved = { ...release, spec: { ...release.spec, namespace: "api" } }
-        expect(cache.get(moved, "helm")).toBeUndefined()
+        expect(await cache.get(moved, "helm")).toBeUndefined()
     })
 
     it("drops a render from another helm or an upgraded one", async () => {
@@ -91,15 +93,17 @@ describe("RenderCache", () => {
         writeFileSync(helm, "")
         const cache = new RenderCache(cacheDir)
         await cache.put(release, helm, rendered)
-        expect(cache.get(release, helm)?.manifests).toBe(rendered.manifests)
-        expect(cache.get(release, "/opt/helm")).toBeUndefined()
+        expect((await cache.get(release, helm))?.manifests).toBe(rendered.manifests)
+        expect(await cache.get(release, "/opt/helm")).toBeUndefined()
         utimesSync(helm, new Date(2030, 0, 1), new Date(2030, 0, 1))
-        expect(cache.get(release, helm)).toBeUndefined()
+        expect(await cache.get(release, helm)).toBeUndefined()
     })
 
     it("shares a render between two windows that hold the same release", async () => {
         await new RenderCache(cacheDir).put(release, "helm", rendered)
-        expect(new RenderCache(cacheDir).get(release, "helm")?.manifests).toBe(rendered.manifests)
+        expect((await new RenderCache(cacheDir).get(release, "helm"))?.manifests).toBe(
+            rendered.manifests
+        )
         expect(readdirSync(cacheDir)).toHaveLength(1)
     })
 
@@ -107,7 +111,7 @@ describe("RenderCache", () => {
         const api = join(scratch, "api")
         mkdirSync(api, { recursive: true })
         await new RenderCache(cacheDir).put(release, "helm", rendered)
-        const kept = new RenderCache(cacheDir).get(await demoRelease([api, copy]), "helm")
+        const kept = await new RenderCache(cacheDir).get(await demoRelease([api, copy]), "helm")
         expect(kept?.manifests).toBe(rendered.manifests)
         expect(readdirSync(cacheDir)).toHaveLength(1)
     })
@@ -121,7 +125,7 @@ describe("RenderCache", () => {
             manifests: "kind: Secret\n"
         })
         expect(readdirSync(cacheDir)).toHaveLength(2)
-        expect(cache.get(release, "helm")?.manifests).toBe(rendered.manifests)
+        expect((await cache.get(release, "helm"))?.manifests).toBe(rendered.manifests)
     })
 
     it("deletes the render of a release whose line moved, and keeps the render of another window", async () => {
@@ -133,8 +137,8 @@ describe("RenderCache", () => {
         await window.put(release, "helm", rendered)
         await window.put(moved, "helm", rendered)
         window.dropReplaced([moved.spec.id])
-        expect(window.get(release, "helm")).toBeUndefined()
-        expect(window.get(moved, "helm")).toBeDefined()
+        expect(await window.get(release, "helm")).toBeUndefined()
+        expect(await window.get(moved, "helm")).toBeDefined()
         expect(other.get(api, "helm")).toBeDefined()
         expect(readdirSync(cacheDir)).toHaveLength(2)
     })
@@ -145,7 +149,7 @@ describe("RenderCache", () => {
         await cache.put(release, "helm", rendered)
         await cache.put(other, "helm", rendered)
         expect(readdirSync(cacheDir)).toHaveLength(1)
-        expect(cache.get(other, "helm")).toBeDefined()
+        expect(await cache.get(other, "helm")).toBeDefined()
     })
 
     it("deletes the renders that no window read for a while", async () => {
@@ -158,11 +162,11 @@ describe("RenderCache", () => {
         const old = new Date(Date.now() - RENDER_UNREAD_LIFETIME_MS - 60_000)
         for (const name of readdirSync(cacheDir)) utimesSync(join(cacheDir, name), old, old)
         await cache.put(fresh, "helm", rendered)
-        expect(cache.get(read, "helm")).toBeDefined()
+        expect(await cache.get(read, "helm")).toBeDefined()
         await cache.prune()
-        expect(cache.get(read, "helm")).toBeDefined()
-        expect(cache.get(fresh, "helm")).toBeDefined()
-        expect(cache.get(unread, "helm")).toBeUndefined()
+        expect(await cache.get(read, "helm")).toBeDefined()
+        expect(await cache.get(fresh, "helm")).toBeDefined()
+        expect(await cache.get(unread, "helm")).toBeUndefined()
         expect(readdirSync(cacheDir)).toHaveLength(2)
     })
 
@@ -175,7 +179,7 @@ describe("RenderCache", () => {
         utimesSync(left, old, old)
         await cache.put(release, "helm", rendered)
         expect(readdirSync(cacheDir)).toHaveLength(1)
-        expect(cache.get(release, "helm")).toBeDefined()
+        expect(await cache.get(release, "helm")).toBeDefined()
     })
 })
 
