@@ -43,7 +43,7 @@ import { removeTree } from "./move"
 import { isFile, isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
-import { displayURL, firstLine, helmError, inOneLine, messageOf } from "./text"
+import { displayURL, FileError, firstLine, helmError, inOneLine, messageOf } from "./text"
 import { parse } from "./yaml"
 import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
@@ -1069,7 +1069,7 @@ async function untar(archive: string, into: string): Promise<void> {
         })
     } catch (error) {
         if (error instanceof ProgramTimeoutError)
-            throw new Error(`${archive} did not unpack: ${error.message}`)
+            throw new FileError(archive, `did not unpack: ${messageOf(error)}`)
         throw error
     }
 }
