@@ -1,7 +1,7 @@
-import { readFileSync, statSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { isFile, isFolder } from "./paths"
+import { isFile, isFolder, mtimeOf } from "./paths"
 
 /** How deep `[include] path` may nest, as git limits it. */
 const MAX_INCLUDE_DEPTH = 10
@@ -124,14 +124,6 @@ function readConfigFile(file: string, home: string, read: ReadConfig, depth = 0)
 function includedFile(path: string, from: string, home: string): string {
     if (path.startsWith("~/")) return join(home, path.slice(2))
     return resolve(dirname(from), path)
-}
-
-export function mtimeOf(file: string): number {
-    try {
-        return statSync(file).mtimeMs
-    } catch {
-        return -1
-    }
 }
 
 /** True while each file or folder keeps the mtime it had when read, -1 standing for one that did not exist. */

@@ -6,7 +6,7 @@ import { sha256 } from "./hash"
 import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
-import { treeStamp } from "./paths"
+import { mtimeOf, treeStamp } from "./paths"
 import { programPath } from "./process"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
@@ -196,9 +196,7 @@ export async function fingerprint(
             [...call.files],
             layers,
             await treeStamp(release.chart.dir),
-            (release.chart.built ?? []).map(
-                (entry) => `${entry}:${statSync(entry, { throwIfNoEntry: false })?.mtimeMs}`
-            )
+            (release.chart.built ?? []).map((entry) => `${entry}:${mtimeOf(entry)}`)
         ])
     )
 }

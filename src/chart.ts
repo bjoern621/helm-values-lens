@@ -41,7 +41,7 @@ import {
     writeIntoPlace
 } from "./diskCache"
 import { removeTree } from "./move"
-import { isFile, isFolder, isInside, treeStamp } from "./paths"
+import { isFile, isFolder, isInside, mtimeOf, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { displayURL, FileError, firstLine, helmError, inOneLine, messageOf } from "./text"
@@ -871,7 +871,7 @@ export async function buildDependencies(
 
 /** When helm built the dependencies in `folder`. A build without a stamp counts as built long ago. */
 function builtAt(folder: string): number {
-    return statSync(join(folder, BUILT_STAMP), { throwIfNoEntry: false })?.mtimeMs ?? 0
+    return mtimeOf(join(folder, BUILT_STAMP))
 }
 
 /** The time from which a build with a version range counts as current. */

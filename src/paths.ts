@@ -26,6 +26,15 @@ export function isFile(fsPath: string): boolean {
     return statSync(fsPath, { throwIfNoEntry: false })?.isFile() === true
 }
 
+/** When a file or a folder got modified last, in milliseconds since the epoch. -1 for a path that does not exist or that the user may not read. */
+export function mtimeOf(fsPath: string): number {
+    try {
+        return statSync(fsPath).mtimeMs
+    } catch {
+        return -1
+    }
+}
+
 /** True if `child` lies inside the folder `dir`, at any depth. False for `dir` itself. */
 export function isInside(child: string, dir: string, platform: string = process.platform): boolean {
     const path = platform === "win32" ? win32 : posix

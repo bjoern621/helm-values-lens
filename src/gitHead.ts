@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { inflateSync } from "node:zlib"
-import { gitDirsOf, mtimeOf, stampsHold } from "./git"
+import { gitDirsOf, stampsHold } from "./git"
+import { mtimeOf } from "./paths"
 
 /** How many annotated tags or symbolic refs a ref may lead through before its commit counts as unknown. */
 const MAX_REF_DEPTH = 5
