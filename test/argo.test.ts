@@ -74,6 +74,22 @@ spec:
         const [root] = readApplications(APP, text.replace("path: ./", "path: ."), checkoutOf)
         expect(root!.chart).toEqual({ kind: "directory", dir: "/repos/web" })
     })
+
+    it("reads a null field as a missing one, as Kubernetes drops it", () => {
+        const nulls = text.replace(
+            "    path: ./\n",
+            "    path: ./\n    chart: ~\n    targetRevision: null\n"
+        )
+        const [spec] = readApplications(
+            APP,
+            nulls.replace("    helm:\n", "    helm:\n      releaseName: ~\n"),
+            checkoutOf
+        )
+        expect(spec).toMatchObject({
+            chart: { kind: "directory", dir: "/repos/web" },
+            releaseName: "web"
+        })
+    })
 })
 
 describe("a values file read as helm reads it, with go-yaml v2", () => {

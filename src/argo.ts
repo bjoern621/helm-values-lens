@@ -187,7 +187,7 @@ const KUSTOMIZATION_NAMES = ["kustomization.yaml", "kustomization.yml", "Kustomi
 export function isChartFolder(source: YAMLMap, checkoutOf: CheckoutOf): boolean {
     if (SOURCE_TYPE_FIELDS.some((field) => source.has(field))) return false
     const path = scalarAt(source, "path")
-    if (path === undefined || path === null) return false
+    if (path === undefined) return false
     const checkout = checkoutOf(String(scalarAt(source, "repoURL") ?? ""))
     if (checkout === undefined) return false
     const dir = resolve(checkout, String(path))
@@ -546,9 +546,13 @@ function mapAt(map: YAMLMap | undefined, key: string): YAMLMap | undefined {
     return isMap(value) ? value : undefined
 }
 
+/**
+ * The value of the scalar under `key`.
+ * Undefined for a missing key, a null, a map or a list, since Kubernetes drops a null field of a custom resource before it stores it.
+ */
 function scalarAt(map: YAMLMap | undefined, key: string): unknown {
     const value = map?.get(key, true)
-    return isScalar(value) ? value.value : undefined
+    return isScalar(value) && value.value !== null ? value.value : undefined
 }
 
 /** Turns a Git URL into a form that two spellings of one repository share: `git.example.com/acme/gitops`. */
