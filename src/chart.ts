@@ -32,9 +32,7 @@ import {
     FolderRecords,
     freshPartial,
     placeInto,
-    PULL_RETRY_DELAY_MS,
     pruneUnread,
-    retryAt,
     retryText,
     safeName,
     shared,
@@ -87,10 +85,8 @@ export interface LoadedChart {
     dependencyFailure?: BuildFailure
 }
 
-/** A `helm dependency build` that failed, with the time from which the next read of the chart may try again. */
-export interface BuildFailure {
-    message: string
-    retryAt: number
+/** A `helm dependency build` that failed. `retryAt` of `src/diskCache.ts` gives the time from which the next read of the chart may try again. */
+export interface BuildFailure extends Failure {
     helmMissing: boolean
 }
 
@@ -835,11 +831,7 @@ export async function buildDependencies(
             ? { folder: target, sources }
             : {
                   sources,
-                  failure: {
-                      message: retryText(failed!),
-                      retryAt: retryAt(failed!),
-                      helmMissing: false
-                  }
+                  failure: { ...failed!, message: retryText(failed!), helmMissing: false }
               }
     try {
         await shared(builds, target, () =>
@@ -859,9 +851,11 @@ export async function buildDependencies(
         return {
             sources,
             failure: {
+                at: Date.now(),
                 message: messageOf(error),
+                // A failed download waits `PULL_RETRY_DELAY_MS`.
                 // A lock or a full disk on this machine says nothing about the repositories, so the next read of the releases tries again.
-                retryAt: error instanceof DownloadError ? Date.now() + PULL_RETRY_DELAY_MS : 0,
+                retryAt: error instanceof DownloadError ? undefined : 0,
                 helmMissing: error instanceof HelmNotFoundError
             }
         }
