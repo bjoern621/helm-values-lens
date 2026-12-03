@@ -8,6 +8,7 @@
 - Two windows of VS Code that fetch one repository of the Git cache at once both get the new commits (the later one could fail on a lock of the other and skip fetches for an hour).
   A lock that stays, such as one that a crashed git process left behind, holds the next fetch for a minute.
 - A chart whose dependencies got built in the storage of the extension renders as fast as a chart that holds them in `charts/` (copied the whole chart folder on each render, 0.5 s for a chart beside 3000 files).
+- A version range of a dependency keeps its last build while each daily refresh fails (the cleanup of builds that no window read for 30 days could delete it).
 
 ## v1.17.0 (2026-12-03)
 

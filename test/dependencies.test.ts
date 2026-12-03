@@ -8,6 +8,7 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
+    utimesSync,
     writeFileSync
 } from "node:fs"
 import { createServer, type Server } from "node:http"
@@ -315,6 +316,57 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
             )
         }
     )
+
+    /** Writes a chart named `name` that asks for a version range of `cache`, which builds again once a day. */
+    function writeRangeChart(name: string): string {
+        const dir = join(workspace, "charts", name)
+        write(
+            join(dir, "Chart.yaml"),
+            `apiVersion: v2\nname: ${name}\nversion: 0.1.0\ndependencies:\n  - name: cache\n    version: ^1.0.0\n    repository: ${repoURL}\n`
+        )
+        return dir
+    }
+
+    /** Sets the modification time of `dir` and of everything under it to `daysAgo` days back. */
+    function age(dir: string, daysAgo: number): void {
+        const then = new Date(Date.now() - daysAgo * 24 * 60 * 60_000)
+        for (const entry of readdirSync(dir, { recursive: true, encoding: "utf8" }))
+            utimesSync(join(dir, entry), then, then)
+        utimesSync(dir, then, then)
+    }
+
+    it("builds a version range again a day after its build, however recent its last read", async () => {
+        listRepository("secret")
+        const ranged = writeRangeChart("ranged")
+        const first = await buildDependencies(ranged, cacheDir, "helm")
+        if (first.folder === undefined) throw new Error("the range did not build")
+        age(first.folder, 2)
+        const before = requests.length
+        await buildDependencies(ranged, cacheDir, "helm")
+        expect(requests.length).toBeGreaterThan(before)
+        const after = requests.length
+        await buildDependencies(ranged, cacheDir, "helm")
+        expect(requests.length).toBe(after)
+    })
+
+    it("keeps the last build of a version range from the prune while a refresh fails", async () => {
+        listRepository("secret")
+        const ranged = writeRangeChart("ranged-old")
+        const first = await buildDependencies(ranged, cacheDir, "helm")
+        if (first.folder === undefined) throw new Error("the range did not build")
+        age(first.folder, 31)
+        listRepository("wrong")
+        refusing = true
+        try {
+            const before = requests.length
+            const build = await buildDependencies(ranged, cacheDir, "helm")
+            expect(requests.length).toBeGreaterThan(before)
+            expect(build.folder).toBe(first.folder)
+            expect(existsSync(join(first.folder, "cache-1.0.0.tgz"))).toBe(true)
+        } finally {
+            refusing = false
+        }
+    })
 
     it("builds from a repository that helm does not list", async () => {
         write(repositoriesFile, "repositories: []\n")

@@ -10,7 +10,7 @@ import {
     utimesSync,
     writeFileSync
 } from "node:fs"
-import { copyFile, cp, mkdir, readdir, readFile, stat } from "node:fs/promises"
+import { copyFile, cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import {
     basename,
     dirname,
@@ -103,6 +103,12 @@ const BUILD_UNREAD_LIFETIME_MS = 30 * 24 * 60 * 60_000
 
 /** The start of the folder name of each build of dependencies in the cache of charts. */
 const BUILD_PREFIX = "deps_"
+
+/**
+ * The file in a build of dependencies whose modification time tells when helm built them.
+ * The time of the folder tells when a window last read the build, for `dropUnreadBuilds`.
+ */
+const BUILT_STAMP = ".built"
 
 /** How long the check for a web page in place of a chart may take after a failed download. */
 const PAGE_CHECK_TIMEOUT_MS = 10_000
@@ -804,6 +810,7 @@ const builds = new Map<string, Promise<string>>()
  * The folder of the chart stays as it is.
  * A build gets kept by its inputs: the dependencies in Chart.yaml, the Chart.lock and the files of each `file://` dependency.
  * Without a Chart.lock, a version range builds again after `RANGE_REFRESH_DURATION_MS` or `forgetFailedPulls`, and keeps the last build where that fails.
+ * Each read of a build keeps it from `dropUnreadBuilds`.
  * A failed build fails again without a retry for `PULL_RETRY_DELAY_MS`, or until `forgetFailedPulls`.
  */
 export async function buildDependencies(
@@ -845,11 +852,9 @@ export async function buildDependencies(
     const target = join(buildsDir, `${BUILD_PREFIX}${hashOf(resolve(dir))}_${hashOf(inputs)}`)
     const name = `the dependencies of ${meta.name ?? basename(dir)}`
     const built = existsSync(target)
-    if (built && pinned) {
-        touch(target)
-        return { folder: target, sources }
-    }
-    if (built && statSync(target).mtimeMs >= refreshedSince(buildsDir))
+    // The read comes first, so that the prune of a refresh that fails spares the build that it falls back to.
+    if (built) touch(target)
+    if (built && (pinned || builtAt(target) >= refreshedSince(buildsDir)))
         return { folder: target, sources }
     readFailures(buildsDir)
     const failed = failedPulls.get(target)
@@ -892,6 +897,11 @@ export async function buildDependencies(
             }
         }
     }
+}
+
+/** When helm built the dependencies in `folder`. A build without a stamp counts as built long ago. */
+function builtAt(folder: string): number {
+    return statSync(join(folder, BUILT_STAMP), { throwIfNoEntry: false })?.mtimeMs ?? 0
 }
 
 /** The time from which a build with a version range counts as current. */
@@ -989,6 +999,7 @@ async function runDependencyBuild(
     const charts = join(copy, "charts")
     await mkdir(charts, { recursive: true })
     for (const vendored of unsourced) await removeTree(join(charts, vendored))
+    await writeFile(join(charts, BUILT_STAMP), "")
     await moveIntoPlace(charts, target)
     await removeTree(partial)
     return target
