@@ -30,6 +30,7 @@ import {
     nodeAt,
     objectLayer,
     parameterSite,
+    pushNote,
     readWorkspaceText,
     scalarAt,
     scalarText,
@@ -963,7 +964,15 @@ function* partContents(state: State, file: WorkspaceFile, withBases: boolean): G
             ? render(state, part.text, stateData(state))
             : { text: part.text, sourceOffset: (offset: number) => offset }
         const at: At = (offset) => positions(part.start + rendered.sourceOffset(offset))
-        yield partContent(state, mapDocuments(rendered.text, "goYamlV3").roots, file, at, withBases)
+        const { roots, broken } = mapDocuments(rendered.text, "goYamlV3")
+        for (const { offsets, message } of broken)
+            pushNote(state.context.logs, {
+                fsPath: file.fsPath,
+                start: at(offsets[0]),
+                end: at(offsets[1]),
+                message: `the Helmfile state file holds a YAML error: ${message}`
+            })
+        yield partContent(state, roots, file, at, withBases)
     }
 }
 

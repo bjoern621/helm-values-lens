@@ -23,8 +23,17 @@ export type { At }
 interface MapDocuments {
     roots: YAMLMap[]
     at: At
-    /** The documents that `roots` leaves out for a YAML error, each with the span and the message of its first error. */
-    broken: { source: string; start: Position; end: Position; message: string }[]
+    /**
+     * The documents that `roots` leaves out for a YAML error, each with the span and the message of its first error.
+     * `offsets` holds the span as offsets into the text, for a caller that maps them back through a render.
+     */
+    broken: {
+        source: string
+        start: Position
+        end: Position
+        offsets: [number, number]
+        message: string
+    }[]
 }
 
 /** The map documents of each parse that `parsedText` keeps. */
@@ -57,10 +66,12 @@ function mapDocumentsIn(
         const error = document.errors[0]
         if (error !== undefined) {
             const [from, to] = document.range
+            const offsets: [number, number] = [error.pos[0], Math.max(error.pos[1], error.pos[0])]
             broken.push({
                 source: text.slice(from, to),
-                start: at(error.pos[0]),
-                end: at(Math.max(error.pos[1], error.pos[0])),
+                start: at(offsets[0]),
+                end: at(offsets[1]),
+                offsets,
                 message: error.message
             })
         } else if (isMap(document.contents))

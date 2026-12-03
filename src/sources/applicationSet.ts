@@ -91,7 +91,7 @@ const DECISIVE_FIELDS = ["metadata.name", "spec.source", "spec.sources", "spec.d
 
 /** Reads the Applications that the ApplicationSets of a file generate. Hands the skips to the notes of the context. */
 export const readApplicationSets: SourceReader = (file, context) => {
-    if (!file.text.includes("argoproj.io")) return []
+    if (!file.text.includes("argoproj.io") || !/kind:\s*ApplicationSet\b/.test(file.text)) return []
     logBrokenDocuments(
         context.logs,
         file.fsPath,

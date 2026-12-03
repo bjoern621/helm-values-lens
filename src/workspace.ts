@@ -337,7 +337,7 @@ function folderEndingWith(index: WorkspaceIndex, key: string): string | undefine
 }
 
 const argoReader: SourceReader = (file, context) => {
-    if (!file.text.includes("argoproj.io")) return []
+    if (!file.text.includes("argoproj.io") || !/kind:\s*Application\b/.test(file.text)) return []
     logBrokenDocuments(
         context.logs,
         file.fsPath,

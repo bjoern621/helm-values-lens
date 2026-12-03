@@ -786,6 +786,28 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it.each([
+        ["helmfile.yaml", "releases:\n  - name: web\n     chart: ../../charts/app\n"],
+        [
+            "helmfile.yaml.gotmpl",
+            "environments:\n  default: {}\n  production: {}\n---\nreleases:\n  - name: {{ .Environment.Name }}-web\n    namespace: {{ .Environment.Name }}\n     chart: ../../charts/app\n"
+        ]
+    ])("logs a YAML error of %s once at its line in the file, without a note", (name, text) => {
+        const notes: SourceNote[] = []
+        const logs: SourceNote[] = []
+        const file = { fsPath: join(FIXTURES, "helmfile", "nested", name), text }
+        readHelmfile(file, { ...contextWith(file), notes, logs })
+        expect(notes).toEqual([])
+        // The yaml package places "Nested mappings are not allowed" on the key above the misindented one.
+        const line = text.split("\n").findIndex((each) => each.includes("chart:")) - 1
+        expect(logs.map(({ start, message }) => ({ line: start.line, message }))).toEqual([
+            {
+                line,
+                message: expect.stringMatching(/^the Helmfile state file holds a YAML error: /)
+            }
+        ])
+    })
+
     it("notes a missing base once at its entry where the state file yields no release", () => {
         const text = "environments:\n  default: {}\n  prod: {}\n---\nbases:\n  - absent.yaml\n"
         expect(helmfileNotes("helmfile.yaml", text)).toEqual([
