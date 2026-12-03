@@ -63,7 +63,7 @@ const PAGE_CHECK_TIMEOUT_MS = 10_000
  * How long a failed download stays failed before the next attempt, across restarts of VS Code.
  * A registry out of reach, such as one behind a VPN, would otherwise hold every start for `PULL_TIMEOUT_MS`.
  */
-const PULL_RETRY_DELAY_MS = 60 * 60_000
+export const PULL_RETRY_DELAY_MS = 60 * 60_000
 
 const pulls = new Map<string, Promise<string>>()
 interface FailedPull {
@@ -710,7 +710,7 @@ function unpackedDependency(archive: string, cacheDir: string): string | undefin
 const MAX_NAME_LENGTH = 200
 
 /** A folder name for `text`. A longer one keeps its start and ends on a hash of the whole text. */
-function safeName(text: string): string {
+export function safeName(text: string): string {
     const name = text.replace(/^[a-z]+:\/\//, "").replace(/[^\w.-]+/g, "_")
     if (name.length <= MAX_NAME_LENGTH) return name
     const hash = createHash("sha256").update(text).digest("hex").slice(0, 16)

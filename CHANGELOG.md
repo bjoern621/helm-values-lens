@@ -5,6 +5,11 @@
 ### Added
 
 - The message of a failed `helm template` offers `Show Output`.
+- With `helmValuesLens.gitSources` set to `cache`, a Git source renders the revision that it names where the checkout holds another one or the workspace lacks the repository (showed a revision warning or no release).
+  That covers Argo CD Applications, ApplicationSet git generators and Flux GitRepositories.
+  Git clones the repository into the storage of the extension and takes credentials from its credential helper or the SSH agent.
+  The hover names the commit, such as `(files of commit 4f9c1d2 from the Git cache)`.
+  The hints of a values file in the workspace leave out a release that reads another revision of that file.
 
 ### Fixed
 

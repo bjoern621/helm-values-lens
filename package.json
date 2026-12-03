@@ -117,6 +117,20 @@
                     "description": "Marks a release whose deployment file names another branch, tag or commit than its checkout holds, such as the `targetRevision` of an Argo CD Application or the `spec.ref` of a Flux GitRepository.",
                     "scope": "window"
                 },
+                "helmValuesLens.gitSources": {
+                    "type": "string",
+                    "enum": [
+                        "workspace",
+                        "cache"
+                    ],
+                    "enumDescriptions": [
+                        "Each Git source reads its checkout in the workspace as it stands. A source of a repository outside the workspace does not load.",
+                        "A Git source whose checkout holds another branch, tag or commit, or whose repository the workspace lacks, reads that revision from a copy that git clones into the cache of the extension. Git takes credentials from its credential helper or the SSH agent."
+                    ],
+                    "default": "workspace",
+                    "markdownDescription": "Where an Argo CD Application, an ApplicationSet git generator or a Flux GitRepository reads its files. With `cache`, the hints of a values file in the workspace leave out each release that reads another revision of that file.",
+                    "scope": "window"
+                },
                 "helmValuesLens.releases": {
                     "type": "array",
                     "default": [],

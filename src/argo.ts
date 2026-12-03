@@ -19,7 +19,7 @@ import {
     type Position
 } from "./yamlPaths"
 import type { CheckoutHead } from "./gitHead"
-import { revisionProblem } from "./revision"
+import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
 import { addNote, resolvedIn } from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
@@ -99,11 +99,37 @@ export interface ReleaseSpec {
     problems?: string[]
 }
 
-/** Maps a `repoURL` of a source to the folder that holds its checkout, or undefined for a repository outside the workspace. */
+/**
+ * Maps a `repoURL` of a source to the folder that holds its files, or undefined for a repository outside the workspace.
+ * With `revision`, the folder may come from the Git cache, where the checkout lacks the revision or the workspace lacks the repository.
+ */
 export interface CheckoutOf {
-    (repoURL: string): string | undefined
+    (repoURL: string, revision?: GitRevision): string | undefined
     /** What a checkout holds, to compare with the `targetRevision` of a source. Undefined for a folder without `.git`. */
     headOf?: (checkout: string) => CheckoutHead | undefined
+    /** Why the Git cache holds no files of the repository at `revision`. Undefined where it holds them or never tried. */
+    fetchFailure?: (repoURL: string, revision: GitRevision) => string | undefined
+}
+
+/** The revision of an Argo CD source: `targetRevision`, with the `tagPrefix` that a version constraint matches tags with. */
+export function argoRevision(source: YAMLMap): GitRevision & { tool: "argo"; tagPrefix: string } {
+    return {
+        tool: "argo",
+        revision: String(scalarAt(source, "targetRevision") ?? ""),
+        tagPrefix: String(scalarAt(source, "tagPrefix") ?? "")
+    }
+}
+
+/** Why a source finds no files of its repository: the failure of the Git cache, else the missing checkout. */
+export function missingCheckoutReason(
+    checkoutOf: CheckoutOf,
+    repoURL: string,
+    revision: GitRevision
+): string {
+    return (
+        checkoutOf.fetchFailure?.(repoURL, revision) ??
+        `${repoURL} is not checked out in the workspace`
+    )
 }
 
 /**
@@ -188,7 +214,7 @@ export function isChartFolder(source: YAMLMap, checkoutOf: CheckoutOf): boolean 
     if (SOURCE_TYPE_FIELDS.some((field) => source.has(field))) return false
     const path = scalarAt(source, "path")
     if (path === undefined) return false
-    const checkout = checkoutOf(String(scalarAt(source, "repoURL") ?? ""))
+    const checkout = checkoutOf(String(scalarAt(source, "repoURL") ?? ""), argoRevision(source))
     if (checkout === undefined) return false
     const dir = resolve(checkout, String(path))
     return (
@@ -276,13 +302,21 @@ export function readRelease(
     const checked = new Set<string>()
     // Argo CD renders the files of the revision that each source names, so a checkout on another revision shows other values.
     const checkRevision = (checkout: string, of: YAMLMap, prefix: string) => {
-        const head = checkoutOf.headOf?.(checkout)
-        const revision = String(scalarAt(of, "targetRevision") ?? "")
-        const key = `${checkout}\0${revision}`
-        if (head === undefined || checked.has(key)) return
+        const revision = argoRevision(of)
+        const key = `${checkout}\0${revision.revision}`
+        if (checked.has(key)) return
         checked.add(key)
-        const tagPrefix = String(scalarAt(of, "tagPrefix") ?? "")
-        const problem = revisionProblem(revision, head, basename(checkout), tagPrefix)
+        // The cache did not get the revision, so the source reads the checkout as it stands.
+        const failure = checkoutOf.fetchFailure?.(String(scalarAt(of, "repoURL") ?? ""), revision)
+        if (failure !== undefined) problems.push(prefix + failure)
+        const head = checkoutOf.headOf?.(checkout)
+        if (head === undefined) return
+        const problem = revisionProblem(
+            revision.revision,
+            head,
+            basename(checkout),
+            revision.tagPrefix
+        )
         if (problem !== undefined) problems.push(prefix + problem)
     }
     const chartName = scalarAt(source, "chart")
@@ -297,12 +331,15 @@ export function readRelease(
             version: String(scalarAt(source, "targetRevision") ?? "")
         }
     } else if (sourcePath !== undefined) {
-        const checkout = checkoutOf(repoURL)
+        const checkout = checkoutOf(repoURL, argoRevision(source))
         chartDir = checkout === undefined ? undefined : resolve(checkout, String(sourcePath))
         if (checkout !== undefined) checkRevision(checkout, source, "")
         chart =
             chartDir === undefined
-                ? { kind: "unresolved", reason: `${repoURL} is not checked out in the workspace` }
+                ? {
+                      kind: "unresolved",
+                      reason: missingCheckoutReason(checkoutOf, repoURL, argoRevision(source))
+                  }
                 : { kind: "directory", dir: chartDir }
     } else {
         chart = { kind: "unresolved", reason: "the source names neither a chart nor a path" }
@@ -325,10 +362,13 @@ export function readRelease(
         for (const item of valueFiles.items) {
             if (!isScalar(item)) continue
             const raw = String(item.value)
-            const layer = valueFileLayer(raw, refs, chartDir, checkoutOf)
+            const layer = valueFileLayer(raw, refSources, chartDir, checkoutOf)
             const ref = /^\$([^/]+)\//.exec(raw)?.[1]
             const refSource = ref === undefined ? undefined : refSources.get(ref)
-            const refCheckout = refSource === undefined ? undefined : checkoutOf(refs.get(ref!)!)
+            const refCheckout =
+                refSource === undefined
+                    ? undefined
+                    : checkoutOf(refs.get(ref!)!, argoRevision(refSource))
             if (refCheckout !== undefined) checkRevision(refCheckout, refSource!, `$${ref}: `)
             if (layer.kind === "file") {
                 layer.span = scalarSpan(item, at)
@@ -425,15 +465,15 @@ function parametersLayer(
 
 function valueFileLayer(
     raw: string,
-    refs: Map<string, string>,
+    refSources: Map<string, YAMLMap>,
     chartDir: string | undefined,
     checkoutOf: CheckoutOf
 ): LayerSource {
     const label = raw.replace(/^\$[^/]+\//, "")
     const refMatch = /^\$([^/]+)\/(.*)$/.exec(raw)
     if (refMatch !== null) {
-        const repoURL = refs.get(refMatch[1]!)
-        if (repoURL === undefined)
+        const refSource = refSources.get(refMatch[1]!)
+        if (refSource === undefined)
             return {
                 kind: "file",
                 label,
@@ -441,14 +481,15 @@ function valueFileLayer(
                 raw,
                 problem: `no source has ref: ${refMatch[1]}`
             }
-        const checkout = checkoutOf(repoURL)
+        const repoURL = String(scalarAt(refSource, "repoURL") ?? "")
+        const checkout = checkoutOf(repoURL, argoRevision(refSource))
         if (checkout === undefined)
             return {
                 kind: "file",
                 label,
                 fsPath: undefined,
                 raw,
-                problem: `${repoURL} is not checked out in the workspace`
+                problem: missingCheckoutReason(checkoutOf, repoURL, argoRevision(refSource))
             }
         return { kind: "file", label, fsPath: normalize(join(checkout, refMatch[2]!)), raw }
     }

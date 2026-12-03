@@ -1,0 +1,411 @@
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { PULL_RETRY_DELAY_MS } from "../src/chart"
+import { GIT_FETCH_INTERVAL_MS, GitCache, type GitAnswer, gitReason } from "../src/gitCache"
+import type { Log } from "../src/log"
+import { type MirrorRefs, resolveRevision } from "../src/revision"
+import { discover } from "../src/workspace"
+
+const NO_HELM = "/nonexistent/helm"
+
+/** Runs git in `dir` without the Git config of the machine. */
+function git(dir: string, ...args: string[]): string {
+    return execFileSync(
+        "git",
+        [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            ...args
+        ],
+        {
+            cwd: dir,
+            encoding: "utf8",
+            env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }
+        }
+    ).trim()
+}
+
+/** Writes the values of the chart in `dir`, commits them and hands back the commit. */
+function commit(dir: string, replicas: number): string {
+    writeFileSync(join(dir, "chart", "values.yaml"), `replicas: ${replicas}\n`)
+    git(dir, "add", ".")
+    git(dir, "commit", "-q", "-m", `replicas ${replicas}`)
+    return git(dir, "rev-parse", "HEAD")
+}
+
+/** A log that keeps each line, to tell which git commands ran. */
+function recording(): Log & { lines: string[] } {
+    const lines: string[] = []
+    const keep = (line: string) => void lines.push(line)
+    return { lines, info: keep, warn: keep, debug: keep }
+}
+
+function replicasIn(answer: GitAnswer): string {
+    if (answer.kind !== "ready") throw new Error(`expected a ready answer, got ${answer.kind}`)
+    return readFileSync(join(answer.dir, "chart", "values.yaml"), "utf8").trim()
+}
+
+const A = "a".repeat(40)
+const B = "b".repeat(40)
+const C = "c".repeat(40)
+const D = "d".repeat(40)
+
+describe("resolveRevision", () => {
+    const refs: MirrorRefs = {
+        head: "refs/heads/main",
+        commits: new Map([
+            ["refs/heads/main", A],
+            ["refs/heads/next", B],
+            ["refs/tags/v1.0.0", C],
+            ["refs/tags/v1.1.0", D]
+        ])
+    }
+    const argo = (revision: string) => resolveRevision({ tool: "argo", revision }, refs)
+
+    it("takes HEAD of the remote for an empty revision and HEAD", () => {
+        expect(argo("")).toEqual({ commit: A })
+        expect(argo("HEAD")).toEqual({ commit: A })
+    })
+
+    it("takes a branch or a tag by its short or full name", () => {
+        expect(argo("next")).toEqual({ commit: B })
+        expect(argo("refs/heads/next")).toEqual({ commit: B })
+        expect(argo("v1.0.0")).toEqual({ commit: C })
+    })
+
+    it("takes the highest tag that a constraint matches", () => {
+        expect(argo("^1.0.0")).toEqual({ commit: D })
+        expect(argo("~1.0.0")).toEqual({ commit: C })
+    })
+
+    it("takes a full commit as written and the start of one for the mirror to complete", () => {
+        expect(argo(A.toUpperCase())).toEqual({ commit: A })
+        expect(argo("abc1234")).toEqual({ abbreviated: "abc1234" })
+    })
+
+    it("names nothing for a revision that matches no ref and no commit", () => {
+        expect(argo("feature")).toBeUndefined()
+        expect(argo("refs/next")).toBeUndefined()
+    })
+
+    it("takes the strongest field of a Flux spec.ref", () => {
+        const flux = (ref: Record<string, string>) => resolveRevision({ tool: "flux", ref }, refs)
+        expect(flux({ commit: B, tag: "v1.0.0" })).toEqual({ commit: B })
+        expect(flux({ tag: "v1.0.0", semver: ">=1.0.0", branch: "next" })).toEqual({ commit: C })
+        expect(flux({ semver: ">=1.0.0", branch: "next" })).toEqual({ commit: D })
+        expect(flux({ name: "refs/heads/next" })).toEqual({ commit: B })
+        expect(flux({ branch: "next" })).toEqual({ commit: B })
+    })
+
+    it("takes the branch master for a Flux spec.ref without a field", () => {
+        expect(resolveRevision({ tool: "flux", ref: {} }, refs)).toBeUndefined()
+        const withMaster = { ...refs, commits: new Map([["refs/heads/master", A]]) }
+        expect(resolveRevision({ tool: "flux", ref: {} }, withMaster)).toEqual({ commit: A })
+    })
+})
+
+describe("gitReason", () => {
+    it("points a refused sign-in at the credential helper and the SSH agent", () => {
+        const reason = gitReason({
+            stderr: "fatal: could not read Username for 'https://git.example.com': terminal prompts disabled\n"
+        })
+        expect(reason).toContain("credential helper")
+        expect(reason).toContain("SSH agent")
+    })
+
+    it("names the first fatal line that git wrote for any other failure", () => {
+        expect(
+            gitReason({
+                stderr: "Cloning into bare repository...\nfatal: 'x' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+            })
+        ).toBe("'x' does not appear to be a git repository")
+    })
+})
+
+describe("GitCache", () => {
+    let root: string
+    let remote: string
+    let url: string
+    const commits: Record<string, string> = {}
+    let now = Date.now()
+    const clock = () => now
+
+    beforeAll(() => {
+        root = mkdtempSync(join(tmpdir(), "git-cache-"))
+        const work = join(root, "work")
+        mkdirSync(join(work, "chart"), { recursive: true })
+        git(work, "init", "-q", "-b", "main")
+        writeFileSync(
+            join(work, "chart", "Chart.yaml"),
+            "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+        )
+        commits.v1 = commit(work, 1)
+        git(work, "tag", "-a", "v1.0.0", "-m", "v1.0.0")
+        commits.main = commit(work, 2)
+        git(work, "switch", "-q", "-c", "next")
+        commits.next = commit(work, 3)
+        git(work, "switch", "-q", "main")
+        remote = join(root, "remote.git")
+        git(root, "clone", "-q", "--bare", work, remote)
+        url = `file://${remote}`
+    })
+
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    it("clones once and writes out a tag, a branch and a commit, each into the folder of its commit", async () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const log = recording()
+        const tag = { tool: "argo", revision: "v1.0.0" } as const
+        const branch = { tool: "argo", revision: "next" } as const
+        const sha = { tool: "argo", revision: commits.main! } as const
+        for (const revision of [tag, branch, sha])
+            expect(cache.lookup(url, revision).kind).toBe("pending")
+        await cache.fetchPending(log)
+        expect(replicasIn(cache.lookup(url, tag))).toBe("replicas: 1")
+        expect(replicasIn(cache.lookup(url, branch))).toBe("replicas: 3")
+        expect(replicasIn(cache.lookup(url, sha))).toBe("replicas: 2")
+        expect(log.lines.filter((line) => line.startsWith("Cloning"))).toHaveLength(1)
+        expect(log.lines).toContain(`remote: v1.0.0 resolved to ${commits.v1}`)
+        const answer = cache.lookup(url, tag)
+        expect(answer.kind === "ready" && cache.commitOf(join(answer.dir, "chart"))).toMatchObject({
+            url,
+            commit: commits.v1
+        })
+    })
+
+    it("reuses the mirror and the commit folders after a restart, without fetching within the interval", async () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const log = recording()
+        const tag = { tool: "argo", revision: "v1.0.0" } as const
+        expect(cache.lookup(url, tag).kind).toBe("pending")
+        await cache.fetchPending(log)
+        expect(replicasIn(cache.lookup(url, tag))).toBe("replicas: 1")
+        expect(log.lines.filter((line) => /^(Cloning|Fetching)/.test(line))).toEqual([])
+    })
+
+    it("fetches a revision that the mirror lacks, within the interval as well", async () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const work = join(root, "work")
+        git(work, "tag", "v2.0.0", commits.next!)
+        git(work, "push", "-q", remote, "v2.0.0")
+        const log = recording()
+        const revision = { tool: "argo", revision: "v2.0.0" } as const
+        expect(cache.lookup(url, revision).kind).toBe("pending")
+        await cache.fetchPending(log)
+        expect(replicasIn(cache.lookup(url, revision))).toBe("replicas: 3")
+        expect(log.lines.filter((line) => line.startsWith("Fetching"))).toHaveLength(1)
+    })
+
+    it("moves a branch on once the interval has passed and a discovery asks for a refresh", async () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const branch = { tool: "argo", revision: "next" } as const
+        cache.lookup(url, branch)
+        await cache.fetchPending()
+        expect(replicasIn(cache.lookup(url, branch))).toBe("replicas: 3")
+        const work = join(root, "work")
+        git(work, "switch", "-q", "next")
+        commit(work, 4)
+        git(work, "push", "-q", remote, "next")
+        git(work, "switch", "-q", "main")
+        // Within the interval and without a refresh, the answer stays.
+        expect(replicasIn(cache.lookup(url, branch, true))).toBe("replicas: 3")
+        now += GIT_FETCH_INTERVAL_MS
+        expect(replicasIn(cache.lookup(url, branch))).toBe("replicas: 3")
+        expect(cache.lookup(url, branch, true).kind).toBe("pending")
+        await cache.fetchPending()
+        expect(replicasIn(cache.lookup(url, branch))).toBe("replicas: 4")
+    })
+
+    it("names a revision that the remote lacks", async () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const revision = { tool: "argo", revision: "v9.0.0" } as const
+        cache.lookup(url, revision)
+        await cache.fetchPending()
+        expect(cache.lookup(url, revision)).toEqual({
+            kind: "failed",
+            reason: `${url} has no branch, tag or commit that v9.0.0 names`
+        })
+    })
+
+    it("tries a remote out of reach once per retry delay, and again after forget", async () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const missing = `file://${join(root, "missing.git")}`
+        const revision = { tool: "argo", revision: "main" } as const
+        const log = recording()
+        expect(cache.lookup(missing, revision).kind).toBe("pending")
+        await cache.fetchPending(log)
+        const failed = cache.lookup(missing, revision)
+        expect(failed.kind).toBe("failed")
+        expect(failed.kind === "failed" && failed.reason).toMatch(
+            /did not clone: .*Last try at \d\d:\d\d\. Reload Releases tries again\.$/
+        )
+        expect(log.lines.filter((line) => line.startsWith("Cloning"))).toHaveLength(1)
+
+        // A new window reads the failure from disk and waits as well.
+        const restarted = new GitCache(join(root, "cache"), clock)
+        now += PULL_RETRY_DELAY_MS / 2
+        expect(restarted.lookup(missing, revision).kind).toBe("failed")
+
+        restarted.forget()
+        expect(restarted.lookup(missing, revision).kind).toBe("pending")
+    })
+})
+
+describe("discovery with the Git cache", () => {
+    let root: string
+    let remote: string
+    let url: string
+    let v1: string
+    let next: string
+
+    beforeAll(() => {
+        root = mkdtempSync(join(tmpdir(), "git-sources-"))
+        const work = join(root, "work")
+        mkdirSync(join(work, "chart"), { recursive: true })
+        git(work, "init", "-q", "-b", "main")
+        writeFileSync(
+            join(work, "chart", "Chart.yaml"),
+            "apiVersion: v2\nname: web\nversion: 1.0.0\n"
+        )
+        v1 = commit(work, 1)
+        git(work, "tag", "v1.0.0")
+        commit(work, 2)
+        git(work, "switch", "-q", "-c", "next")
+        next = commit(work, 3)
+        git(work, "switch", "-q", "main")
+        remote = join(root, "remote.git")
+        git(root, "clone", "-q", "--bare", work, remote)
+        url = `file://${remote}`
+        mkdirSync(join(root, "workspace", "apps"), { recursive: true })
+    })
+
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    /** An Application that renders the chart of the remote at `revision` with the values of `valuesRevision` from a ref source. */
+    function writeApplication(revision: string, valuesRevision: string): void {
+        writeFileSync(
+            join(root, "workspace", "apps", "web.yaml"),
+            `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  sources:
+    - repoURL: ${url}
+      path: chart
+      targetRevision: ${revision}
+      helm:
+        valueFiles:
+          - $values/chart/values.yaml
+    - repoURL: ${url}
+      targetRevision: ${valuesRevision}
+      ref: values
+`
+        )
+    }
+
+    const run = (gitCache: GitCache | undefined) =>
+        discover([join(root, "workspace")], join(root, "helm-cache"), NO_HELM, {
+            ...(gitCache === undefined ? {} : { gitCache })
+        })
+
+    it("leaves a repository outside the workspace unloaded without the Git cache", async () => {
+        writeApplication("v1.0.0", "next")
+        const discovery = await run(undefined)
+        expect(discovery.failures.map((failure) => failure.reason)).toEqual([
+            `${url} is not checked out in the workspace`
+        ])
+    })
+
+    it("reads the chart and a ref source of a repository outside the workspace, each at its own revision", async () => {
+        writeApplication("v1.0.0", "next")
+        const gitCache = new GitCache(join(root, "git"))
+        const discovery = await run(gitCache)
+        expect(discovery.failures).toEqual([])
+        const [release] = discovery.releases
+        expect(gitCache.commitOf(release!.chart.dir)?.commit).toBe(v1)
+        const valuesLayer = release!.spec.layers[0]!
+        expect(valuesLayer.kind === "file" && gitCache.commitOf(valuesLayer.fsPath!)?.commit).toBe(
+            next
+        )
+        expect(release!.spec.origin).toBe(
+            `Argo CD Application (files of commit ${v1.slice(0, 7)} and ${next.slice(0, 7)} from the Git cache)`
+        )
+    })
+
+    it("finds the chart of a source without a type field once the cache holds its folder", async () => {
+        writeFileSync(
+            join(root, "workspace", "apps", "web.yaml"),
+            `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: ${url}
+    path: chart
+    targetRevision: next
+`
+        )
+        const gitCache = new GitCache(join(root, "git"))
+        const discovery = await run(gitCache)
+        expect(
+            discovery.releases.map((release) => gitCache.commitOf(release.chart.dir)?.commit)
+        ).toEqual([next])
+    })
+
+    it("keeps reading a checkout that holds the revision, and reads another revision from the cache", async () => {
+        const checkout = join(root, "workspace", "web")
+        git(root, "clone", "-q", url, checkout)
+        try {
+            writeApplication("main", "main")
+            const gitCache = new GitCache(join(root, "git"))
+            let discovery = await run(gitCache)
+            expect(discovery.releases[0]!.chart.dir).toBe(join(checkout, "chart"))
+
+            writeApplication("v1.0.0", "main")
+            discovery = await run(gitCache)
+            const [release] = discovery.releases
+            expect(gitCache.commitOf(release!.chart.dir)?.commit).toBe(v1)
+            expect(release!.spec.layers[0]).toMatchObject({
+                fsPath: join(checkout, "chart", "values.yaml")
+            })
+            // The chart in the checkout gets no guessed release of its own, since the Application deploys it at another revision.
+            expect(discovery.releases).toHaveLength(1)
+        } finally {
+            rmSync(checkout, { recursive: true, force: true })
+        }
+    })
+
+    it("names why the Git cache holds no files where the remote is out of reach", async () => {
+        const missing = `file://${join(root, "missing.git")}`
+        writeFileSync(
+            join(root, "workspace", "apps", "web.yaml"),
+            `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: ${missing}
+    path: chart
+    targetRevision: main
+    helm:
+      releaseName: web
+`
+        )
+        const discovery = await run(new GitCache(join(root, "git")))
+        expect(discovery.failures.map((failure) => failure.reason)).toEqual([
+            expect.stringMatching(/did not clone: .*Reload Releases tries again\.$/)
+        ])
+    })
+})

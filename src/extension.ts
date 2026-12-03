@@ -17,6 +17,7 @@ import { StatusBar } from "./editor/statusBar"
 import { registerValueViews } from "./editor/valueViews"
 import { VirtualDocs } from "./editor/virtualDocs"
 import { WorkingFile } from "./editor/workingFile"
+import { GitCache } from "./gitCache"
 import { RenderCache } from "./renderCache"
 import { RELEASE_FILE } from "./workspace"
 
@@ -30,7 +31,14 @@ export function activate(context: vscode.ExtensionContext): void {
         void rm(join(context.storageUri.fsPath, "renders"), { recursive: true, force: true }).catch(
             () => undefined
         )
-    const indexer = new Indexer(state, output, context.globalStorageUri.fsPath, renderCache)
+    const gitCache = new GitCache(join(context.globalStorageUri.fsPath, "git"))
+    const indexer = new Indexer(
+        state,
+        output,
+        context.globalStorageUri.fsPath,
+        renderCache,
+        gitCache
+    )
     const docs = new VirtualDocs(state)
     const workingFile = new WorkingFile()
     const watcher = vscode.workspace.createFileSystemWatcher(WATCHED_FILES)
@@ -48,7 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
         new ProblemsStatus(state, output),
         new Diagnostics(state),
         ...registerValueViews(state),
-        registerCodeActions(state),
+        registerCodeActions(state, (fsPath) => gitCache.holds(fsPath)),
         registerCodeLens(state),
         registerCompletion(state),
         ...registerNavigation(state),

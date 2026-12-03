@@ -36,6 +36,8 @@ export interface Settings {
     codeLens: boolean
     diagnostics: boolean
     revisionCheck: boolean
+    /** Where a Git source of another revision, or of a repository outside the workspace, reads its files. */
+    gitSources: "workspace" | "cache"
 }
 
 /**
@@ -58,7 +60,8 @@ export function readSettings(): Settings {
         inlayHints: config.get("inlayHints.enabled", true),
         codeLens: config.get("codeLens.enabled", true),
         diagnostics: config.get("diagnostics.enabled", true),
-        revisionCheck: config.get("diagnostics.revision", true)
+        revisionCheck: config.get("diagnostics.revision", true),
+        gitSources: config.get("gitSources") === "cache" ? "cache" : "workspace"
     }
 }
 

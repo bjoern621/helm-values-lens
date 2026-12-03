@@ -1,6 +1,7 @@
 import { join, relative } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
+import type { GitCache } from "../gitCache"
 import { HelmNotFoundError } from "../helmBinary"
 import { releaseTitle } from "../hints"
 import { durationSince } from "../log"
@@ -53,7 +54,9 @@ export class Indexer implements vscode.Disposable {
         private readonly state: LensState,
         private readonly output: vscode.LogOutputChannel,
         private readonly cacheDir: string,
-        private readonly renderCache: RenderCache | undefined
+        private readonly renderCache: RenderCache | undefined,
+        /** The Git sources that read another revision than their checkout. Discovery reads it while `gitSources` says `cache`. */
+        private readonly gitCache: GitCache
     ) {}
 
     dispose(): void {
@@ -66,6 +69,7 @@ export class Indexer implements vscode.Disposable {
         this.charts.clear()
         this.walk = undefined
         forgetFailedPulls(join(this.cacheDir, "charts"))
+        this.gitCache.forget()
         forgetDiskTexts()
         clearApplicationSetCache()
         this.output.info("Reload Releases: downloads that failed before get tried again")
@@ -168,6 +172,8 @@ export class Indexer implements vscode.Disposable {
                 configured: settings.releases,
                 repositories: settings.repositories,
                 checkRevisions: settings.revisionCheck,
+                gitCache: settings.gitSources === "cache" ? this.gitCache : undefined,
+                refreshGit: render,
                 // Rendering each chart that renders Applications on every keystroke would keep helm busy, so typing reuses the renders of the last save.
                 renders: render ? undefined : this.renderedSoFar(),
                 cache: this.renderCache,

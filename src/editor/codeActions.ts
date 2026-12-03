@@ -43,12 +43,16 @@ interface RegionKeys {
  * Offers to move a key that some charts ignore to a values file that only the releases reading it take.
  * The fixes edit values files and the values blocks of Applications alike.
  */
-export function registerCodeActions(state: LensState): vscode.Disposable {
+export function registerCodeActions(
+    state: LensState,
+    /** True for a file of the Git cache, whose edits git overwrites and no release of the workspace reads. */
+    cached: (fsPath: string) => boolean
+): vscode.Disposable {
     return vscode.languages.registerCodeActionsProvider(
         DOCUMENT_SELECTOR,
         {
             provideCodeActions: (document, range, context) =>
-                codeActions(state, document, range, context)
+                cached(document.uri.fsPath) ? [] : codeActions(state, document, range, context)
         },
         { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }
     )

@@ -1,8 +1,14 @@
 import { createHash } from "node:crypto"
 import { basename, dirname, join, normalize } from "node:path"
 import { isMap, isScalar, type Node, type YAMLMap } from "yaml"
-import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
-import { GIT_REPOSITORY_REF_FIELDS, gitRepositoryRefProblem } from "../revision"
+import {
+    type ChartRef,
+    type LayerSource,
+    missingCheckoutReason,
+    type Parameter,
+    type ReleaseSpec
+} from "../argo"
+import { GIT_REPOSITORY_REF_FIELDS, type GitRevision, gitRepositoryRefProblem } from "../revision"
 import type { KeySite } from "../yamlPaths"
 import type { SourceContext, SourceReader } from "./types"
 import {
@@ -207,8 +213,14 @@ function helmChart(
         }
     }
 
-    const checkout = context.checkoutOf(url)
-    if (checkout === undefined) return unreadable(`${url} is not checked out in the workspace`)
+    const ref = mapAt(mapAt(source.root, "spec"), "ref")
+    const fields = Object.fromEntries(
+        GIT_REPOSITORY_REF_FIELDS.map((field) => [field, String(scalarAt(ref, field) ?? "")])
+    )
+    const revision: GitRevision = { tool: "flux", ref: fields }
+    const checkout = context.checkoutOf(url, revision)
+    if (checkout === undefined)
+        return unreadable(missingCheckoutReason(context.checkoutOf, url, revision))
     // Source-controller reads the values files relative to the root of the source.
     const layers = valuesFiles.flatMap((raw): LayerSource[] => {
         const fsPath = normalize(join(checkout, raw))
@@ -216,15 +228,12 @@ function helmChart(
         return [{ kind: "file", label: raw, fsPath, raw }]
     })
     const head = context.checkoutOf.headOf?.(checkout)
-    const ref = mapAt(mapAt(source.root, "spec"), "ref")
-    const fields = Object.fromEntries(
-        GIT_REPOSITORY_REF_FIELDS.map((field) => [field, String(scalarAt(ref, field) ?? "")])
-    )
     // Source-controller packages the chart from the revision that `spec.ref` names. A checkout on another revision holds other values.
     const problem =
-        head === undefined
+        context.checkoutOf.fetchFailure?.(url, revision) ??
+        (head === undefined
             ? undefined
-            : gitRepositoryRefProblem(fields, head, name, basename(checkout))
+            : gitRepositoryRefProblem(fields, head, name, basename(checkout)))
     return {
         chart: { kind: "directory", dir: normalize(join(checkout, chartName)) },
         valuesFiles: layers,

@@ -23,7 +23,7 @@ interface Running {
 }
 
 /**
- * Keeps the downloads and renders of the current discovery and picks the one that the status bar names.
+ * Keeps the downloads, renders and Git fetches of the current discovery and picks the one that the status bar names.
  * `changed` fires whenever the text or the tooltip would read differently.
  */
 export class Steps {
@@ -64,7 +64,7 @@ export class Steps {
         const now = Date.now()
         const [step] = this.running.splice(index, 1)
         if (activity.kind === "render") this.rendered++
-        else this.downloaded++
+        else if (activity.kind !== "fetch") this.downloaded++
         if (now - step!.started >= STEP_SHOW_DELAY_MS) {
             this.held = { label: stepLabel(activity), ended: now }
             this.later(STEP_HOLD_MS)
@@ -150,7 +150,8 @@ export function progressTooltip({ kind, done, total }: Progress): string {
 const STEP_VERBS: Record<Activity["kind"], string> = {
     download: "Downloading",
     resolve: "Resolving",
-    render: "Rendering"
+    render: "Rendering",
+    fetch: "Fetching"
 }
 
 function stepLabel({ kind, name }: Activity): string {

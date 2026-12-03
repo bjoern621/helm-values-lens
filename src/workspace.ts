@@ -15,6 +15,7 @@ import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle } from "./hints"
 import { buildRelease, type ReadText, readFromDisk, type Release } from "./release"
 import { remotesOf } from "./git"
+import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
 import { isInside, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
@@ -114,7 +115,17 @@ export interface DiscoveryOptions {
     exclude?: readonly string[]
     /** Whether to compare the revision that a source names with the HEAD of its checkout. On unless false. */
     checkRevisions?: boolean
+    /**
+     * Where a source reads a Git repository that the workspace lacks, or a revision that its checkout does not hold.
+     * Without it, every source reads the checkout as it stands.
+     */
+    gitCache?: GitCache
+    /** Whether a branch read from the Git cache fetches once its mirror is older than `GIT_FETCH_INTERVAL_MS`. */
+    refreshGit?: boolean
 }
+
+/** How often discovery fetches what the files read in the Git cache name and reads them again, for a source in the cache that names another source. */
+const MAX_GIT_ROUNDS = 3
 
 /** Folder entries as `readdir` lists them, or `undefined` for a folder that could not be listed. */
 type Listing = Dirent[] | undefined
@@ -376,12 +387,32 @@ function discoverSpecs(
     logs: SourceNote[]
     index: WorkspaceIndex
     context: SourceContext
+    /** The specs of each file that read a revision which the Git cache has not answered yet. */
+    waiting: Set<ReleaseSpec>
+    /**
+     * How many files read a revision which the Git cache has not answered yet, the ones that yielded no spec included.
+     * An Application without a type field yields a release only once its chart folder exists.
+     */
+    waitingFiles: number
+    /** How many lookups so far asked the Git cache for a revision that it has not answered yet. */
+    pending: () => number
 } {
     const readText = options.readText ?? readFromDisk
     const index = options.index ?? indexWorkspace(roots, options.exclude)
-    const checkoutOf =
+    const base =
         options.checkoutOf ??
         checkoutsOf(index, options.repositories, roots, options.checkRevisions)
+    let pending = 0
+    const checkoutOf =
+        options.gitCache === undefined
+            ? base
+            : cachedCheckouts(
+                  base,
+                  options.gitCache,
+                  (checkout) => checkoutHead(checkout, headCacheOf(index)),
+                  options.refreshGit ?? false,
+                  () => pending++
+              )
     const files: WorkspaceFile[] = []
     for (const fsPath of index.files) {
         try {
@@ -395,7 +426,10 @@ function discoverSpecs(
     const context: SourceContext = { files, checkoutOf, notes, logs }
     const readers = [...DEFAULT_READERS, ...(options.readers ?? [])]
     const specs: ReleaseSpec[] = []
+    const waiting = new Set<ReleaseSpec>()
+    let waitingFiles = 0
     for (const file of files) {
+        const before = { specs: specs.length, pending }
         for (const reader of readers) {
             try {
                 specs.push(...reader(file, context))
@@ -411,9 +445,44 @@ function discoverSpecs(
                 })
             }
         }
+        if (pending === before.pending) continue
+        waitingFiles++
+        for (const spec of specs.slice(before.specs)) waiting.add(spec)
     }
     specs.push(...configuredReleases(options.configured ?? [], roots))
-    return { specs: preferWorkspaceCharts(specs, index, checkoutOf), notes, logs, index, context }
+    const preferred = preferWorkspaceCharts(specs, index, checkoutOf).map((spec, at) => {
+        const marked = options.gitCache === undefined ? spec : fromGitCache(spec, options.gitCache)
+        if (waiting.delete(specs[at]!)) waiting.add(marked)
+        return marked
+    })
+    return {
+        specs: preferred,
+        notes,
+        logs,
+        index,
+        context,
+        waiting,
+        waitingFiles,
+        pending: () => pending
+    }
+}
+
+/** Names the commit in the origin of a release that reads its chart or a values file from the Git cache. */
+function fromGitCache(spec: ReleaseSpec, gitCache: GitCache): ReleaseSpec {
+    const paths = [
+        ...(spec.chart.kind === "directory" ? [spec.chart.dir] : []),
+        ...spec.layers.flatMap((layer) =>
+            layer.kind === "file" && layer.fsPath !== undefined ? [layer.fsPath] : []
+        )
+    ]
+    const commits = [
+        ...new Set(paths.flatMap((path) => gitCache.commitOf(path)?.commit.slice(0, 7) ?? []))
+    ]
+    if (commits.length === 0) return spec
+    return {
+        ...spec,
+        origin: `${spec.origin} (files of commit ${commits.join(" and ")} from the Git cache)`
+    }
 }
 
 function configuredReleases(
@@ -615,10 +684,15 @@ export async function loadRelease(
     return release
 }
 
-/** A step of discovery that calls helm and can take seconds: a chart that downloads, a version range that resolves or a release that renders. */
+/**
+ * A step of discovery that calls helm or git and can take seconds: a chart that downloads, a version range that resolves, a release that renders or a Git repository that clones or fetches.
+ */
 export interface Activity {
-    kind: "download" | "resolve" | "render"
-    /** The chart and its version for a download or a range, such as `web 1.2.0` or `web ^1.2.0`. The title of the release for a render. */
+    kind: "download" | "resolve" | "render" | "fetch"
+    /**
+     * The chart and its version for a download or a range, such as `web 1.2.0` or `web ^1.2.0`. The title of the release for a render.
+     * The repository for a fetch, such as `web`, with the revision where its files get written out, such as `web v1.2.0`.
+     */
     name: string
 }
 
@@ -668,8 +742,9 @@ export async function discover(
 ): Promise<Discovery> {
     const readText = options.readText ?? readFromDisk
     const charts = options.charts ?? new Map<string, LoadedChart>()
-    const { specs, notes, logs, index, context } = discoverSpecs(roots, options)
-    const { checkoutOf } = context
+    let read = discoverSpecs(roots, options)
+    const { index } = read
+    const { specs, notes, logs } = read
     const discovery: Discovery = {
         releases: [],
         failures: [],
@@ -737,15 +812,30 @@ export async function discover(
             return []
         }
         discovery.rendered.set(spec.id, rendered)
-        const { specs: children, problems } = renderedApplications(
-            release,
-            rendered.manifests,
-            { files: context.files, checkoutOf },
-            readText
-        )
-        release.problems.push(...problems)
-        return children
+        const readRendered = () => {
+            const current = read
+            const before = current.pending()
+            const found = renderedApplications(
+                release,
+                rendered.manifests,
+                { files: current.context.files, checkoutOf: current.context.checkoutOf },
+                readText
+            )
+            return { ...found, waiting: current.pending() > before }
+        }
+        let found = readRendered()
+        for (let round = 1; round < MAX_GIT_ROUNDS && found.waiting; round++) {
+            await fetchGit()
+            found = readRendered()
+        }
+        release.problems.push(...found.problems)
+        return found.specs
     }
+    /** Clones, fetches and writes out what the lookups of the Git cache asked for. */
+    const fetchGit = () =>
+        options.gitCache?.fetchPending(options.log, (name, work) =>
+            track({ kind: "fetch", name }, work)
+        ) ?? Promise.resolve()
     /** Visits the releases that no earlier step visited, counting each for the progress. */
     const visitAll = async (items: readonly ReleaseSpec[], depth: number): Promise<void> => {
         const fresh: ReleaseSpec[] = []
@@ -764,13 +854,37 @@ export async function discover(
             await visitAll(children, depth + 1)
         })
     }
-    await visitAll(specs, 1)
+    const ready = specs.filter((spec) => !read.waiting.has(spec))
+    await Promise.all([
+        visitAll(ready, 1),
+        (async () => {
+            // Each round reads the files again once the Git cache holds what the last round asked for.
+            for (let round = 0; round < MAX_GIT_ROUNDS && read.waitingFiles > 0; round++) {
+                await fetchGit()
+                read = discoverSpecs(roots, { ...options, index })
+                discovery.notes = read.notes
+                discovery.logs = read.logs
+                await visitAll(
+                    read.specs.filter((spec) => !read.waiting.has(spec)),
+                    1
+                )
+            }
+            await visitAll(read.specs, 1)
+        })()
+    ])
     // A chart that only rendered Applications use gets no guessed release, so the guesses wait for the renders.
     const used = [
         ...discovery.releases.map((release) => release.spec),
         ...discovery.failures.map((failure) => failure.spec)
     ]
-    const loadedDirs = discovery.releases.map((release) => release.chart.dir)
+    const loadedDirs = discovery.releases.flatMap((release) => {
+        const { gitCache } = options
+        const twin =
+            gitCache === undefined
+                ? undefined
+                : workspaceTwin(release.chart.dir, gitCache, read.context.checkoutOf)
+        return twin === undefined ? [release.chart.dir] : [release.chart.dir, twin]
+    })
     await visitAll(chartReleases(index, used, loadedDirs), 1)
     placeReleases([
         ...discovery.releases.map((release) => release.spec),

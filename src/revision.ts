@@ -142,3 +142,114 @@ function described(head: CheckoutHead): string {
     if (tag !== undefined) return `the tag ${tag.slice("refs/tags/".length)}`
     return `the commit ${head.commit!.slice(0, SHORT_COMMIT_LENGTH)}`
 }
+
+/** The revision that a deployment file names for a Git source, as the tool that reads it spells it. */
+export type GitRevision =
+    { tool: "argo"; revision: string; tagPrefix?: string } | { tool: "flux"; ref: GitRepositoryRef }
+
+/** Names a revision in a log line or a message, such as `v1.2.0` or `spec.ref.branch main`. */
+export function revisionText(revision: GitRevision): string {
+    if (revision.tool === "argo") return revision.revision.trim() || "HEAD"
+    const field = GIT_REPOSITORY_REF_FIELDS.find(
+        (name) => (revision.ref[name]?.trim() ?? "") !== ""
+    )
+    return field === undefined
+        ? `the default branch ${FLUX_DEFAULT_BRANCH}`
+        : `spec.ref.${field} ${revision.ref[field]!.trim()}`
+}
+
+/**
+ * True where the checkout holds another revision than the source names, as `revisionProblem` and `gitRepositoryRefProblem` tell.
+ * False where both agree and where the checkout lacks what it takes to tell.
+ */
+export function differsFromCheckout(revision: GitRevision, head: CheckoutHead): boolean {
+    return revision.tool === "argo"
+        ? revisionProblem(revision.revision, head, "", revision.tagPrefix) !== undefined
+        : gitRepositoryRefProblem(revision.ref, head, "", "") !== undefined
+}
+
+/** The refs of a mirror: each full ref name with the commit that it leads to, annotated tags peeled, in the order of their names. */
+export interface MirrorRefs {
+    /** The branch that HEAD of the remote named at the clone, such as `refs/heads/main`. */
+    head: string | undefined
+    commits: ReadonlyMap<string, string>
+}
+
+/** A revision that resolved to a commit, or to the start of one, which the objects of the mirror have to complete. */
+export type ResolvedRevision = { commit: string } | { abbreviated: string }
+
+/**
+ * Resolves a revision against the refs of a mirror, the way the tool resolves it against the remote.
+ * Undefined for a revision that names no ref and no commit.
+ */
+export function resolveRevision(
+    revision: GitRevision,
+    refs: MirrorRefs
+): ResolvedRevision | undefined {
+    return revision.tool === "argo"
+        ? resolveArgoRevision(revision.revision.trim(), revision.tagPrefix ?? "", refs)
+        : resolveFluxRef(revision.ref, refs)
+}
+
+/**
+ * Follows `lsRemote` and `resolveRevisionWithOptions` of `util/git/client.go` in Argo CD:
+ * a full commit as it stands, the newest tag that a version constraint matches, a ref by its full or short name, then the start of a commit.
+ * An empty revision stands for HEAD.
+ */
+function resolveArgoRevision(
+    revision: string,
+    tagPrefix: string,
+    refs: MirrorRefs
+): ResolvedRevision | undefined {
+    if (/^[0-9a-f]{40}$/i.test(revision)) return { commit: revision.toLowerCase() }
+    let wanted = revision === "" ? "HEAD" : revision
+    wanted = maxVersion(wanted, tagNames(refs), tagPrefix) ?? wanted
+    // Argo CD follows the symbolic HEAD before a branch that someone named `HEAD`.
+    if (wanted === "HEAD" && refs.head !== undefined) {
+        const commit = refs.commits.get(refs.head)
+        if (commit !== undefined) return { commit }
+    }
+    const short = !wanted.startsWith("refs/")
+    for (const [ref, commit] of refs.commits)
+        if (ref === wanted || (short && shortRefName(ref) === wanted)) return { commit }
+    if (/^[0-9a-f]{7,}$/i.test(wanted)) return { abbreviated: wanted.toLowerCase() }
+    return undefined
+}
+
+/** Follows `clone` of `fluxcd/pkg/git/gogit`: the strongest field of `spec.ref` wins, and no field clones the branch `master`. */
+function resolveFluxRef(ref: GitRepositoryRef, refs: MirrorRefs): ResolvedRevision | undefined {
+    const field = GIT_REPOSITORY_REF_FIELDS.find((name) => (ref[name]?.trim() ?? "") !== "")
+    const wanted = field === undefined ? FLUX_DEFAULT_BRANCH : ref[field]!.trim()
+    const at = (name: string) => {
+        const commit = refs.commits.get(name)
+        return commit === undefined ? undefined : { commit }
+    }
+    switch (field) {
+        case "commit":
+            if (/^[0-9a-f]{40}$/i.test(wanted)) return { commit: wanted.toLowerCase() }
+            return /^[0-9a-f]{7,}$/i.test(wanted)
+                ? { abbreviated: wanted.toLowerCase() }
+                : undefined
+        case "name":
+            return at(wanted)
+        case "tag":
+            return at(`refs/tags/${wanted}`)
+        case "semver": {
+            const tag = fluxSemverTag(wanted, tagNames(refs))
+            return tag === undefined ? undefined : at(`refs/tags/${tag}`)
+        }
+        default:
+            return at(`refs/heads/${wanted}`)
+    }
+}
+
+function tagNames(refs: MirrorRefs): string[] {
+    return [...refs.commits.keys()].flatMap((ref) =>
+        ref.startsWith("refs/tags/") ? [ref.slice("refs/tags/".length)] : []
+    )
+}
+
+/** The short name of a ref as go-git gives it: `main` for `refs/heads/main`, `pull/1/head` for `refs/pull/1/head`. */
+function shortRefName(ref: string): string {
+    return /^refs\/(?:heads\/|tags\/|remotes\/)?(.+)$/.exec(ref)?.[1] ?? ref
+}

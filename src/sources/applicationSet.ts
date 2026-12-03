@@ -16,13 +16,14 @@ import {
 } from "yaml"
 import {
     helmSourcesOf,
+    missingCheckoutReason,
     type ReleaseSpec,
     readRelease,
     sourceLine,
     sourcesOf,
     sourceTitle
 } from "../argo"
-import { revisionProblem } from "../revision"
+import { type GitRevision, revisionProblem } from "../revision"
 import { goYamlV2, type Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import { mapDocuments, resolvedIn } from "./yamlNodes"
@@ -719,15 +720,18 @@ function listParams(spec: Record<string, unknown>, mode: Mode): Params[] {
 
 function gitParams(spec: Record<string, unknown>, mode: Mode, context: GeneratorContext): Params[] {
     const repoURL = String(spec.repoURL ?? "")
-    const checkout = context.checkoutOf(repoURL)
-    if (checkout === undefined) throw new Skip(`${repoURL} is not checked out in the workspace`)
+    const revision = typeof spec.revision === "string" ? spec.revision : ""
+    const gitRevision: GitRevision = { tool: "argo", revision }
+    const checkout = context.checkoutOf(repoURL, gitRevision)
+    if (checkout === undefined)
+        throw new Skip(missingCheckoutReason(context.checkoutOf, repoURL, gitRevision))
     // Argo CD lists the directories and files of the revision that the generator names, so a checkout on another revision yields other Applications.
     const head = context.checkoutOf.headOf?.(checkout)
-    const revision = typeof spec.revision === "string" ? spec.revision : ""
     const problem =
-        head === undefined
+        context.checkoutOf.fetchFailure?.(repoURL, gitRevision) ??
+        (head === undefined
             ? undefined
-            : revisionProblem(revision, head, basename(checkout), "", "git generator revision")
+            : revisionProblem(revision, head, basename(checkout), "", "git generator revision"))
     if (problem !== undefined) context.problems.add(problem)
     const prefix = typeof spec.pathParamPrefix === "string" ? spec.pathParamPrefix : ""
     const values = isObject(spec.values) ? spec.values : {}
