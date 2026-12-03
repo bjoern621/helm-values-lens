@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises"
-import { basename } from "node:path"
+import { basename, join } from "node:path"
 import * as vscode from "vscode"
 import { registerCodeActions } from "./editor/codeActions"
 import { registerCodeLens } from "./editor/codeLens"
@@ -29,8 +29,9 @@ export function activate(context: vscode.ExtensionContext): void {
     const renderCache = new RenderCache(caches.renders)
     void renderCache.prune()
     // The storage of the workspace holds the renders of an older version, which nothing reads.
+    // The folder keeps its old name whatever cacheFolders names the renders.
     if (context.storageUri !== undefined)
-        void rm(cacheFolders(context.storageUri.fsPath).renders, {
+        void rm(join(context.storageUri.fsPath, "renders"), {
             recursive: true,
             force: true
         }).catch(() => undefined)
