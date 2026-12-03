@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The release picker marks "All releases" as not recommended, since it puts a hint per release on each line.
+
 ## v1.18.0 (2026-12-03)
 
 ### Added

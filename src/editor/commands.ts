@@ -100,7 +100,8 @@ async function selectRelease(state: LensState, workingFile: WorkingFile): Promis
     const root = firstRoot()
     const all: ReleaseItem = {
         label: "All releases",
-        description: "names each release in its hints",
+        description: "not recommended",
+        detail: "Puts a hint per release on each line, each named after its release, which crowds the editor.",
         id: ALL_RELEASES
     }
     const items = withCurrentFirst(
