@@ -22,6 +22,8 @@
   A plain `0777` reads as 511, `1_000` as 1000 and `0X1F` as 31 (read 777 and the texts `1_000` and `0X1F`).
   A release with `installed: off` or an `installedTemplate` that renders `"no"` stays out (showed the release, or a problem).
   A label keeps its text as written, such as `0777`.
+- An ApplicationSet reads `elementsYaml` and the files of a git files generator as Argo CD does, with go-yaml v2: a plain `on` reads as `true` and `1_000` as 1000 (kept the texts `on` and `1_000`).
+  `toYaml` quotes a text such as `"on"` (wrote it bare, which Argo CD reads back as `true`).
 
 ## v1.17.0 (2026-12-03)
 

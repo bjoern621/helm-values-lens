@@ -205,7 +205,7 @@ export function readApplicationSetsWithSkips(
 export function templateNameLines(text: string): number[] {
     const lineCounter = new LineCounter()
     const lines: number[] = []
-    for (const document of parseAllDocuments(text, "yaml12", { lineCounter })) {
+    for (const document of parseAllDocuments(text, "goYamlV2", { lineCounter })) {
         if (!("contents" in document) || !isMap(document.contents)) continue
         if (scalarAt(document.contents, "kind") !== "ApplicationSet") continue
         const template = mapAt(mapAt(document.contents, "spec"), "template")
@@ -707,7 +707,7 @@ function listParams(spec: Record<string, unknown>, mode: Mode): Params[] {
     if (typeof spec.elementsYaml === "string") {
         let parsed: unknown
         try {
-            parsed = parse(spec.elementsYaml, "yaml12")
+            parsed = parse(spec.elementsYaml, "goYamlV2")
         } catch (error) {
             throw new Skip(`elementsYaml does not parse: ${messageOf(error)}`)
         }
@@ -817,7 +817,7 @@ function appendValues(params: Params, values: Record<string, unknown>, mode: Mod
 function fileContents(checkout: string, file: string): Record<string, unknown>[] {
     let data: unknown
     try {
-        data = parse(readFileSync(join(checkout, file), "utf8"), "yaml12")
+        data = parse(readFileSync(join(checkout, file), "utf8"), "goYamlV2")
     } catch (error) {
         throw new Skip(`${file} does not parse: ${messageOf(error)}`)
     }
@@ -1729,7 +1729,7 @@ function callFunction(name: string, thunks: (() => unknown)[]): unknown {
         case "toYaml":
             return args[0] === undefined || args[0] === null
                 ? "null"
-                : stringify(args[0], "yaml12", { sortMapEntries: true }).replace(/\n$/, "")
+                : stringify(args[0], "goYamlV2", { sortMapEntries: true }).replace(/\n$/, "")
         case "indent":
             return indented(number(args[0]), text(args[1]))
         case "nindent":

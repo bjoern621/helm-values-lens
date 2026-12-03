@@ -954,6 +954,33 @@ ${template(expression.replaceAll('"', '\\"'), "charts/app")}`).releases[0]?.name
     })
 })
 
+describe("YAML that Argo CD reads with go-yaml v2", () => {
+    const names = (generator: string, name: string, goTemplate = true) =>
+        readText(`${header}  goTemplate: ${goTemplate}
+  generators:
+    - ${generator}
+${template(name.replaceAll('"', '\\"'), "charts/app")}`).releases.map((release) => release.name)
+
+    it("reads on as true and 1_000 as 1000 in elementsYaml", () => {
+        const list = `list:\n        elementsYaml: "- { flag: on, size: 1_000 }"`
+        expect(names(list, "{{ .flag }}-{{ .size }}")).toEqual(["true-1000"])
+    })
+
+    it("reads on as true and 1_000 as 1000 in a file of the git files generator", () => {
+        const git = `git:
+        repoURL: https://example.com/fixtures.git
+        revision: HEAD
+        files:
+          - path: appset/flags/config.yaml`
+        expect(names(git, "{{flag}}-{{size}}", false)).toEqual(["true-1000"])
+    })
+
+    it("quotes the text on in toYaml", () => {
+        const list = `list:\n        elements:\n          - { flag: "on" }`
+        expect(names(list, "{{ .flag | toYaml }}")).toEqual(['"on"'])
+    })
+})
+
 describe("a kustomize patch of an ApplicationSet", () => {
     const head =
         "apiVersion: argoproj.io/v1alpha1\nkind: ApplicationSet\nmetadata:\n  name: previews\n"
