@@ -61,7 +61,7 @@ Click the CodeLens above each Application, Helmfile release, HelmRelease or kust
 
 ## Pick the release for a shared file
 
-![The release picker lists web-production on top, marked current, then All releases and web-staging](docs/release-picker.png)
+![The release picker lists web-production on top, marked current, then All releases, marked not recommended, and web-staging](docs/release-picker.png)
 
 One values file often feeds staging and production.
 Click the release in the status bar to pick the one whose values the hints show.
