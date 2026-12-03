@@ -12,6 +12,7 @@ import {
     sep
 } from "node:path"
 import type { ChartRef } from "./argo"
+import { type ChartFile, type DeclaredDependency, readChartFile } from "./chartFile"
 import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
@@ -259,7 +260,7 @@ async function pullRange(ref: RepositoryChart, target: string, helmPath: string)
     let version: string
     try {
         await pullChart(ref, partial, helmPath)
-        version = String(chartMeta(join(partial, ref.chart)).version ?? "")
+        version = String(readChartFile(join(partial, ref.chart)).version ?? "")
     } catch (error) {
         await removeTree(partial)
         throw error
@@ -355,7 +356,7 @@ async function adoptRangeDownload(
 ): Promise<void> {
     const old = versionFolder(cacheDir, ref)
     if (!existsSync(join(old, ref.chart, "Chart.yaml"))) return
-    const version = String(chartMeta(join(old, ref.chart)).version ?? "")
+    const version = String(readChartFile(join(old, ref.chart)).version ?? "")
     if (!EXACT_VERSION.test(version)) return
     try {
         await moveToVersionFolder(old, cacheDir, { ...ref, version })
@@ -642,7 +643,7 @@ export async function loadChart(
     cacheDir: string,
     build: DependencyBuild = {}
 ): Promise<LoadedChart> {
-    const meta = chartMeta(dir)
+    const meta = readChartFile(dir)
     const own = await chartsIn(join(dir, "charts"), cacheDir)
     const added =
         build.folder === undefined
@@ -668,32 +669,6 @@ export async function loadChart(
     return chart
 }
 
-interface DeclaredDependency {
-    name: string
-    alias?: string
-    condition?: string
-    tags?: string[]
-    version?: unknown
-    repository?: unknown
-}
-
-interface ChartMeta {
-    name?: string
-    version?: string
-    dependencies?: DeclaredDependency[]
-}
-
-/** Reads the Chart.yaml in `dir`. Throws an error that names the file where its YAML does not parse. */
-function chartMeta(dir: string): ChartMeta {
-    const fsPath = join(dir, "Chart.yaml")
-    const text = readFileSync(fsPath, "utf8")
-    try {
-        return (parse(text, "goYamlV2") ?? {}) as ChartMeta
-    } catch (error) {
-        throw new Error(`${fsPath} does not parse: ${messageOf(error)}`)
-    }
-}
-
 /** A chart in a `charts/` folder. */
 interface PackedChart {
     /** The folder of the chart, or the folder in the cache that its archive got unpacked to. */
@@ -715,7 +690,7 @@ async function chartsIn(chartsDir: string, cacheDir: string): Promise<PackedChar
               ? await unpackedDependency(entry, cacheDir)
               : undefined
         if (dir === undefined || !existsSync(join(dir, "Chart.yaml"))) continue
-        charts.push({ dir, name: String(chartMeta(dir).name ?? item.name), entry })
+        charts.push({ dir, name: String(readChartFile(dir).name ?? item.name), entry })
     }
     return charts
 }
@@ -727,12 +702,12 @@ async function chartsIn(chartsDir: string, cacheDir: string): Promise<PackedChar
 async function addDependencies(
     chart: LoadedChart,
     packed: PackedChart[],
-    meta: ChartMeta,
+    meta: ChartFile,
     parentPath: ValuePath,
     cacheDir: string
 ): Promise<void> {
     for (const { dir: subDir, name: subName } of packed) {
-        const subMeta = chartMeta(subDir)
+        const subMeta = readChartFile(subDir)
         const declared =
             meta.dependencies?.filter((dependency) => dependency.name === subName) ?? []
         for (const declaration of declared.length > 0 ? declared : [{ name: subName }]) {
@@ -794,9 +769,9 @@ export async function buildDependencies(
     log: Log = SILENT,
     onDownload?: OnDownload
 ): Promise<DependencyBuild> {
-    let meta: ChartMeta
+    let meta: ChartFile
     try {
-        meta = chartMeta(dir)
+        meta = readChartFile(dir)
     } catch {
         return {}
     }

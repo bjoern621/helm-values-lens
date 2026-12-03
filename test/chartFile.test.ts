@@ -1,0 +1,58 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { chartNameLine, readChartFile } from "../src/chartFile"
+import { indexWorkspace } from "../src/workspace"
+
+let workspace: string | undefined
+
+afterEach(() => {
+    if (workspace !== undefined) rmSync(workspace, { recursive: true, force: true })
+    workspace = undefined
+})
+
+function chartWith(chartYaml: string): string {
+    workspace = mkdtempSync(join(tmpdir(), "chart-file-test-"))
+    const dir = join(workspace, "web")
+    mkdirSync(dir)
+    writeFileSync(join(dir, "Chart.yaml"), chartYaml)
+    return dir
+}
+
+describe("the reader of a Chart.yaml", () => {
+    it("merges a << key into the fields of the chart, as helm reads them", () => {
+        const dir = chartWith(
+            [
+                "apiVersion: v2",
+                "name: web",
+                "version: 1.0.0",
+                "dependencies:",
+                "  - &cache { name: cache, version: 1.0.0, repository: https://charts.example.com }",
+                "  - <<: *cache",
+                "    name: queue",
+                ""
+            ].join("\n")
+        )
+        expect(readChartFile(dir).dependencies?.map((each) => each.name)).toEqual([
+            "cache",
+            "queue"
+        ])
+        expect(indexWorkspace([workspace!]).charts[0]!.dependencies).toEqual([
+            { name: "cache", dir: undefined },
+            { name: "queue", dir: undefined }
+        ])
+    })
+
+    it("keeps the name of a workspace chart while a later line of its Chart.yaml does not parse", () => {
+        const dir = chartWith("name: other\nversion: [1.0.0\n")
+        expect(indexWorkspace([workspace!]).charts[0]!.name).toBe("other")
+        expect(() => readChartFile(dir)).toThrow(/Chart\.yaml does not parse: /)
+    })
+
+    it("finds the line of the name key below comments and other keys", () => {
+        const dir = chartWith('# A chart\napiVersion: v2\n"name": web\n')
+        expect(chartNameLine(join(dir, "Chart.yaml"))).toBe(2)
+        expect(chartNameLine(join(dir, "missing.yaml"))).toBe(0)
+    })
+})

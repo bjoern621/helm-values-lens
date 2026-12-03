@@ -10,6 +10,7 @@ import {
 } from "./argo"
 import { buildDependencies, chartDir, loadChart, localRepository, type OnDownload } from "./chart"
 import type { LoadedChart } from "./chart"
+import { type ChartFile, chartNameLine, readChartFile } from "./chartFile"
 import { cacheFolders } from "./diskCache"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle } from "./hints"
@@ -32,7 +33,6 @@ import {
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
-import { parseDocument } from "./yaml"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./sources/types"
 
 /** The files that may describe a release: YAML, Helmfile templates and a kustomization without extension. */
@@ -220,19 +220,11 @@ export async function indexWorkspaceInBackground(
 }
 
 function workspaceChart(dir: string, names: string[]): WorkspaceChart {
-    let meta: {
-        name?: string
-        version?: string
-        type?: string
-        home?: unknown
-        sources?: unknown
-        dependencies?: unknown
-    } = {}
+    let meta: ChartFile = {}
     try {
-        meta = (parseDocument(readFileSync(join(dir, "Chart.yaml"), "utf8"), "goYamlV2").toJSON() ??
-            {}) as typeof meta
+        meta = readChartFile(dir, { partial: true })
     } catch {
-        // A broken Chart.yaml still marks a chart folder.
+        // A Chart.yaml that cannot be read still marks a chart folder.
     }
     return {
         dir,
@@ -561,7 +553,7 @@ function chartReleases(
             name: chart.name,
             origin: CHART_DEFAULTS,
             appFile: chartFile,
-            appLine: nameLine(chartFile),
+            appLine: chartNameLine(chartFile),
             releaseName: chart.name,
             namespace: undefined,
             chart: { kind: "directory", dir: chart.dir },
@@ -583,17 +575,6 @@ function chartReleases(
         }
     }
     return releases
-}
-
-function nameLine(chartFile: string): number {
-    try {
-        const line = readFileSync(chartFile, "utf8")
-            .split("\n")
-            .findIndex((text) => /^name:/.test(text))
-        return Math.max(line, 0)
-    } catch {
-        return 0
-    }
 }
 
 /**
