@@ -1010,7 +1010,7 @@ async function buildFailure(
         if (repository !== undefined)
             return refusedReason(repository, await repositoryEntry(repository.url, helmPath))
         const registry = repositories
-            .filter((each) => each.startsWith("oci://"))
+            .filter(hasOciScheme)
             .map(helmRepository)
             .find((each) => output.includes(each.url.split("/")[0] ?? each.url))
         if (registry !== undefined) return refusedReason(registry, undefined)
