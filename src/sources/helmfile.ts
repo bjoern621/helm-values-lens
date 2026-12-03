@@ -1081,7 +1081,7 @@ function loadContent(state: State, content: Content): void {
     const added = loadValues(state, content.defaults, "Error", data)
     const environment = state.environment
     environment.values = merged(environment.values, values)
-    environment.defaults = merged(environment.defaults, added)
+    environment.defaults = overridden(environment.defaults, added)
     environment.values = merged(environment.values, state.overrides)
     // `loadEnvValues` of helmfile keeps the kube context of the parts before, where one set it.
     environment.kubeContext ||= content.kubeContext ?? ""
@@ -1149,7 +1149,7 @@ function loadValues(
         if (isMap(node)) {
             const unread = unrenderedIn(state, JSON.stringify(node.toJSON()))
             if (unread !== undefined) environment.incomplete ??= `a map holds ${described(unread)}`
-            else values = merged(values, node.toJSON() as Record<string, unknown>)
+            else values = overridden(values, node.toJSON() as Record<string, unknown>)
             continue
         }
         if (!isScalar(node) || typeof node.value !== "string") continue
@@ -1185,7 +1185,7 @@ function loadValues(
             const read = valuesFileData(state, text!, isTemplated(matches[index]!), data)
             if (typeof read === "string")
                 environment.incomplete ??= `the values file ${raw} ${read}`
-            else values = merged(values, read)
+            else values = overridden(values, read)
         }
     }
     return values
@@ -1225,6 +1225,23 @@ function merged(
             if (!(key in result)) result[key] = null
         } else if (isPlainMap(value) && isPlainMap(old)) result[key] = merged(old, value)
         else result[key] = value
+    }
+    return result
+}
+
+/**
+ * Merges `over` into `base` as `mergo.Merge` with `mergo.WithOverride` does.
+ * Helmfile merges this way the entries of one `values:` list (`mapMerge` in `pkg/state/envvals_loader.go`) and the top-level `values:` of each part (`LoadEnvValues`).
+ * Maps merge key by key, and every other value replaces the old one, a null and a list included.
+ */
+function overridden(
+    base: Record<string, unknown>,
+    over: Record<string, unknown>
+): Record<string, unknown> {
+    const result: Record<string, unknown> = { ...base }
+    for (const [key, value] of Object.entries(over)) {
+        const old = result[key]
+        result[key] = isPlainMap(value) && isPlainMap(old) ? overridden(old, value) : value
     }
     return result
 }

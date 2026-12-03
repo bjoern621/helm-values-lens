@@ -54,6 +54,8 @@
 - Under `goTemplate: true`, a matrix generator keeps the value of its first generator where both set one key, as Argo CD does (took the value of the second).
 - Without `goTemplate`, a matrix generator yields no Application where its two generators give one key different values, as in Argo CD (took the value of the second).
   A note at the generator names the key.
+- In a Helmfile state file, a `null` in a later entry of one `values:` list replaces the value of an earlier entry, as helmfile does (kept the earlier value).
+  A `null` in the top-level `values:` of a later part replaces the earlier value as well.
 
 ## v1.17.0 (2026-12-03)
 

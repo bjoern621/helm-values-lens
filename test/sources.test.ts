@@ -534,6 +534,52 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("merges the entries of one values list as mergo does in helmfile, where a null and a list replace the old value", () => {
+        const dir = join(FIXTURES, "helmfile", "environments-base")
+        const text = [
+            "environments:",
+            "  default:",
+            "    values:",
+            "      - { a: 1, b: { x: 1, y: 1 }, l: [a, b], keep: { x: 1 } }",
+            "      - { a: null, b: { x: null }, l: [null, c], keep: {} }",
+            "---",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/app",
+            "    values:",
+            "      - dump: {{ .Values | toJson }}",
+            ""
+        ].join("\n")
+        const web = only(readText(readHelmfile, join(dir, "helmfile.yaml.gotmpl"), text))
+        const values = layer(web, "values[0]")
+        expect(values.kind === "object" && values.data).toEqual({
+            dump: { a: null, b: { x: null, y: 1 }, l: [null, "c"], keep: { x: 1 } }
+        })
+    })
+
+    it("merges the top-level values of a later part over the earlier ones as mergo does in helmfile", () => {
+        const dir = join(FIXTURES, "helmfile", "environments-base")
+        const text = [
+            "values:",
+            "  - { a: 1, l: [a, b] }",
+            "---",
+            "values:",
+            "  - { a: null, l: [null, c] }",
+            "---",
+            "releases:",
+            "  - name: web",
+            "    chart: ../../charts/app",
+            "    values:",
+            "      - dump: {{ .Values | toJson }}",
+            ""
+        ].join("\n")
+        const web = only(readText(readHelmfile, join(dir, "helmfile.yaml.gotmpl"), text))
+        const values = layer(web, "values[0]")
+        expect(values.kind === "object" && values.data).toEqual({
+            dump: { a: null, l: [null, "c"] }
+        })
+    })
+
     it("runs a state file that a helmfiles: entry names with the values of the entry", () => {
         const web = only(read(readHelmfile, HELMFILE_NESTED_APPS))
         expect(web.name).toBe("web")
