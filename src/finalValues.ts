@@ -10,7 +10,7 @@ import { pathKey } from "./yamlPaths"
  * A value that no layer set at its own path, such as an item of a list, carries no comment.
  */
 export function annotatedFinalValues(release: Release, root: string): string {
-    const document = newDocument(release.trace.final, "yaml12")
+    const document = newDocument(release.trace.final, "goYamlV2")
     visit(document, {
         Pair(_, pair, ancestors) {
             if (!isScalar(pair.key) || !(isScalar(pair.value) || isSeq(pair.value))) return

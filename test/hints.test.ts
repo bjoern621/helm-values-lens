@@ -212,6 +212,15 @@ describe("the final values", () => {
         expect(text).toContain('tag: "2.0" # envs/prod.yaml:2')
         expect(text).toContain("repository: myrepo # helm.parameters")
     })
+
+    it("quote a text that helm would read as a boolean", () => {
+        const final = { mode: "on" }
+        const text = annotatedFinalValues(
+            { ...release, trace: { ...release.trace, final } },
+            FIXTURES
+        )
+        expect(text).toContain('mode: "on"')
+    })
 })
 
 describe("the target under the cursor", () => {
