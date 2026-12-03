@@ -67,14 +67,14 @@ export function coalesce(layers: readonly Layer[]): Trace {
             const childPath = [...path, key]
             const childKey = pathKey(childPath)
             record(settings, childKey, layerIndex, value)
-            const before = target[key]
+            const before = ownValue(target, key)
             if (isPlainMap(value)) {
                 if (before !== undefined && before !== null && !isPlainMap(before)) {
                     typeChanges.push(childKey)
                     replaceSubtree(origin, childKey, undefined)
                 }
                 const child = isPlainMap(before) ? before : {}
-                target[key] = child
+                setOwn(target, key, child)
                 apply(layerIndex, child, value, childPath)
                 continue
             }
@@ -84,7 +84,7 @@ export function coalesce(layers: readonly Layer[]): Trace {
                 delete target[key]
                 continue
             }
-            target[key] = value
+            setOwn(target, key, value)
         }
     }
 
@@ -145,14 +145,29 @@ function decidingLayer(origin: Map<string, number>, path: ValuePath): number | u
 export function valueAt(data: unknown, path: ValuePath): unknown {
     let current = data
     for (const segment of path) {
-        if (!isPlainMap(current) || !Object.hasOwn(current, segment)) return undefined
-        current = current[segment]
+        if (!isPlainMap(current)) return undefined
+        current = ownValue(current, segment)
     }
     return current
 }
 
 export function isPlainMap(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/** The value under `key` of `map`. Undefined for a member that every object inherits, such as `toString` or `__proto__`. */
+export function ownValue<T>(map: Readonly<Record<string, T>>, key: string): T | undefined {
+    return Object.hasOwn(map, key) ? map[key] : undefined
+}
+
+/** Writes `value` under `key` of `map` as a key of its own, since an assignment to `__proto__` would replace the prototype of `map`. */
+export function setOwn<T>(map: Record<string, T>, key: string, value: NoInfer<T>): void {
+    Object.defineProperty(map, key, { value, writable: true, enumerable: true, configurable: true })
+}
+
+/** Writes each key of `source` into `target` through `setOwn`. */
+export function assignOwn<T>(target: Record<string, T>, source: Readonly<Record<string, T>>): void {
+    for (const [key, value] of Object.entries(source)) setOwn(target, key, value)
 }
 
 /**
@@ -168,8 +183,12 @@ export function mergeMaps(
 ): Record<string, unknown> {
     const merged = { ...base }
     for (const [key, value] of Object.entries(over)) {
-        const below = merged[key]
-        merged[key] = isPlainMap(value) && isPlainMap(below) ? mergeMaps(below, value) : value
+        const below = ownValue(merged, key)
+        setOwn(
+            merged,
+            key,
+            isPlainMap(value) && isPlainMap(below) ? mergeMaps(below, value) : value
+        )
     }
     return merged
 }

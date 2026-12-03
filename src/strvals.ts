@@ -1,5 +1,5 @@
 import type { Parameter } from "./argo"
-import { isPlainMap, valueAt } from "./coalesce"
+import { isPlainMap, setOwn, valueAt } from "./coalesce"
 
 /**
  * How a tool hands a parameter to the `--set` parser of Helm.
@@ -213,7 +213,7 @@ function key(
 }
 
 function set(data: Record<string, unknown>, name: string, value: unknown): void {
-    if (name !== "") data[name] = value
+    if (name !== "") setOwn(data, name, value)
 }
 
 /** The list that an index under `name` writes into: the one in `data`, a copy of the one below or a new one. */

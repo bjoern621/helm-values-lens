@@ -11,7 +11,9 @@ import {
     coalesce,
     isPlainMap,
     type Layer,
+    ownValue,
     sameValue,
+    setOwn,
     settingOf,
     settingsAt,
     valueAt
@@ -157,13 +159,13 @@ function movesUnchanged(site: SettingSite, target: string): boolean {
 function withoutPath(data: unknown, path: ValuePath): unknown {
     if (!isPlainMap(data) || path.length === 0) return data
     const [head, ...rest] = path
-    if (!(head! in data)) return data
+    if (!Object.hasOwn(data, head!)) return data
     const copy = { ...data }
     if (rest.length === 0) delete copy[head!]
     else {
         const child = withoutPath(copy[head!], rest)
         if (isPlainMap(child) && Object.keys(child).length === 0) delete copy[head!]
-        else copy[head!] = child
+        else setOwn(copy, head!, child)
     }
     return copy
 }
@@ -172,7 +174,7 @@ function withPath(data: unknown, path: ValuePath, value: unknown): unknown {
     if (path.length === 0) return value
     const map = isPlainMap(data) ? data : {}
     const [head, ...rest] = path
-    return { ...map, [head!]: withPath(map[head!], rest, value) }
+    return { ...map, [head!]: withPath(ownValue(map, head!), rest, value) }
 }
 
 /** The layer that holds the key. Every site of a group sits in the same text. */

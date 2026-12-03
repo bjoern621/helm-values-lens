@@ -1,4 +1,5 @@
 import { dirname, isAbsolute, join, normalize, sep } from "node:path"
+import { setOwn } from "./coalesce"
 import { isInside, pathFrom, sameFile } from "./paths"
 import type { ConfiguredRelease } from "./workspace"
 
@@ -86,7 +87,7 @@ export function resolvedRepositories(
     const resolved: Record<string, string> = {}
     const add = (folders: Readonly<Record<string, string>> | undefined, base: string) => {
         for (const [url, folder] of Object.entries(folders ?? {}))
-            resolved[url] = settingPath(folder, bases, base)
+            setOwn(resolved, url, settingPath(folder, bases, base))
     }
     add(scopes?.globalValue, firstFolder(bases))
     add(scopes?.workspaceValue, workspaceBase(bases))

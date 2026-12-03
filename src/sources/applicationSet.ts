@@ -24,7 +24,7 @@ import {
     sourcesOf,
     sourceTitle
 } from "../argo"
-import { isPlainMap, mergeMaps, valueAt } from "../coalesce"
+import { assignOwn, isPlainMap, mergeMaps, setOwn, valueAt } from "../coalesce"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import { goJson, goString, isEmpty } from "./goTemplate"
@@ -635,7 +635,7 @@ function flatParams(params: Params): Record<string, string> {
             value.forEach((item, index) => visit(item, `${key}.${index}`))
         else if (isPlainMap(value))
             for (const [name, item] of Object.entries(value)) visit(item, `${key}.${name}`)
-        else flat[key] = goText(value)
+        else setOwn(flat, key, goText(value))
     }
     for (const [name, value] of Object.entries(params)) visit(value, name)
     return flat
@@ -936,8 +936,8 @@ function clusterSecrets(files: readonly WorkspaceFile[]): ClusterSecret[] {
             const encoded = textMap(root.get("data"))
             const data: Record<string, string> = {}
             for (const [key, value] of Object.entries(encoded))
-                data[key] = Buffer.from(value, "base64").toString("utf8")
-            Object.assign(data, textMap(root.get("stringData")))
+                setOwn(data, key, Buffer.from(value, "base64").toString("utf8"))
+            assignOwn(data, textMap(root.get("stringData")))
             secrets.push({
                 secretName: textAt(metadata, "name") ?? "",
                 data,
@@ -957,7 +957,7 @@ function textMap(node: unknown): Record<string, string> {
         if (!isScalar(pair.key) || !isScalar(pair.value)) continue
         const value = pair.value.value
         if (value === null || value === undefined) continue
-        entries[String(pair.key.value)] = String(value)
+        setOwn(entries, String(pair.key.value), String(value))
     }
     return entries
 }
@@ -1227,7 +1227,7 @@ function flatten(data: Record<string, unknown>): Params {
         else if (isPlainMap(value))
             for (const [child, item] of Object.entries(value))
                 visit(item, key === "" ? child : `${key}.${child}`)
-        else params[key] = value === null ? "<nil>" : String(value)
+        else setOwn(params, key, value === null ? "<nil>" : String(value))
     }
     visit(data, "")
     return params

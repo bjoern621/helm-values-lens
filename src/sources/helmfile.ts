@@ -13,7 +13,7 @@ import {
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
-import { isPlainMap, mergeMaps, sameValue, valueAt } from "../coalesce"
+import { assignOwn, isPlainMap, mergeMaps, ownValue, sameValue, setOwn, valueAt } from "../coalesce"
 import { fromSharedFolder, isFile, isFolder, pathFrom, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
@@ -949,7 +949,7 @@ function labelsOf(sources: Source[]): Record<string, string> {
     const labels: Record<string, string> = {}
     for (const source of sources) {
         const node = nodeAt(source.entry, "labels")
-        if (!source.except.includes("labels") && isMap(node)) Object.assign(labels, stringMap(node))
+        if (!source.except.includes("labels") && isMap(node)) assignOwn(labels, stringMap(node))
     }
     return labels
 }
@@ -1013,7 +1013,7 @@ function partContent(
         state.missingFileHandler = textAt(root, "missingFileHandler") ?? state.missingFileHandler
         state.kubeContext = textAt(mapAt(root, "helmDefaults"), "kubeContext") ?? state.kubeContext
         const labels = nodeAt(root, "commonLabels")
-        if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels))
+        if (isMap(labels)) assignOwn(state.commonLabels, stringMap(labels))
         for (const pair of mapAt(root, "templates")?.items ?? []) {
             if (isScalar(pair.key) && isMap(pair.value))
                 state.templates.set(String(pair.key.value), { entry: pair.value, file, at })
@@ -1130,7 +1130,7 @@ function stringMap(map: YAMLMap): Record<string, string> {
     const texts: Record<string, string> = {}
     for (const pair of map.items)
         if (isScalar(pair.key) && isScalar(pair.value))
-            texts[scalarText(pair.key) ?? ""] = scalarText(pair.value) ?? ""
+            setOwn(texts, scalarText(pair.key) ?? "", scalarText(pair.value) ?? "")
     return texts
 }
 
@@ -1222,12 +1222,13 @@ function merged(
 ): Record<string, unknown> {
     const result: Record<string, unknown> = { ...base }
     for (const [key, value] of Object.entries(over)) {
-        const old = result[key]
+        const old = ownValue(result, key)
         if (value === null || value === undefined) {
-            if (!Object.hasOwn(result, key)) result[key] = null
-        } else if (isPlainMap(value) && isPlainMap(old)) result[key] = merged(old, value)
-        else if (Array.isArray(value) && Array.isArray(old)) result[key] = mergedList(old, value)
-        else result[key] = value
+            if (!Object.hasOwn(result, key)) setOwn(result, key, null)
+        } else if (isPlainMap(value) && isPlainMap(old)) setOwn(result, key, merged(old, value))
+        else if (Array.isArray(value) && Array.isArray(old))
+            setOwn(result, key, mergedList(old, value))
+        else setOwn(result, key, value)
     }
     return result
 }
