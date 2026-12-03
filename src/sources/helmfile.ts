@@ -25,7 +25,7 @@ import {
     scalarAt,
     scalarText,
     splitOciChart,
-    stringAt,
+    textAt,
     withoutOciScheme
 } from "./yamlNodes"
 
@@ -253,7 +253,7 @@ function writtenEntryPaths(holder: WorkspaceFile): (string | undefined)[] {
         return mapDocuments(text).roots.flatMap((root) =>
             itemsAt(root, "helmfiles").map((entry) => {
                 const raw = isMap(entry)
-                    ? stringAt(entry, "path")
+                    ? textAt(entry, "path")
                     : isScalar(entry)
                       ? entry.value
                       : undefined
@@ -304,7 +304,7 @@ function callerOf(state: State, entry: Node, parent: Caller | undefined): Caller
 
 /** The path of a `helmfiles:` entry as written, or undefined for a remote one or one that the reader cannot render. */
 function entryPath(state: State, entry: Node): string | undefined {
-    const raw = isScalar(entry) ? entry.value : isMap(entry) ? stringAt(entry, "path") : undefined
+    const raw = isScalar(entry) ? entry.value : isMap(entry) ? textAt(entry, "path") : undefined
     // The reader leaves out a remote state file, such as `git::https://example.com/web.git@helmfile.yaml`.
     if (typeof raw !== "string" || raw.includes("::") || unrenderedIn(state, raw) !== undefined)
         return undefined
@@ -917,7 +917,7 @@ function templateSources(
 
 function inheritsOf(entry: YAMLMap): { template: string; except: string[] }[] {
     return (mapsAt(entry, "inherit") ?? []).map((inherit) => ({
-        template: (stringAt(inherit, "template") ?? "").trim(),
+        template: (textAt(inherit, "template") ?? "").trim(),
         except: namesAt(inherit, "except")
     }))
 }
@@ -1013,9 +1013,9 @@ function partContent(
     }
     for (const root of resolvedRoots) {
         for (const repository of mapsAt(root, "repositories") ?? []) {
-            const name = stringAt(repository, "name")
+            const name = textAt(repository, "name")
             if (name === undefined) continue
-            const url = stringAt(repository, "url") ?? ""
+            const url = textAt(repository, "url") ?? ""
             const unread = unrenderedIn(state, url)
             state.repositories.set(name, {
                 url,
@@ -1023,9 +1023,8 @@ function partContent(
                 unread: unread === undefined ? undefined : described(unread)
             })
         }
-        state.missingFileHandler = stringAt(root, "missingFileHandler") ?? state.missingFileHandler
-        state.kubeContext =
-            stringAt(mapAt(root, "helmDefaults"), "kubeContext") ?? state.kubeContext
+        state.missingFileHandler = textAt(root, "missingFileHandler") ?? state.missingFileHandler
+        state.kubeContext = textAt(mapAt(root, "helmDefaults"), "kubeContext") ?? state.kubeContext
         const labels = nodeAt(root, "commonLabels")
         if (isMap(labels)) Object.assign(state.commonLabels, stringMap(labels.toJSON()))
         for (const pair of mapAt(root, "templates")?.items ?? []) {
@@ -1041,8 +1040,8 @@ function partContent(
             releases: releaseEntries(state, root, file, at).map((entry) => ({ entry, file, at })),
             defaults: itemsAt(root, "values"),
             environmentValues: itemsAt(spec, "values"),
-            environmentHandler: stringAt(spec, "missingFileHandler"),
-            kubeContext: stringAt(spec, "kubeContext"),
+            environmentHandler: textAt(spec, "missingFileHandler"),
+            kubeContext: textAt(spec, "kubeContext"),
             helmfiles: itemsAt(root, "helmfiles").map((entry) => ({ entry, file, at }))
         })
     }
@@ -1483,8 +1482,8 @@ function valueLayers(state: State, sources: Source[], data: TemplateData): Layer
 
 /** An entry of the legacy `env` field, which helmfile passes as `--set name=$value` after every other `--set`. */
 function environmentLayer(node: Node): LayerSource {
-    const name = isMap(node) ? stringAt(node, "name") : undefined
-    const variable = isMap(node) ? stringAt(node, "value") : undefined
+    const name = isMap(node) ? textAt(node, "name") : undefined
+    const variable = isMap(node) ? textAt(node, "value") : undefined
     return missingLayer(
         name ?? "env",
         `helmfile sets it from the environment variable ${variable ?? "that value names"}, ${LEFT_OUT}`
@@ -1601,7 +1600,7 @@ function setEntries(
     for (const { node, source, template } of entries) {
         if (!isMap(node)) continue
         const field = (text: string) => (template ? renderField(state, text, data) : text)
-        const name = field(stringAt(node, "name") ?? "")
+        const name = field(textAt(node, "name") ?? "")
         const read = setValue(state, key, node, field)
         const unread = unrenderedIn(state, [name, ...read.texts].join(""))
         if (unread !== undefined) {
@@ -1628,11 +1627,11 @@ function setValue(
     field: (text: string) => string
 ): { parameter: Omit<Parameter, "name"> | undefined; texts: string[] } {
     const forceString = key === "setString"
-    const value = field(stringAt(node, "value") ?? "")
+    const value = field(textAt(node, "value") ?? "")
     if (value !== "")
         return { parameter: { value, forceString, syntax: "verbatim" }, texts: [value] }
     // `setStringFlags` of helmfile has no branch for `file`.
-    const file = key === "set" ? field(stringAt(node, "file") ?? "") : ""
+    const file = key === "set" ? field(textAt(node, "file") ?? "") : ""
     if (file !== "") {
         const fsPath = normalize(isAbsolute(file) ? file : join(state.dir, file))
         return { parameter: { value: "", file: fsPath, syntax: "verbatim" }, texts: [file] }

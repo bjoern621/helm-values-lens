@@ -204,8 +204,14 @@ export function scalarAt(map: YAMLMap | undefined, key: string): unknown {
     return isScalar(value) ? value.value : undefined
 }
 
-/** The scalar under `key` as `scalarText` reads it. Undefined for a missing key, a null, a map or a list. */
+/** The scalar under `key` as text. Undefined for a missing key, a null, a map or a list. */
 export function stringAt(map: YAMLMap | undefined, key: string): string | undefined {
+    const value = scalarAt(map, key)
+    return value === undefined || value === null ? undefined : String(value)
+}
+
+/** Like `stringAt`. A number or a boolean reads as written, as `scalarText` reads it. */
+export function textAt(map: YAMLMap | undefined, key: string): string | undefined {
     const value = map?.get(key, true)
     return isScalar(value) ? scalarText(value) : undefined
 }
