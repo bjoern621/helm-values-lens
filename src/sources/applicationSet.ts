@@ -24,7 +24,7 @@ import {
     sourcesOf,
     sourceTitle
 } from "../argo"
-import { isPlainMap, mergeMaps } from "../coalesce"
+import { isPlainMap, mergeMaps, valueAt } from "../coalesce"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
@@ -1075,7 +1075,7 @@ function mergeParams(
     if (mergeKeys.length === 0) throw new Skip("a merge generator must name mergeKeys")
     const keyOf = (params: Params): string | undefined => {
         const values = mergeKeys.map((key) =>
-            mode.goTemplate ? lookupDotted(params, key) : params[key]
+            valueAt(params, mode.goTemplate ? key.split(".") : [key])
         )
         return values.some((value) => value === undefined) ? undefined : JSON.stringify(values)
     }
@@ -1230,15 +1230,6 @@ function flatten(data: Record<string, unknown>): Params {
     }
     visit(data, "")
     return params
-}
-
-function lookupDotted(params: Params, key: string): unknown {
-    let value: unknown = params
-    for (const segment of key.split(".")) {
-        if (!isPlainMap(value) || !Object.hasOwn(value, segment)) return undefined
-        value = value[segment]
-    }
-    return value
 }
 
 // Go templates

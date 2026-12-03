@@ -13,7 +13,7 @@ import {
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
-import { isPlainMap, mergeMaps, sameValue } from "../coalesce"
+import { isPlainMap, mergeMaps, sameValue, valueAt } from "../coalesce"
 import { fromSharedFolder, isFolder, pathFrom, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
@@ -803,7 +803,7 @@ function conditionEnabled(condition: string, values: Record<string, unknown>): b
         return `helmfile refuses the condition ${condition}, which must end in .enabled`
     let current: Record<string, unknown> = values
     for (const [index, key] of keys.slice(0, -1).entries()) {
-        const value = current[key]
+        const value = valueAt(current, [key])
         const path = keys.slice(0, index + 1).join(".")
         if (value === undefined)
             return `helmfile refuses the condition ${condition}, since the values lack ${path}`
@@ -1224,7 +1224,7 @@ function merged(
     for (const [key, value] of Object.entries(over)) {
         const old = result[key]
         if (value === null || value === undefined) {
-            if (!(key in result)) result[key] = null
+            if (!Object.hasOwn(result, key)) result[key] = null
         } else if (isPlainMap(value) && isPlainMap(old)) result[key] = merged(old, value)
         else if (Array.isArray(value) && Array.isArray(old)) result[key] = mergedList(old, value)
         else result[key] = value

@@ -1,5 +1,5 @@
 import type { Parameter } from "./argo"
-import { isPlainMap } from "./coalesce"
+import { isPlainMap, valueAt } from "./coalesce"
 
 /**
  * How a tool hands a parameter to the `--set` parser of Helm.
@@ -223,12 +223,12 @@ function listAt(
     path: readonly string[],
     below: Record<string, unknown>
 ): unknown[] {
-    if (name in data) {
+    if (Object.hasOwn(data, name)) {
         const value = data[name]
         if (!Array.isArray(value)) throw new SettingError(`${dotted(path)} holds no list`)
         return value
     }
-    const lower = valueBelow(below, path)
+    const lower = valueAt(below, path)
     if (lower === undefined) return []
     if (!Array.isArray(lower)) throw new SettingError(`${dotted(path)} holds no list`)
     return structuredClone(lower)
@@ -241,24 +241,15 @@ function mapAt(
     path: readonly string[],
     below: Record<string, unknown>
 ): Record<string, unknown> {
-    if (name in data) {
+    if (Object.hasOwn(data, name)) {
         const value = data[name]
         if (!isPlainMap(value)) throw new SettingError(`${dotted(path)} holds no map`)
         return value
     }
-    const lower = valueBelow(below, path)
+    const lower = valueAt(below, path)
     if (lower !== undefined && !isPlainMap(lower))
         throw new SettingError(`${dotted(path)} holds no map`)
     return {}
-}
-
-function valueBelow(below: Record<string, unknown>, path: readonly string[]): unknown {
-    let value: unknown = below
-    for (const segment of path) {
-        if (!isPlainMap(value) || !(segment in value)) return undefined
-        value = value[segment]
-    }
-    return value
 }
 
 function keyIndex(scanner: Scanner): number {

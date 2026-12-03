@@ -224,11 +224,11 @@ function expanded(root: SchemaNode, node: SchemaNode, depth = 0): SchemaNode[] {
 }
 
 function pointer(root: SchemaNode, path: string): unknown {
-    return path
+    const segments = path
         .split("/")
         .slice(1)
         .map((segment) => decodeURIComponent(segment).replaceAll("~1", "/").replaceAll("~0", "~"))
-        .reduce<unknown>((node, segment) => (isPlainMap(node) ? node[segment] : undefined), root)
+    return valueAt(root, segments)
 }
 
 function asNode(value: unknown): SchemaNode | undefined {

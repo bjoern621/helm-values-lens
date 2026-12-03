@@ -135,10 +135,11 @@ function decidingLayer(origin: Map<string, number>, path: ValuePath): number | u
     return undefined
 }
 
+/** The value under `path`. Undefined where a key is missing, a member that every object inherits such as `toString` included. */
 export function valueAt(data: unknown, path: ValuePath): unknown {
     let current = data
     for (const segment of path) {
-        if (!isPlainMap(current)) return undefined
+        if (!isPlainMap(current) || !Object.hasOwn(current, segment)) return undefined
         current = current[segment]
     }
     return current
