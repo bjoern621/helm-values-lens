@@ -65,7 +65,7 @@ export interface LoadedChart {
     schemas: ChartSchema[]
     /**
      * The archives and folders that `helm dependency build` added in the cache for the dependencies that the `charts/` folder of `dir` lacks.
-     * A render copies the chart and puts them into the `charts/` folder of the copy.
+     * A render links the files of the chart into a folder that adds them to its `charts/` folder.
      */
     built?: string[]
     /** The folders that the `file://` repositories of the dependencies lead to. A change in one calls for a new build. */

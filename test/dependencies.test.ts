@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import {
     cpSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -16,7 +17,7 @@ import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { buildDependencies } from "../src/chart"
-import { renderRelease } from "../src/render"
+import { helmCall, linkChart, renderRelease } from "../src/render"
 import { findReleases, loadRelease } from "../src/workspace"
 import { hasHelm, oursAndHelms } from "./helmValues"
 
@@ -176,6 +177,77 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
         expect(requests.length).toBe(downloads)
         const rendered = await renderRelease(await load(web), "helm")
         expect(rendered.resources.has("Secret/extra")).toBe(true)
+    })
+
+    it("links the files of the chart into the scratch folder in place of copying them", async () => {
+        const web = join(workspace, "charts", "web")
+        const release = await load(web)
+        const scratch = mkdtempSync(join(home, "scratch-"))
+        const call = helmCall(release, scratch)
+        if (call.linked === undefined)
+            throw new Error("the chart renders without built dependencies")
+        await linkChart(call.linked)
+        const chart = join(scratch, "chart")
+        const entries = [
+            ...readdirSync(chart).filter((name) => name !== "charts"),
+            ...readdirSync(join(chart, "charts")).map((name) => join("charts", name))
+        ]
+        expect(entries.filter((entry) => !lstatSync(join(chart, entry)).isSymbolicLink())).toEqual(
+            []
+        )
+        write(
+            join(web, "templates", "late.yaml"),
+            "apiVersion: v1\nkind: Secret\nmetadata:\n  name: late\n"
+        )
+        try {
+            expect(await helm("template", ...call.args)).toBe(
+                await helmsRender(web, release.spec.releaseName)
+            )
+        } finally {
+            rmSync(join(web, "templates", "late.yaml"))
+        }
+    })
+
+    it("copies each entry that a link fails for, and renders as helm does", async () => {
+        const web = join(workspace, "charts", "web")
+        const release = await load(web)
+        const scratch = mkdtempSync(join(home, "scratch-"))
+        const call = helmCall(release, scratch)
+        if (call.linked === undefined)
+            throw new Error("the chart renders without built dependencies")
+        await linkChart(call.linked, () => Promise.reject(new Error("EPERM")))
+        expect(lstatSync(join(scratch, "chart", "templates")).isDirectory()).toBe(true)
+        expect(await helm("template", ...call.args)).toBe(
+            await helmsRender(web, release.spec.releaseName)
+        )
+    })
+
+    it("reads the files of the chart and its .helmignore as helm does", async () => {
+        const site = writeChart("site")
+        write(join(site, ".helmignore"), "files/secret.txt\n")
+        write(join(site, "files", "motd.txt"), "hello")
+        write(join(site, "files", "secret.txt"), "hidden")
+        write(
+            join(site, "templates", "files.yaml"),
+            'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: files\ndata:\n  motd: {{ .Files.Get "files/motd.txt" | quote }}\n  secret: {{ .Files.Get "files/secret.txt" | quote }}\n  count: {{ len (.Files.Glob "files/*") | quote }}\n'
+        )
+        const release = await load(site)
+        expect(release.problems).toEqual([])
+        expect((await renderRelease(release, "helm")).manifests).toBe(
+            await helmsRender(site, release.spec.releaseName)
+        )
+    })
+
+    it("fails a broken template with the message of helm, free of the links", async () => {
+        const broken = writeChart("broken")
+        write(join(broken, "templates", "bad.yaml"), "{{ .Values.missing.key }}\n")
+        const release = await load(broken)
+        const ours = await renderRelease(release, "helm").catch((error: Error) => error.message)
+        const helms = await helmsRender(broken, release.spec.releaseName).catch(
+            (error: { stderr: string }) => error.stderr.trim()
+        )
+        expect(helms).toContain("missing")
+        expect(ours).toBe(helms)
     })
 
     it("builds again after an edit of a file:// dependency", async () => {

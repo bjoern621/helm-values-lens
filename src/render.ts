@@ -1,8 +1,17 @@
 import { execFile } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { cp, mkdir } from "node:fs/promises"
+import {
+    cpSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync
+} from "node:fs"
+import { cp, mkdir, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { basename, join } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { promisify } from "node:util"
 import { parse } from "yaml"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
@@ -26,15 +35,15 @@ export interface Rendered {
 export function helmArgs(release: Release, scratch: string): string[] {
     const call = helmCall(release, scratch)
     for (const [file, text] of call.files) writeFileSync(file, text)
-    if (call.copy !== undefined) {
-        cpSync(call.copy.from, call.copy.to, {
-            recursive: true,
-            dereference: true,
-            filter: outsideGit
-        })
-        mkdirSync(join(call.copy.to, "charts"), { recursive: true })
-        for (const entry of call.copy.built)
-            cpSync(entry, join(call.copy.to, "charts", basename(entry)), { recursive: true })
+    if (call.linked !== undefined) {
+        mkdirSync(join(call.linked.to, "charts"), { recursive: true })
+        for (const { path, target } of chartLinks(call.linked)) {
+            try {
+                symlinkSync(target, path)
+            } catch {
+                cpSync(target, path, { recursive: true, dereference: true })
+            }
+        }
     }
     return call.args
 }
@@ -43,41 +52,82 @@ export interface HelmCall {
     args: string[]
     /** Maps each file in `scratch` that `args` name to its text. */
     files: Map<string, string>
-    /** The copy of the chart in `scratch` that `args` name, for a chart whose dependencies got built in the cache. */
-    copy?: ChartCopy
+    /** The chart folder in `scratch` that `args` name, for a chart whose dependencies got built in the cache. */
+    linked?: LinkedChart
 }
 
-/** A copy of the chart folder `from` at `to`, with each archive or folder of `built` added to its `charts/` folder. */
-interface ChartCopy {
+/**
+ * A chart folder at `to` that holds a link to each entry of the chart folder `from`, with a link to each archive or folder of `built` added to its `charts/` folder.
+ * Helm follows the links, so that a render reads the files of the chart where they lie, whatever their number.
+ */
+export interface LinkedChart {
     from: string
     to: string
     built: string[]
 }
 
-/** Leaves the `.git` folder of a chart at the root of a checkout out of its copy. */
-function outsideGit(path: string): boolean {
-    return basename(path) !== ".git"
+/** A link of a `LinkedChart`: the path in `to` and the file or folder that it leads to. */
+interface ChartLink {
+    path: string
+    target: string
 }
 
-/** Like the copy in `helmArgs`, without holding the extension host while it copies. */
-async function copyChart(copy: ChartCopy): Promise<void> {
-    await cp(copy.from, copy.to, { recursive: true, dereference: true, filter: outsideGit })
-    await mkdir(join(copy.to, "charts"), { recursive: true })
-    for (const entry of copy.built)
-        await cp(entry, join(copy.to, "charts", basename(entry)), { recursive: true })
+/**
+ * Lists the links that make up `linked`.
+ * The `.git` folder of a chart at the root of a checkout stays out.
+ * A built dependency wins over an entry of the same name in the chart's own `charts/` folder.
+ */
+function chartLinks(linked: LinkedChart): ChartLink[] {
+    const from = resolve(linked.from)
+    const links = new Map<string, string>()
+    for (const name of readdirSync(from))
+        if (name !== ".git" && name !== "charts") links.set(join(linked.to, name), join(from, name))
+    const charts = join(from, "charts")
+    if (statSync(charts, { throwIfNoEntry: false })?.isDirectory() === true)
+        for (const name of readdirSync(charts))
+            links.set(join(linked.to, "charts", name), join(charts, name))
+    for (const entry of linked.built)
+        links.set(join(linked.to, "charts", basename(entry)), resolve(entry))
+    return [...links].map(([path, target]) => ({ path, target }))
+}
+
+/**
+ * Like the links in `helmArgs`, without holding the extension host.
+ * An entry that `link` refuses gets copied, such as on Windows without the right to create symbolic links.
+ */
+export async function linkChart(
+    linked: LinkedChart,
+    link: (target: string, path: string) => Promise<void> = symlink
+): Promise<void> {
+    await mkdir(join(linked.to, "charts"), { recursive: true })
+    for (const { path, target } of chartLinks(linked)) {
+        try {
+            await link(target, path)
+        } catch {
+            await cp(target, path, { recursive: true, dereference: true })
+        }
+    }
+}
+
+/** Drops the line that helm logs for each link that it follows, which a render of a `LinkedChart` produces for every entry. */
+function withoutLinkNotes(stderr: string): string {
+    return stderr
+        .split("\n")
+        .filter((line) => !line.includes("found symbolic link in path"))
+        .join("\n")
 }
 
 /**
  * Like `helmArgs`, without writing the files in `scratch`.
- * A chart with dependencies that `helm dependency build` added in the cache renders from a copy in `scratch`, which takes every change to the chart's own files.
+ * A chart with dependencies that `helm dependency build` added in the cache renders from a `LinkedChart` in `scratch`.
  */
 export function helmCall(release: Release, scratch: string): HelmCall {
     const built = release.chart.built ?? []
-    const copy =
+    const linked =
         built.length === 0
             ? undefined
             : { from: release.chart.dir, to: join(scratch, "chart"), built }
-    const args: string[] = [release.spec.releaseName, copy?.to ?? release.chart.dir]
+    const args: string[] = [release.spec.releaseName, linked?.to ?? release.chart.dir]
     const files = new Map<string, string>()
     if (release.spec.namespace !== undefined) args.push("--namespace", release.spec.namespace)
     release.trace.layers.slice(release.firstUserLayer).forEach((layer, index) => {
@@ -105,7 +155,7 @@ export function helmCall(release: Release, scratch: string): HelmCall {
             )
         }
     }
-    return { args, files, copy }
+    return { args, files, linked }
 }
 
 /** Renders a release with `helm template`. Throws with the message of helm once the render fails. */
@@ -118,7 +168,7 @@ export async function renderRelease(
     const call = helmCall(release, scratch)
     try {
         for (const [file, text] of call.files) writeFileSync(file, text)
-        if (call.copy !== undefined) await copyChart(call.copy)
+        if (call.linked !== undefined) await linkChart(call.linked)
         const { stdout } = await run(helmPath, ["template", ...call.args], {
             maxBuffer: 64 * 1024 * 1024,
             timeout: 60_000,
@@ -128,9 +178,11 @@ export async function renderRelease(
     } catch (error) {
         if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
         const stderr = (error as { stderr?: string }).stderr
-        const message = stderr?.trim() || String(error)
+        const message = withoutLinkNotes(stderr ?? "").trim() || String(error)
         throw new Error(
-            call.copy === undefined ? message : message.replaceAll(call.copy.to, call.copy.from)
+            call.linked === undefined
+                ? message
+                : message.replaceAll(call.linked.to, call.linked.from)
         )
     } finally {
         rmSync(scratch, { recursive: true, force: true })
