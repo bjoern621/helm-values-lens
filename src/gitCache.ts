@@ -661,7 +661,7 @@ export function isLockClash(error: unknown): boolean {
 export function gitReason(error: unknown): string {
     if (error instanceof ProgramTimeoutError) return error.message
     const { stderr } = error as { stderr?: string }
-    const text = stderr ?? String(error)
+    const text = stderr ?? messageOf(error)
     if (
         /terminal prompts disabled|could not read (Username|Password)|Authentication failed|Permission denied \(publickey|Host key verification failed|HTTP Basic: Access denied|returned error: 40[13]/i.test(
             text

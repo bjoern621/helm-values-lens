@@ -15,6 +15,7 @@ import { HelmNotFoundError } from "./helmBinary"
 import { isFolder } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm } from "./process"
 import { setArgument } from "./strvals"
+import { messageOf } from "./text"
 import type { Release } from "./release"
 
 /** How long `helm template` may take before the render counts as failed. */
@@ -184,7 +185,7 @@ export async function renderRelease(
         const message =
             error instanceof ProgramTimeoutError
                 ? error.message
-                : withoutLinkNotes(stderr).trim() || String(error)
+                : withoutLinkNotes(stderr).trim() || messageOf(error)
         throw new Error(
             call.linked === undefined
                 ? message

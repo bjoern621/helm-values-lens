@@ -440,7 +440,7 @@ async function loggedDownload(
         failedPulls.delete(target)
         return dir
     } catch (error) {
-        const { message } = error as Error
+        const message = messageOf(error)
         // Installing helm or fixing the setting has to work at once, without waiting for the retry.
         if (error instanceof HelmNotFoundError) {
             log.warn(message)
