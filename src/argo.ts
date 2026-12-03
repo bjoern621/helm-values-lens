@@ -9,15 +9,8 @@ import {
     type Node,
     type Scalar,
     type YAMLMap
-} from "yaml"
-import {
-    collectSites,
-    goYamlV2,
-    type KeySite,
-    type Offset,
-    pathKey,
-    type Position
-} from "./yamlPaths"
+} from "./yaml"
+import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
 import type { CheckoutHead } from "./gitHead"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
@@ -561,7 +554,7 @@ function parsedFile(fsPath: string, text: string) {
     const lineCounter = new LineCounter()
     const entry = {
         text,
-        documents: parseAllDocuments(text, { ...goYamlV2, lineCounter }),
+        documents: parseAllDocuments(text, "goYamlV2", { lineCounter }),
         lineCounter
     }
     parsedFiles.set(fsPath, entry)

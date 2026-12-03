@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize } from "node:path"
-import { isMap, isScalar, isSeq, type Node, type YAMLMap } from "yaml"
+import { isMap, isScalar, isSeq, type Node, type YAMLMap } from "../yaml"
 import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
 import type { SourceReader } from "./types"
 import {
@@ -48,8 +48,15 @@ export const readKustomizeHelmCharts: SourceReader = (file, context) => {
     if (!KUSTOMIZATION_NAMES.has(basename(file.fsPath)) || !file.text.includes("helmCharts"))
         return []
     const dir = dirname(file.fsPath)
-    logBrokenDocuments(context.logs, file.fsPath, file.text, /helmCharts/, "the kustomization")
-    const { roots, at } = mapDocuments(file.text, true)
+    logBrokenDocuments(
+        context.logs,
+        file.fsPath,
+        file.text,
+        "goYamlV2",
+        /helmCharts/,
+        "the kustomization"
+    )
+    const { roots, at } = mapDocuments(file.text, "goYamlV2")
     const releases: ReleaseSpec[] = []
     for (const root of roots) {
         const chartHome = stringAt(mapAt(root, "helmGlobals"), "chartHome") ?? DEFAULT_CHART_HOME

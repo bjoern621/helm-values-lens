@@ -1,7 +1,6 @@
 import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path"
-import { parseDocument } from "yaml"
 import {
     type CheckoutOf,
     type LayerSource,
@@ -32,7 +31,7 @@ import {
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
-import { goYamlV2 } from "./yamlPaths"
+import { parseDocument } from "./yaml"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./sources/types"
 
 /** The files that may describe a release: YAML, Helmfile templates and a kustomization without extension. */
@@ -229,7 +228,7 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
         dependencies?: unknown
     } = {}
     try {
-        meta = (parseDocument(readFileSync(join(dir, "Chart.yaml"), "utf8"), goYamlV2).toJSON() ??
+        meta = (parseDocument(readFileSync(join(dir, "Chart.yaml"), "utf8"), "goYamlV2").toJSON() ??
             {}) as typeof meta
     } catch {
         // A broken Chart.yaml still marks a chart folder.

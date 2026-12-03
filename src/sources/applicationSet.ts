@@ -13,7 +13,7 @@ import {
     type Node,
     type YAMLMap,
     type YAMLSeq
-} from "yaml"
+} from "../yaml"
 import {
     helmSourcesOf,
     missingCheckoutReason,
@@ -26,7 +26,7 @@ import {
 } from "../argo"
 import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
-import { goYamlV2, type Position } from "../yamlPaths"
+import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
 import { mapDocuments, resolvedIn } from "./yamlNodes"
 
@@ -205,7 +205,7 @@ export function readApplicationSetsWithSkips(
 export function templateNameLines(text: string): number[] {
     const lineCounter = new LineCounter()
     const lines: number[] = []
-    for (const document of parseAllDocuments(text, { lineCounter })) {
+    for (const document of parseAllDocuments(text, "yaml12", { lineCounter })) {
         if (!("contents" in document) || !isMap(document.contents)) continue
         if (scalarAt(document.contents, "kind") !== "ApplicationSet") continue
         const template = mapAt(mapAt(document.contents, "spec"), "template")
@@ -230,7 +230,7 @@ function parsedFile(fsPath: string, text: string) {
     const lineCounter = new LineCounter()
     const entry = {
         text,
-        documents: parseAllDocuments(text, { ...goYamlV2, lineCounter }),
+        documents: parseAllDocuments(text, "goYamlV2", { lineCounter }),
         lineCounter
     }
     parsedFiles.set(fsPath, entry)
@@ -457,7 +457,7 @@ const parsedPatches = new Map<string, ReturnType<typeof parseDocument>>()
 function parsedPatch(text: string): ReturnType<typeof parseDocument> {
     let document = parsedPatches.get(text)
     if (document === undefined) {
-        document = parseDocument(text, goYamlV2)
+        document = parseDocument(text, "goYamlV2")
         dropRanges(document.contents)
         if (parsedPatches.size >= 1000) parsedPatches.clear()
         parsedPatches.set(text, document)
@@ -707,7 +707,7 @@ function listParams(spec: Record<string, unknown>, mode: Mode): Params[] {
     if (typeof spec.elementsYaml === "string") {
         let parsed: unknown
         try {
-            parsed = parse(spec.elementsYaml)
+            parsed = parse(spec.elementsYaml, "yaml12")
         } catch (error) {
             throw new Skip(`elementsYaml does not parse: ${messageOf(error)}`)
         }
@@ -817,7 +817,7 @@ function appendValues(params: Params, values: Record<string, unknown>, mode: Mod
 function fileContents(checkout: string, file: string): Record<string, unknown>[] {
     let data: unknown
     try {
-        data = parse(readFileSync(join(checkout, file), "utf8"))
+        data = parse(readFileSync(join(checkout, file), "utf8"), "yaml12")
     } catch (error) {
         throw new Skip(`${file} does not parse: ${messageOf(error)}`)
     }
@@ -929,7 +929,7 @@ function clusterSecrets(files: readonly WorkspaceFile[]): ClusterSecret[] {
     const secrets: ClusterSecret[] = []
     for (const file of files) {
         if (!file.text.includes(SECRET_TYPE_LABEL)) continue
-        for (const root of mapDocuments(file.text).roots) {
+        for (const root of mapDocuments(file.text, "yaml12").roots) {
             if (scalarAt(root, "kind") !== "Secret") continue
             const metadata = mapAt(root, "metadata")
             const labels = textMap(metadata?.get("labels"))
@@ -1729,7 +1729,7 @@ function callFunction(name: string, thunks: (() => unknown)[]): unknown {
         case "toYaml":
             return args[0] === undefined || args[0] === null
                 ? "null"
-                : stringify(args[0], { sortMapEntries: true }).replace(/\n$/, "")
+                : stringify(args[0], "yaml12", { sortMapEntries: true }).replace(/\n$/, "")
         case "indent":
             return indented(number(args[0]), text(args[1]))
         case "nindent":

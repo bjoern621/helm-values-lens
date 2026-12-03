@@ -11,8 +11,10 @@ describe("the caches of a discovery pass", () => {
 
     it("parses a text once while it stays the same", () => {
         const text = "kind: HelmRelease\nmetadata: { name: web }\n"
-        expect(mapDocuments(text)).toBe(mapDocuments(text))
-        expect(mapDocuments(`${text}# changed\n`)).not.toBe(mapDocuments(text))
+        expect(mapDocuments(text, "goYamlV2")).toBe(mapDocuments(text, "goYamlV2"))
+        expect(mapDocuments(`${text}# changed\n`, "goYamlV2")).not.toBe(
+            mapDocuments(text, "goYamlV2")
+        )
     })
 
     it("reads a file again once its modification time changes", () => {

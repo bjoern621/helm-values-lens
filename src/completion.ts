@@ -1,11 +1,11 @@
-import { stringify } from "yaml"
 import { isPlainMap } from "./coalesce"
 import { preview, releaseTitle } from "./hints"
 import { codeSpan, markdownText, schemaMarkdown } from "./markdown"
 import { valuesRegion } from "./quickFixes"
 import { type KnownKey, knownKeys, type Release } from "./release"
 import { schemaField } from "./schema"
-import { dottedPath, goYamlV2, type Position, type ValuePath } from "./yamlPaths"
+import { stringify } from "./yaml"
+import { dottedPath, type Position, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
 
 /** What a completed key takes after its colon: a nested map, a list or a scalar on the same line. */
@@ -140,7 +140,7 @@ function valueCompletions(release: Release, parent: ValuePath, key: KnownKey): R
         const label = typeof value === "string" ? value : JSON.stringify(value)
         if (seen.has(label)) return []
         seen.add(label)
-        const text = stringify(value, { ...goYamlV2, lineWidth: 0 }).trimEnd()
+        const text = stringify(value, "goYamlV2", { lineWidth: 0 }).trimEnd()
         const path = [...parent, key.name]
         return [{ kind: "value", label, text, path, shape: "scalar", detail, documentation }]
     })

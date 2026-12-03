@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
-import { isMap, isScalar, isSeq, LineCounter, type Node, parse, type YAMLMap } from "yaml"
+import { isMap, isScalar, isSeq, LineCounter, type Node, parse, type YAMLMap } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { sameValue } from "../coalesce"
 import { sameFile } from "../paths"
@@ -250,7 +250,7 @@ function writtenEntryPaths(holder: WorkspaceFile): (string | undefined)[] {
         const text = isTemplated(holder.fsPath)
             ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
             : part.text
-        return mapDocuments(text).roots.flatMap((root) =>
+        return mapDocuments(text, "yaml12").roots.flatMap((root) =>
             itemsAt(root, "helmfiles").map((entry) => {
                 const raw = isMap(entry)
                     ? textAt(entry, "path")
@@ -526,7 +526,7 @@ function declaredEnvironments(file: WorkspaceFile, context: SourceContext): stri
             const rendered = isTemplated(fsPath)
                 ? renderTemplate(part.text, undefined, (action) => placeholderText(0, action)).text
                 : part.text
-            for (const root of mapDocuments(rendered).roots) {
+            for (const root of mapDocuments(rendered, "yaml12").roots) {
                 const environments = mapAt(resolvedIn(root, root), "environments")
                 for (const pair of environments?.items ?? [])
                     if (isScalar(pair.key)) names.add(String(pair.key.value))
@@ -801,7 +801,7 @@ function templatedBool(
     if (unread !== undefined) return `${key} holds ${described(unread)}`
     let value: unknown
     try {
-        value = parse(raw, { version: "1.1" })
+        value = parse(raw, "goYamlV2")
     } catch {
         value = raw
     }
@@ -986,7 +986,7 @@ function* partContents(state: State, file: WorkspaceFile, withBases: boolean): G
             ? render(state, part.text, stateData(state))
             : { text: part.text, sourceOffset: (offset: number) => offset }
         const at: At = (offset) => positions(part.start + rendered.sourceOffset(offset))
-        yield partContent(state, mapDocuments(rendered.text).roots, file, at, withBases)
+        yield partContent(state, mapDocuments(rendered.text, "yaml12").roots, file, at, withBases)
     }
 }
 
@@ -1212,7 +1212,7 @@ function valuesFileData(
     const first = rendered?.unread[0]
     if (first !== undefined) return `holds ${described(first)}`
     try {
-        const parsed: unknown = parse(rendered?.text ?? text)
+        const parsed: unknown = parse(rendered?.text ?? text, "yaml12")
         return isObject(parsed) ? parsed : {}
     } catch {
         return "holds no valid YAML"

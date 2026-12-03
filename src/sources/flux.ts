@@ -1,5 +1,5 @@
 import { basename, dirname, join, normalize } from "node:path"
-import { isMap, isScalar, type Node, type YAMLMap } from "yaml"
+import { isMap, isScalar, type Node, type YAMLMap } from "../yaml"
 import {
     type ChartRef,
     type LayerSource,
@@ -61,10 +61,11 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         context.logs,
         file.fsPath,
         file.text,
+        "yaml12",
         /kind:\s*HelmRelease\b/,
         "the HelmRelease"
     )
-    const { roots, at } = mapDocuments(file.text)
+    const { roots, at } = mapDocuments(file.text, "yaml12")
     const releases: ReleaseSpec[] = []
     for (const root of roots) {
         if (stringAt(root, "kind") !== "HelmRelease") continue
@@ -377,7 +378,7 @@ function generatedValues(
     for (const file of context.files) {
         if (!KUSTOMIZATION_NAMES.has(basename(file.fsPath)) || !file.text.includes(generator))
             continue
-        for (const root of mapDocuments(file.text).roots) {
+        for (const root of mapDocuments(file.text, "yaml12").roots) {
             for (const entry of mapsAt(root, generator) ?? []) {
                 if (stringAt(entry, "name") !== name) continue
                 for (const item of (nodeAt(entry, "files")?.toJSON() as unknown[] | undefined) ??

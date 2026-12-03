@@ -22,7 +22,6 @@ import {
     sep
 } from "node:path"
 import { promisify } from "node:util"
-import { parse } from "yaml"
 import type { ChartRef } from "./argo"
 import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
@@ -32,7 +31,8 @@ import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./mov
 import { isInside, treeStamp } from "./paths"
 import { type ChartSchema, readSchema } from "./schema"
 import { firstLine, helmError, inOneLine, messageOf } from "./text"
-import { goYamlV2, type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
+import { parse } from "./yaml"
+import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
 const run = promisify(execFile)
 
@@ -553,7 +553,7 @@ async function repositoryEntry(
     let listed: unknown
     try {
         listed = (
-            parse(await readFile(file, "utf8"), goYamlV2) as { repositories?: unknown } | null
+            parse(await readFile(file, "utf8"), "goYamlV2") as { repositories?: unknown } | null
         )?.repositories
     } catch {
         return undefined
@@ -724,7 +724,7 @@ function chartMeta(dir: string): ChartMeta {
     const fsPath = join(dir, "Chart.yaml")
     const text = readFileSync(fsPath, "utf8")
     try {
-        return (parse(text, goYamlV2) ?? {}) as ChartMeta
+        return (parse(text, "goYamlV2") ?? {}) as ChartMeta
     } catch (error) {
         throw new Error(`${fsPath} does not parse: ${messageOf(error)}`)
     }

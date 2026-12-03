@@ -9,8 +9,8 @@ import {
 } from "node:fs"
 import { readdir, rm, stat } from "node:fs/promises"
 import { delimiter, isAbsolute, join, sep } from "node:path"
-import { stringify } from "yaml"
 import { sha256 } from "./hash"
+import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
 import { moveIntoPlace, partialPath } from "./move"
@@ -210,7 +210,7 @@ function touch(file: string): void {
  */
 export function fingerprint(release: Release, helmPath: string, schema: number): string {
     const layers = release.trace.layers.slice(release.firstUserLayer).map((layer) => {
-        if (layer.kind !== "file") return stringify(layer.data ?? {})
+        if (layer.kind !== "file") return stringify(layer.data ?? {}, "yaml12")
         if (layer.fsPath === undefined) return ""
         try {
             return sha256(readFileSync(layer.fsPath, "utf8"))

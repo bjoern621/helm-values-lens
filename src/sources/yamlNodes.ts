@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
 import {
+    type Dialect,
     isAlias,
     isMap,
     isScalar,
@@ -12,17 +13,10 @@ import {
     visit,
     YAMLMap,
     YAMLSeq
-} from "yaml"
+} from "../yaml"
 import type { LayerSource } from "../argo"
 import { settingPath } from "../strvals"
-import {
-    collectSites,
-    goYamlV2,
-    type KeySite,
-    type Offset,
-    pathKey,
-    type Position
-} from "../yamlPaths"
+import { collectSites, type KeySite, type Offset, pathKey, type Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, WorkspaceFile } from "./types"
 import { sameFile } from "../paths"
 
@@ -48,25 +42,25 @@ const PARSED_TEXTS_MAX_COUNT = 1000
 /**
  * The documents of a YAML text whose top level holds a map, with aliases and `<<` keys resolved.
  * Documents with errors get skipped.
- * `yaml11` reads the text as go-yaml v2 does, where a plain `off` gives a boolean.
+ * `dialect` names the parser that the tool reads the text with.
  * The nodes come from a cache shared by every caller, which must not change them.
  */
-export function mapDocuments(text: string, yaml11 = false): MapDocuments {
-    const key = yaml11 ? `1.1\u0000${text}` : text
+export function mapDocuments(text: string, dialect: Dialect): MapDocuments {
+    const key = `${dialect}\u0000${text}`
     const cached = parsedTexts.get(key)
     if (cached !== undefined) {
         parsedTexts.delete(key)
         parsedTexts.set(key, cached)
         return cached
     }
-    const parsed = parsedMapDocuments(text, yaml11)
+    const parsed = parsedMapDocuments(text, dialect)
     parsedTexts.set(key, parsed)
     if (parsedTexts.size > PARSED_TEXTS_MAX_COUNT)
         parsedTexts.delete(parsedTexts.keys().next().value!)
     return parsed
 }
 
-function parsedMapDocuments(text: string, yaml11: boolean): MapDocuments {
+function parsedMapDocuments(text: string, dialect: Dialect): MapDocuments {
     const lineCounter = new LineCounter()
     const at: At = (offset) => {
         const { line, col } = lineCounter.linePos(offset)
@@ -74,8 +68,8 @@ function parsedMapDocuments(text: string, yaml11: boolean): MapDocuments {
     }
     const roots: YAMLMap[] = []
     const broken: MapDocuments["broken"] = []
-    const options = { ...(yaml11 ? goYamlV2 : {}), lineCounter, prettyErrors: false }
-    for (const document of parseAllDocuments(text, options)) {
+    const options = { lineCounter, prettyErrors: false }
+    for (const document of parseAllDocuments(text, dialect, options)) {
         if (!("contents" in document)) continue
         const error = document.errors[0]
         if (error !== undefined) {
@@ -97,10 +91,11 @@ export function logBrokenDocuments(
     logs: SourceNote[] | undefined,
     fsPath: string,
     text: string,
+    dialect: Dialect,
     pattern: RegExp,
     what: string
 ): void {
-    for (const { source, start, end, message } of mapDocuments(text).broken)
+    for (const { source, start, end, message } of mapDocuments(text, dialect).broken)
         if (pattern.test(source))
             logs?.push({ fsPath, start, end, message: `${what} holds a YAML error: ${message}` })
 }
@@ -360,7 +355,7 @@ export function findResource(
 function resourcesOf(file: WorkspaceFile): Resource[] {
     const cached = parsedResources.get(file.fsPath)
     if (cached !== undefined && cached.text === file.text) return cached.resources
-    const { roots, at } = mapDocuments(file.text)
+    const { roots, at } = mapDocuments(file.text, "yaml12")
     const resources = roots.flatMap((root) => {
         const kind = stringAt(root, "kind")
         const metadata = mapAt(root, "metadata")

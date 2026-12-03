@@ -13,7 +13,7 @@ import { cp, mkdir, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { promisify } from "node:util"
-import { parse } from "yaml"
+import { parse } from "./yaml"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { setArgument } from "./strvals"
 import type { Release } from "./release"
@@ -195,7 +195,10 @@ export function resourcesOf(manifests: string): Map<string, string> {
         if (body.trim() === "") continue
         let name: string | undefined
         try {
-            const data = parse(body) as { kind?: string; metadata?: { name?: string } } | null
+            const data = parse(body, "yaml12") as {
+                kind?: string
+                metadata?: { name?: string }
+            } | null
             if (data?.kind !== undefined) name = `${data.kind}/${data.metadata?.name ?? "?"}`
         } catch {
             name = /^# Source: (.+)$/m.exec(body)?.[1]
