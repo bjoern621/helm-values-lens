@@ -14,7 +14,7 @@ import { collectSites, type KeySite, type Offset, pathKey, type Position } from 
 import type { CheckoutHead } from "./gitHead"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
-import { addNote } from "./sources/yamlNodes"
+import { addNote, blockOffset, mapAt, scalarAt, stringAt } from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -184,9 +184,7 @@ export function readApplications(
                 appFile: fsPath,
                 appLine: sourceLine(helmSource, nameLine, at),
                 releaseName: release.releaseName ?? name,
-                namespace:
-                    (scalarAt(mapAt(spec, "destination"), "namespace") as string | undefined) ??
-                    undefined,
+                namespace: stringAt(mapAt(spec, "destination"), "namespace"),
                 chart: release.chart,
                 layers: release.layers,
                 ...(release.problems.length > 0 ? { problems: release.problems } : {})
@@ -545,52 +543,12 @@ function scalarSpan(
     return start.line === end.line ? { start, end } : undefined
 }
 
-/**
- * Finds how far the lines of a block scalar sit from the lines of its text.
- * The text of `values: |` starts on the line after the indicator, indented by the indentation of its first line.
- */
-function blockOffset(
-    text: string,
-    node: Node,
-    at: (offset: number) => Position
-): Offset | undefined {
-    if (
-        !isScalar(node) ||
-        (node.type !== "BLOCK_LITERAL" && node.type !== "BLOCK_FOLDED") ||
-        !node.range
-    )
-        return undefined
-    const header = at(node.range[0])
-    const lines = text.split("\n")
-    for (let line = header.line + 1; line < lines.length; line++) {
-        const content = lines[line]!
-        if (content.trim() === "") continue
-        const indent = content.length - content.trimStart().length
-        return { lineDelta: header.line + 1, columnDelta: indent }
-    }
-    return undefined
-}
-
 /** Lists the `sources` of an Application spec, or its one `source`. */
 export function sourcesOf(spec: YAMLMap): YAMLMap[] {
     const sources = spec.get("sources", true)
     if (isSeq(sources)) return sources.items.filter((item): item is YAMLMap => isMap(item))
     const source = spec.get("source", true)
     return isMap(source) ? [source] : []
-}
-
-function mapAt(map: YAMLMap | undefined, key: string): YAMLMap | undefined {
-    const value = map?.get(key, true)
-    return isMap(value) ? value : undefined
-}
-
-/**
- * The value of the scalar under `key`.
- * Undefined for a missing key, a null, a map or a list, since Kubernetes drops a null field of a custom resource before it stores it.
- */
-function scalarAt(map: YAMLMap | undefined, key: string): unknown {
-    const value = map?.get(key, true)
-    return isScalar(value) && value.value !== null ? value.value : undefined
 }
 
 /** Turns a Git URL into a form that two spellings of one repository share: `git.example.com/acme/gitops`. */

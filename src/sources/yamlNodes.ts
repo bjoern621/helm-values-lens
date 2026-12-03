@@ -94,15 +94,19 @@ export function mapsAt(map: YAMLMap | undefined, key: string): YAMLMap[] | undef
     return isSeq(value) ? value.items.filter((item): item is YAMLMap => isMap(item)) : undefined
 }
 
+/**
+ * The value of the scalar under `key`.
+ * Undefined for a missing key, a null, a map or a list, since Kubernetes drops a null field of a custom resource before it stores it.
+ */
 export function scalarAt(map: YAMLMap | undefined, key: string): unknown {
     const value = map?.get(key, true)
-    return isScalar(value) ? value.value : undefined
+    return isScalar(value) && value.value !== null ? value.value : undefined
 }
 
 /** The scalar under `key` as text. Undefined for a missing key, a null, a map or a list. */
 export function stringAt(map: YAMLMap | undefined, key: string): string | undefined {
     const value = scalarAt(map, key)
-    return value === undefined || value === null ? undefined : String(value)
+    return value === undefined ? undefined : String(value)
 }
 
 /** Like `stringAt`. A number or a boolean reads as written, as `scalarText` reads it. */

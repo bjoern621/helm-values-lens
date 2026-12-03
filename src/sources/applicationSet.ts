@@ -28,7 +28,7 @@ import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
-import { mapDocuments } from "./yamlNodes"
+import { mapAt, mapDocuments, scalarAt, stringAt } from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -259,8 +259,7 @@ function generatedReleases(
         origin: "Argo CD ApplicationSet",
         appFile: file.fsPath,
         appLine,
-        namespace:
-            (scalarAt(mapAt(spec, "destination"), "namespace") as string | undefined) ?? undefined
+        namespace: stringAt(mapAt(spec, "destination"), "namespace")
     }
     // A patch that the reader cannot render may set any field.
     const decisive = failures.find(
@@ -1220,16 +1219,6 @@ function lookupDotted(params: Params, key: string): unknown {
 
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function mapAt(map: YAMLMap | undefined, key: string): YAMLMap | undefined {
-    const value = map?.get(key, true)
-    return isMap(value) ? value : undefined
-}
-
-function scalarAt(map: YAMLMap | undefined, key: string): unknown {
-    const value = map?.get(key, true)
-    return isScalar(value) ? value.value : undefined
 }
 
 // Go templates
