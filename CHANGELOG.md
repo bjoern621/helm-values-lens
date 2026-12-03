@@ -6,6 +6,7 @@
 
 - An Argo CD Application or a Flux resource reads a number in a text field as written, such as `targetRevision: 1.10` for chart version 1.10 (asked for version 1.1).
 - A chart whose `templates` folder holds a link to a folder loads, with each linked folder read once (failed with `EISDIR: illegal operation on a directory`, or with `ELOOP` for a link back up the chart).
+- A Git source that the cache cannot fetch without git names the cause as `git did not start. Install it and put it on the PATH of VS Code.` (showed `Error: git did not start.`).
 
 ## v1.19.1 (2026-12-03)
 

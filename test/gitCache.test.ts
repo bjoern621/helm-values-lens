@@ -14,7 +14,7 @@ import {
     isLockClash
 } from "../src/gitCache"
 import type { Log } from "../src/log"
-import { ProgramTimeoutError } from "../src/process"
+import { ProgramMissingError, ProgramTimeoutError } from "../src/process"
 import { type MirrorRefs, resolveRevision } from "../src/revision"
 import { discover } from "../src/workspace"
 
@@ -141,6 +141,12 @@ describe("gitReason", () => {
 
     it("names the timeout of the command that got killed", () => {
         expect(gitReason(new ProgramTimeoutError(60_000, "", ""))).toBe("no answer within 60 s")
+    })
+
+    it("names a git that did not start without the name of the error", () => {
+        expect(gitReason(new ProgramMissingError("git"))).toBe(
+            "git did not start. Install it and put it on the PATH of VS Code."
+        )
     })
 })
 
