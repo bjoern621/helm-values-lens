@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { isPlainMap } from "./coalesce"
+import { isFile } from "./paths"
 import { messageOf } from "./text"
 import { dataOf, isMap, isScalar, parse, parseDocument, parsedText } from "./yaml"
 
@@ -23,18 +25,39 @@ export interface ChartFile {
     dependencies?: DeclaredDependency[]
 }
 
+/** The files that pin the dependencies of a chart, in the order that helm loads them, so that the last one present wins. */
+export const LOCK_FILES = ["Chart.lock", "requirements.lock"]
+
+/** The files of a chart that list or pin its dependencies, which `helm dependency build` reads. */
+export const DEPENDENCY_FILES = ["Chart.yaml", "requirements.yaml", ...LOCK_FILES]
+
 /**
  * Reads the Chart.yaml in `dir` as helm reads it, with its `<<` keys merged.
- * Throws where the file cannot be read.
- * Where its YAML does not parse, it throws an error that names the file.
+ * A requirements.yaml beside it sets each key it holds over the Chart.yaml, for any `apiVersion`, as `LoadFiles` of helm does.
+ * Throws where the Chart.yaml cannot be read.
+ * Where the YAML of either file does not parse, it throws an error that names the file.
  * With `partial`, it returns the fields that parse in its place, so that a chart keeps its name while the user types in its Chart.yaml.
  */
 export function readChartFile(dir: string, { partial = false } = {}): ChartFile {
-    const fsPath = join(dir, "Chart.yaml")
+    const chart = chartFields(join(dir, "Chart.yaml"), partial)
+    const requirements = join(dir, "requirements.yaml")
+    return isFile(requirements) ? { ...chart, ...chartFields(requirements, partial) } : chart
+}
+
+function chartFields(fsPath: string, partial: boolean): ChartFile {
     const text = readFileSync(fsPath, "utf8")
-    if (partial) return (dataOf(parseDocument(text, "goYamlV2"), "goYamlV2") ?? {}) as ChartFile
+    const fields = partial
+        ? dataOf(parseDocument(text, "goYamlV2"), "goYamlV2")
+        : parsedFields(fsPath, text)
+    if (fields === null || fields === undefined) return {}
+    if (isPlainMap(fields)) return fields as ChartFile
+    if (partial) return {}
+    throw new Error(`${fsPath} does not parse: it holds no map`)
+}
+
+function parsedFields(fsPath: string, text: string): unknown {
     try {
-        return (parse(text, "goYamlV2") ?? {}) as ChartFile
+        return parse(text, "goYamlV2")
     } catch (error) {
         throw new Error(`${fsPath} does not parse: ${messageOf(error)}`)
     }

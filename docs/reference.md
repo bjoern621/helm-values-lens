@@ -157,12 +157,13 @@ A repository whose certificate comes from your own certificate authority needs t
 - For a Helm repository, add it to the entry: `helm repo add example https://charts.example.com --ca-file ca.crt`.
 - For an OCI registry, add it to the trust store of your system, since the extension pulls with no `--ca-file`.
 
-A chart in the workspace whose `Chart.yaml` lists dependencies that its `charts/` folder lacks gets them from `helm dependency build`, run on a copy in the storage of the extension.
+A chart in the workspace whose `Chart.yaml` or `requirements.yaml` lists dependencies that its `charts/` folder lacks gets them from `helm dependency build`, run on a copy in the storage of the extension.
+A `requirements.yaml` replaces the dependencies of the `Chart.yaml`, as helm reads it.
 The workspace stays as it was.
 A dependency from a private repository or registry downloads with the credentials that you gave helm above, as a chart does.
 A dependency in `charts/` wins over the built one of the same name.
-The build runs again once `Chart.yaml`, `Chart.lock` or a `file://` dependency changes.
-Without a `Chart.lock`, a version range builds again once a day and on `Reload Releases`.
+The build runs again once `Chart.yaml`, `requirements.yaml`, a lock file or a `file://` dependency changes.
+Without a `Chart.lock` or `requirements.lock`, a version range builds again once a day and on `Reload Releases`.
 A failed build shows as a problem of the release.
 The hints then lack the defaults of the dependencies until the next try.
 

@@ -12,7 +12,13 @@ import {
     sep
 } from "node:path"
 import type { ChartRef } from "./argo"
-import { type ChartFile, type DeclaredDependency, readChartFile } from "./chartFile"
+import {
+    type ChartFile,
+    type DeclaredDependency,
+    DEPENDENCY_FILES,
+    LOCK_FILES,
+    readChartFile
+} from "./chartFile"
 import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
@@ -34,7 +40,7 @@ import {
     writeIntoPlace
 } from "./diskCache"
 import { removeTree } from "./move"
-import { isInside, treeStamp } from "./paths"
+import { isFile, isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { displayURL, firstLine, helmError, inOneLine, messageOf } from "./text"
@@ -773,8 +779,8 @@ const builds = new Map<string, Promise<string>>()
  * Runs `helm dependency build` for a chart whose Chart.yaml lists a dependency that its `charts/` folder lacks, as `helm template` would refuse it.
  * The build runs in a copy in `cacheDir`.
  * The folder of the chart stays as it is.
- * A build gets kept by its inputs: the dependencies in Chart.yaml, the Chart.lock and the files of each `file://` dependency.
- * Without a Chart.lock, a version range builds again after `RANGE_REFRESH_DURATION_MS` or `forgetFailedPulls`, and keeps the last build where that fails.
+ * A build gets kept by its inputs: the dependencies in Chart.yaml or requirements.yaml, the Chart.lock or requirements.lock and the files of each `file://` dependency.
+ * Without a lock, a version range builds again after `RANGE_REFRESH_DURATION_MS` or `forgetFailedPulls`, and keeps the last build where that fails.
  * Each read of a build keeps it from `dropUnreadBuilds`.
  * A failed build fails again without a retry for `PULL_RETRY_DELAY_MS`, or until `forgetFailedPulls`.
  */
@@ -798,8 +804,10 @@ export async function buildDependencies(
         .map((dependency) => localRepository(dir, dependency.repository))
         .filter((source): source is string => source !== undefined)
         .filter((source) => existsSync(join(source, "Chart.yaml")))
-    const lockFile = join(dir, "Chart.lock")
-    const lock = existsSync(lockFile) ? readFileSync(lockFile, "utf8") : ""
+    const lock = LOCK_FILES.map((file) => join(dir, file))
+        .filter(isFile)
+        .map((path) => readFileSync(path, "utf8"))
+        .join("")
     const pinned =
         lock !== "" ||
         declared.every(
@@ -877,7 +885,7 @@ function hashOf(text: string): string {
 
 /**
  * Builds the dependencies of the chart in `dir` into `target` with `helm dependency build`.
- * The build runs in a copy of the Chart.yaml and the Chart.lock, which keeps the digest of the lock valid.
+ * The build runs in a copy of the files that list and pin the dependencies, which keeps the digest of the lock valid.
  * Each `file://` dependency gets copied to the place that its path names relative to the copy, so that a path such as `../common` leads to it.
  * Where helm's repositories file lists each repository of the dependencies, the build refreshes the index of those alone.
  * A full refresh would download the index of every repository that helm lists and fail on one out of reach.
@@ -917,8 +925,8 @@ async function runDependencyBuild(
         .filter((each): each is string => typeof each === "string")
     try {
         await mkdir(copy, { recursive: true })
-        for (const file of ["Chart.yaml", "Chart.lock"])
-            if (existsSync(join(dir, file))) await copyFile(join(dir, file), join(copy, file))
+        for (const file of DEPENDENCY_FILES)
+            if (isFile(join(dir, file))) await copyFile(join(dir, file), join(copy, file))
         for (const path of relativeSources)
             await copyLocalDependency(resolve(dir, path), resolve(copy, path), partial)
         for (const vendored of unsourced)

@@ -18,10 +18,12 @@ describe("finalValuesViews", () => {
 })
 
 describe("CHART_FILES", () => {
-    it("covers the packaged dependencies, the lock file and the schema of a chart", () => {
+    it("covers the packaged dependencies, the lock files, the requirements.yaml and the schema of a chart", () => {
         const covered = [
             "/workspace/charts/web/charts/redis-1.2.3.tgz",
             "/workspace/charts/web/Chart.lock",
+            "/workspace/charts/web/requirements.lock",
+            "/workspace/charts/web/requirements.yaml",
             "/workspace/charts/web/values.schema.json"
         ]
         const skipped = [

@@ -7,7 +7,8 @@ import { isInside } from "../paths"
 export const WATCHED_FILES = "**/{*.yaml,*.yml,*.gotmpl,*.tpl,Kustomization}"
 
 /** The files of a chart that change its defaults, its dependencies or its schema, such as after `helm dependency update`. */
-export const CHART_FILES = "**/{charts/*.tgz,Chart.lock,values.schema.json}"
+export const CHART_FILES =
+    "**/{charts/*.tgz,Chart.lock,requirements.lock,requirements.yaml,values.schema.json}"
 
 /** The view of a release that shows its final values, which change with each values file. */
 export const FINAL_VALUES_VIEW = "final-values.yaml"

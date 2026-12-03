@@ -58,6 +58,9 @@
   A `null` in the top-level `values:` of a later part replaces the earlier value as well.
 - A Helmfile list of environment values such as `[null, c]` merges item by item over the defaults or an earlier part, as helmfile v1 does (replaced the list whole).
   A `null` item keeps the item of the earlier list.
+- A chart that lists its dependencies in a `requirements.yaml` gets them built and shows their defaults, as helm does (read the `Chart.yaml` alone).
+  A `requirements.yaml` replaces the dependencies of the `Chart.yaml`.
+  A `requirements.lock` pins them as a `Chart.lock` does.
 
 ## v1.17.0 (2026-12-03)
 

@@ -49,6 +49,23 @@ describe("the reader of a Chart.yaml", () => {
         ])
     })
 
+    it("takes the dependencies of a requirements.yaml over those of the Chart.yaml, for any apiVersion, as helm does", () => {
+        const dir = chartWith(
+            "apiVersion: v2\nname: web\nversion: 1.0.0\ndependencies:\n  - name: queue\n"
+        )
+        writeFileSync(join(dir, "requirements.yaml"), "dependencies:\n  - name: cache\n")
+        expect(readChartFile(dir)).toMatchObject({
+            name: "web",
+            version: "1.0.0",
+            dependencies: [{ name: "cache" }]
+        })
+        expect(indexWorkspace([workspace!]).charts[0]!.dependencies).toEqual([
+            { name: "cache", dir: undefined }
+        ])
+        writeFileSync(join(dir, "requirements.yaml"), "dependencies: [\n")
+        expect(() => readChartFile(dir)).toThrow(/requirements\.yaml does not parse: /)
+    })
+
     it("keeps the name of a workspace chart while a later line of its Chart.yaml does not parse", () => {
         const dir = chartWith("name: other\nversion: [1.0.0\n")
         expect(indexWorkspace([workspace!]).charts[0]!.name).toBe("other")

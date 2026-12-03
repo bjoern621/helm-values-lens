@@ -277,6 +277,38 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
     })
 
     it.each([false, true])(
+        "builds the dependencies of a requirements.yaml as helm does, with a requirements.lock: %s",
+        async (locked) => {
+            listRepository("secret")
+            const name = locked ? "legacy-locked" : "legacy"
+            const dir = join(workspace, "charts", name)
+            write(join(dir, "Chart.yaml"), `apiVersion: v1\nname: ${name}\nversion: 0.1.0\n`)
+            write(
+                join(dir, "requirements.yaml"),
+                `dependencies:\n  - name: cache\n    version: 1.0.0\n    repository: ${repoURL}\n`
+            )
+            write(join(dir, "values.yaml"), "cache:\n  size: 2\n")
+            if (locked) {
+                const copy = mkdtempSync(join(home, "lock-"))
+                cpSync(workspace, copy, { recursive: true })
+                await helm("dependency", "update", join(copy, "charts", name))
+                cpSync(
+                    join(copy, "charts", name, "requirements.lock"),
+                    join(dir, "requirements.lock")
+                )
+            }
+            const before = files(workspace)
+            const release = await load(dir)
+            expect(release.problems).toEqual([])
+            expect(release.trace.final).toMatchObject({ cache: { size: 2, ttl: 60 } })
+            expect((await renderRelease(release, "helm")).manifests).toBe(
+                await helmsRender(dir, release.spec.releaseName)
+            )
+            expect(files(workspace)).toEqual(before)
+        }
+    )
+
+    it.each([false, true])(
         "builds beside a dependency in charts/ that names no repository, with a lock: %s",
         async (locked) => {
             listRepository("secret")
