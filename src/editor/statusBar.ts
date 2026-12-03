@@ -1,5 +1,6 @@
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
+import { agreeing, countOf } from "../text"
 import type { LensState } from "./state"
 import { busyText, progressTooltip } from "./steps"
 import type { WorkingFile } from "./workingFile"
@@ -52,12 +53,12 @@ export class StatusBar implements vscode.Disposable {
             const count = candidates.length > 1 ? ` (${candidates.length})` : ""
             const name =
                 focus === undefined
-                    ? `All ${candidates.length} releases`
+                    ? `All ${countOf(candidates.length, "release")}`
                     : `${releaseTitle(focus.spec)}${count}`
             parts.push(busy === undefined ? `$(layers) ${name}` : name)
             tooltip.push(
                 candidates.length > 1
-                    ? `${candidates.length} releases read this file. The hints follow the one named here. Click to pick another.`
+                    ? `${countOf(candidates.length, "release")} ${agreeing(candidates.length, "reads", "read")} this file. The hints follow the one named here. Click to pick another.`
                     : "The release whose values the hints show"
             )
         }

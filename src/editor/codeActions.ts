@@ -17,6 +17,7 @@ import {
     valuesRegion,
     type ValuesRegion
 } from "../quickFixes"
+import { countOf } from "../text"
 import { dottedPath } from "../yamlPaths"
 import { DIAGNOSTIC_SOURCE, DOCUMENT_SELECTOR } from "./config"
 import { MarkerCode } from "./diagnostics"
@@ -158,7 +159,7 @@ function codeActions(
         }
         if (removable.length > 1 && here.some((group) => removable.includes(group)))
             action(
-                `Remove all ${removable.length} keys equal to the chart default in ${label}`,
+                `Remove all ${countOf(removable.length, "key")} equal to the chart default in ${label}`,
                 inRegion(
                     removeKeysEdits(
                         region.text,
