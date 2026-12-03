@@ -195,7 +195,7 @@ export function resourcesOf(manifests: string): Map<string, string> {
         if (body.trim() === "") continue
         let name: string | undefined
         try {
-            const data = parse(body, "yaml12") as {
+            const data = parse(body, "goYamlV2") as {
                 kind?: string
                 metadata?: { name?: string }
             } | null

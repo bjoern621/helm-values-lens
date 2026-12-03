@@ -12,6 +12,7 @@ import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
 import type { Release } from "../src/release"
+import { resourcesOf } from "../src/render"
 import {
     cachedRender,
     RENDER_CACHE_SCHEMA,
@@ -171,5 +172,12 @@ describe("cachedRender", () => {
         await cache.put(release, "no-such-helm", rendered)
         const kept = await cachedRender(release, "no-such-helm", cache)
         expect(kept.manifests).toBe(rendered.manifests)
+    })
+})
+
+describe("resourcesOf", () => {
+    it("reads a manifest with go-yaml v2, as kubectl and Argo CD do", () => {
+        const manifests = "kind: ConfigMap\nmetadata:\n  name: on"
+        expect([...resourcesOf(manifests).keys()]).toEqual(["ConfigMap/true"])
     })
 })
