@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { agreeing, countOf, helmError, listed, loggedHelmError } from "../src/text"
+import { agreeing, countOf, helmError, inOneLine, listed, loggedHelmError } from "../src/text"
 import { hasHelm } from "./helmValues"
 import { codeSpan, markdownText, schemaMarkdown } from "../src/markdown"
 
@@ -99,6 +99,19 @@ describe("an error of helm", () => {
 
     it("takes the first line of an error without an Error line", () => {
         expect(helmError("spawn helm ETIMEDOUT\nmore").headline).toBe("spawn helm ETIMEDOUT")
+    })
+
+    it("runs a line that ends on a colon into the next in one line, and parts the others with semicolons", () => {
+        expect(
+            inOneLine([
+                "error converting YAML to JSON: yaml: unmarshal errors:",
+                '  line 6: key "version" already set in map',
+                '  line 9: key "urls" already set in map',
+                ""
+            ])
+        ).toBe(
+            'error converting YAML to JSON: yaml: unmarshal errors: line 6: key "version" already set in map; line 9: key "urls" already set in map'
+        )
     })
 
     it("indents every line under the headline in the output channel", () => {

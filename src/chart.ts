@@ -31,7 +31,7 @@ import { clock, type Log, SILENT, durationSince } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { type ChartSchema, readSchema } from "./schema"
-import { firstLine, helmError } from "./text"
+import { firstLine, helmError, inOneLine } from "./text"
 import { goYamlV2, type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
 const run = promisify(execFile)
@@ -512,7 +512,7 @@ async function pullChart(
               ? refusedReason(ref.repoURL, oci, registry, entry)
               : (await servesWebPage(sourceUrl(ref, oci, registry)))
                 ? "the server sent a web page in place of the chart"
-                : (helmMessage(stdout ?? "", stderr ?? "") ?? String(error).split("\n")[0])
+                : (helmMessage(stdout ?? "", stderr ?? "") ?? firstLine(error))
         throw new DownloadError(
             `${ref.chart} ${ref.version} did not download from ${ref.repoURL}: ${reason}`
         )
@@ -626,16 +626,22 @@ function refusedReason(
 }
 
 /**
- * The line of helm's output that names what went wrong.
- * `helm repo update` names it on stdout and ends with a list of the repositories on stderr.
+ * What went wrong according to helm's output, in one line, or undefined where helm printed no reason.
+ * helm prints each repository whose index did not download on stdout, with the reason indented under it.
+ * Its error on stderr follows from that index, such as `failed to update the following repositories` or `no cached repository for helm-manager-...`.
+ * helm 3 prints no error after `helm repo update`.
  */
 function helmMessage(stdout: string, stderr: string): string | undefined {
-    const detail = /^[ \t]+(\S.*)$/m.exec(stdout)?.[1]
-    const line = helmError(stderr).headline
-    if (line.startsWith("failed to update the following repositories") && detail !== undefined)
-        return detail
-    return line === "" ? undefined : line
+    const indexReasons = [...stdout.matchAll(/^[ \t]+(\S.*)$/gm)].map((match) => match[1]!)
+    const { headline, details } = helmError(stderr)
+    if (indexReasons.length > 0 && (headline === "" || FOLLOWS_FROM_INDEX.test(headline)))
+        return inOneLine(indexReasons)
+    return headline === "" ? undefined : inOneLine([headline, ...details])
 }
+
+/** The errors of helm that follow from an index that did not download. */
+const FOLLOWS_FROM_INDEX =
+    /^(failed to update the following repositories|no cached repository for helm-manager-)/
 
 /** The URL that helm asks first for the chart: its manifest in an OCI registry, or the index of a Helm repository. */
 function sourceUrl(

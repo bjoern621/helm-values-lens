@@ -36,6 +36,21 @@ export function loggedHelmError(error: unknown): string {
     return [headline, ...[...details, ...logged].map((line) => `    ${line}`)].join("\n")
 }
 
+/**
+ * Joins the lines of an error into one line for a message that has to fit one.
+ * A line that ends on a colon runs on into the next, such as `yaml: unmarshal errors:` into `line 6: key "version" already set in map`. Every other line ends on `; `.
+ */
+export function inOneLine(lines: readonly string[]): string {
+    return lines
+        .map((line) => line.trim())
+        .filter((line) => line !== "")
+        .reduce(
+            (text, line) =>
+                text === "" ? line : `${text}${text.endsWith(":") ? " " : "; "}${line}`,
+            ""
+        )
+}
+
 /** A count with its noun, the noun in the plural unless the count equals one. */
 export function countOf(n: number, noun: string): string {
     return `${n} ${noun}${n === 1 ? "" : "s"}`

@@ -9,6 +9,9 @@
   A lock that stays, such as one that a crashed git process left behind, holds the next fetch for a minute.
 - A chart whose dependencies got built in the storage of the extension renders as fast as a chart that holds them in `charts/` (copied the whole chart folder on each render, 0.5 s for a chart beside 3000 files).
 - A version range of a dependency keeps its last build while each daily refresh fails (the cleanup of builds that no window read for 30 days could delete it).
+- A failed chart download or dependency build names the cause that helm prints on a line of its own, such as `line 6: key "version" already set in map` under `yaml: unmarshal errors:` (named the line above it alone).
+- A failed dependency build names why helm could not reach each repository, such as `connection refused` (named the index that helm missed afterwards, `no cached repository for helm-manager-...`).
+- Under helm 3, a failed download names why the index of its repository did not download (named `helm repo update example did not download the index`).
 
 ## v1.17.0 (2026-12-03)
 

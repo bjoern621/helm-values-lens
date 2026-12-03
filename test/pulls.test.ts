@@ -399,3 +399,108 @@ describe("a download that does not move into the cache", () => {
         expect(readdirSync(cache).filter((name) => name.endsWith(".partial"))).toEqual([])
     })
 })
+
+describe("an error of helm whose cause sits on another line", () => {
+    const home = mkdtempSync(join(tmpdir(), "helm-values-lens-lines-"))
+    afterAll(() => rmSync(home, { recursive: true, force: true }))
+
+    /** A helm that answers `helm repo update` as helm 3 does for an index that did not download: with exit code 0 and the reason on stdout. */
+    const helm3 = join(home, "helm")
+    writeFileSync(
+        helm3,
+        [
+            "#!/usr/bin/env bash",
+            `case "$1" in`,
+            `    env) echo '${join(home, "repositories.yaml")}' ;;`,
+            `    repo) printf '%s\\n' '...Unable to get an update from the "example" chart repository (https://charts.example.com):' '\tGet "https://charts.example.com/index.yaml": tls: failed to verify certificate: x509: certificate signed by unknown authority' ;;`,
+            `    *) echo "Error: no cached repo found. (try 'helm repo update')" >&2; exit 1 ;;`,
+            "esac",
+            ""
+        ].join("\n"),
+        { mode: 0o755 }
+    )
+
+    it("names why helm 3 did not download the index of the repository", async () => {
+        writeFileSync(
+            join(home, "repositories.yaml"),
+            "repositories:\n- name: example\n  url: https://charts.example.com\n"
+        )
+        const chart = await freshChartModule()
+        chart.forgetFailedPulls(cacheDir)
+        const web: ChartRef = { ...ref, repoURL: "https://charts.example.com" }
+        await expect(chart.chartDir(web, cacheDir, helm3)).rejects.toThrow(
+            'web 1.0.0 did not download from https://charts.example.com: Get "https://charts.example.com/index.yaml": tls: failed to verify certificate: x509: certificate signed by unknown authority'
+        )
+    })
+
+    describe.skipIf(!hasHelm)("with helm itself", () => {
+        const helmEnv: Record<string, string> = {
+            HELM_CONFIG_HOME: join(home, "config"),
+            HELM_CACHE_HOME: join(home, "cache"),
+            HELM_DATA_HOME: join(home, "data"),
+            HELM_REPOSITORY_CONFIG: join(home, "config", "repositories.yaml"),
+            HELM_REPOSITORY_CACHE: join(home, "cache", "repository")
+        }
+        const saved = Object.fromEntries(Object.keys(helmEnv).map((key) => [key, process.env[key]]))
+        let server: Server
+        let repoURL: string
+
+        beforeAll(async () => {
+            server = createServer((_request, response) => {
+                response.writeHead(200, { "content-type": "text/yaml" })
+                response.end(
+                    "apiVersion: v1\nentries:\n  web:\n  - name: web\n    version: 1.0.0\n    version: 1.0.1\n    urls: [web-1.0.0.tgz]\n"
+                )
+            })
+            await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+            repoURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/charts`
+            Object.assign(process.env, helmEnv)
+        })
+        afterAll(() => {
+            server.close()
+            for (const [key, value] of Object.entries(saved))
+                if (value === undefined) delete process.env[key]
+                else process.env[key] = value
+        })
+
+        it("keeps the line under the error that names the broken key of the index", async () => {
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            const web: ChartRef = { kind: "repository", repoURL, chart: "web", version: "1.0.0" }
+            await expect(chart.chartDir(web, cacheDir, "helm")).rejects.toThrow(
+                'yaml: unmarshal errors: line 6: key "version" already set in map'
+            )
+        })
+
+        it("names each repository of a dependency that helm could not reach, in place of the index that it then missed", async () => {
+            const dir = join(home, "api")
+            mkdirSync(dir, { recursive: true })
+            writeFileSync(
+                join(dir, "Chart.yaml"),
+                [
+                    "apiVersion: v2",
+                    "name: api",
+                    "version: 0.1.0",
+                    "dependencies:",
+                    "  - name: web",
+                    "    version: 1.0.0",
+                    "    repository: http://127.0.0.1:1/web",
+                    "  - name: cache",
+                    "    version: 1.0.0",
+                    "    repository: http://127.0.0.1:1/cache",
+                    ""
+                ].join("\n")
+            )
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            const message = (await chart.buildDependencies(dir, cacheDir, "helm")).failure?.message
+            expect(message).toContain(
+                'Get "http://127.0.0.1:1/web/index.yaml": dial tcp 127.0.0.1:1: connect: connection refused'
+            )
+            expect(message).toContain(
+                'Get "http://127.0.0.1:1/cache/index.yaml": dial tcp 127.0.0.1:1: connect: connection refused'
+            )
+            expect(message).not.toContain("helm-manager")
+        })
+    })
+})
