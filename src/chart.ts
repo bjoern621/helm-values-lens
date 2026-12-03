@@ -1,5 +1,4 @@
 import { execFile, execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import {
     existsSync,
     mkdirSync,
@@ -26,6 +25,7 @@ import { promisify } from "node:util"
 import { parse } from "yaml"
 import type { ChartRef } from "./argo"
 import type { Layer } from "./coalesce"
+import { sha256 } from "./hash"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
@@ -212,10 +212,7 @@ function downloadedChart(cacheDir: string, ref: RepositoryChart): string | undef
 
 /** The folder that a range downloads into before it moves to the folder of the version that it resolved to. */
 function rangeFolder(cacheDir: string, ref: RepositoryChart): string {
-    const key = createHash("sha256")
-        .update(`${ref.repoURL}\n${ref.chart}\n${ref.version}`)
-        .digest("hex")
-        .slice(0, 16)
+    const key = hashOf(`${ref.repoURL}\n${ref.chart}\n${ref.version}`)
     return join(cacheDir, `range-${key}`)
 }
 
@@ -922,8 +919,9 @@ function refreshedSince(buildsDir: string): number {
     return Math.max(Date.now() - RANGE_REFRESH_DURATION_MS, forgotten.get(buildsDir) ?? 0)
 }
 
+/** The hash in each cache name that this file builds. */
 function hashOf(text: string): string {
-    return createHash("sha256").update(text).digest("hex").slice(0, 16)
+    return sha256(text, 16)
 }
 
 /** Marks a build as read for `dropUnreadBuilds`, which goes by the modification time. Another window may have deleted it meanwhile. */
@@ -1142,6 +1140,6 @@ const MAX_NAME_LENGTH = 200
 export function safeName(text: string): string {
     const name = text.replace(/^[a-z]+:\/\//, "").replace(/[^\w.-]+/g, "_")
     if (name.length <= MAX_NAME_LENGTH) return name
-    const hash = createHash("sha256").update(text).digest("hex").slice(0, 16)
+    const hash = hashOf(text)
     return `${name.slice(0, MAX_NAME_LENGTH - hash.length - 1)}_${hash}`
 }

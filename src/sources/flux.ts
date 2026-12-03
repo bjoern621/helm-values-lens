@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import { basename, dirname, join, normalize } from "node:path"
 import { isMap, isScalar, type Node, type YAMLMap } from "yaml"
 import {
@@ -9,6 +8,7 @@ import {
     type Parameter,
     type ReleaseSpec
 } from "../argo"
+import { sha256 } from "../hash"
 import { GIT_REPOSITORY_REF_FIELDS, type GitRevision, gitRepositoryRefProblem } from "../revision"
 import type { KeySite } from "../yamlPaths"
 import type { SourceContext, SourceReader } from "./types"
@@ -112,7 +112,7 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
 /** Shortens a release name as `ShortenName` of the helm-controller API does. */
 function shortenedName(name: string): string {
     if (name.length <= MAX_RELEASE_NAME_LENGTH) return name
-    const hash = createHash("sha256").update(name).digest("hex").slice(0, RELEASE_NAME_HASH_LENGTH)
+    const hash = sha256(name, RELEASE_NAME_HASH_LENGTH)
     return `${name.slice(0, MAX_RELEASE_NAME_LENGTH - RELEASE_NAME_HASH_LENGTH - 1)}-${hash}`
 }
 

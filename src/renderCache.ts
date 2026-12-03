@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import {
     mkdirSync,
     readFileSync,
@@ -11,6 +10,7 @@ import {
 import { readdir, rm, stat } from "node:fs/promises"
 import { delimiter, isAbsolute, join, sep } from "node:path"
 import { stringify } from "yaml"
+import { sha256 } from "./hash"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
 import { moveIntoPlace, partialPath } from "./move"
@@ -189,7 +189,7 @@ function fileName(release: Release): string {
         release.chart.dir,
         ...release.spec.layers.map((layer) => layer.fsPath)
     ]
-    return `${sha256(JSON.stringify(key)).slice(0, 32)}.json`
+    return `${sha256(JSON.stringify(key), 32)}.json`
 }
 
 /** Marks a render as read for `prune`, which goes by the modification time. Another window may have deleted it meanwhile. */
@@ -265,8 +265,4 @@ function programPath(program: string): string | undefined {
         }
     }
     return undefined
-}
-
-function sha256(text: string): string {
-    return createHash("sha256").update(text).digest("hex")
 }
