@@ -14,6 +14,12 @@
 - Under helm 3, a failed download names why the index of its repository did not download (named `helm repo update example did not download the index`).
 - The problem marker and the output channel show every line of the error of a chart that does not load, such as the cause that `tar` prints for a broken archive in `charts/` (showed `Command failed: tar -xzf ...` alone).
   The status bar tooltip keeps the first line.
+- A `helm template` that runs out of time names the wait, `no answer within 60 s` (showed `Command failed: helm template ...`).
+- A command of the Git cache on the mirror alone, such as writing out the files of a commit, names the 60 s that it waited (named 120 s).
+- A `helm env` that hangs holds a chart download or a dependency build for 10 s at most (held it until helm ended).
+- A broken archive in `charts/` fails its chart on each read of the releases (the next read left the dependency out without a word).
+  An archive that `tar` cannot unpack within 30 s fails its chart (`tar` held the extension host for as long as it ran).
+  A missing `tar` gets named (showed `spawnSync tar ENOENT`).
 - A `Chart.yaml` that does not parse gets named in the error, such as `charts/cache/Chart.yaml does not parse: Map keys must be unique at line 3, column 1:` (named the line and the column alone).
 - The hints of two releases of one name open on the title that tells them apart, such as `platform (staging): ` and `platform (production): ` (both opened on `platform: `).
 - The note on an `elementsYaml` or a file of a Git generator that does not parse names the cause alone, such as `elementsYaml does not parse: Missing closing "quote at line 1, column 7:` (put `YAMLParseError: ` in front of it).

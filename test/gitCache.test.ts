@@ -14,6 +14,7 @@ import {
     isLockClash
 } from "../src/gitCache"
 import type { Log } from "../src/log"
+import { ProgramTimeoutError } from "../src/process"
 import { type MirrorRefs, resolveRevision } from "../src/revision"
 import { discover } from "../src/workspace"
 
@@ -136,6 +137,10 @@ describe("gitReason", () => {
                 stderr: "Cloning into bare repository...\nfatal: 'x' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
             })
         ).toBe("'x' does not appear to be a git repository")
+    })
+
+    it("names the timeout of the command that got killed", () => {
+        expect(gitReason(new ProgramTimeoutError(60_000, "", ""))).toBe("no answer within 60 s")
     })
 })
 

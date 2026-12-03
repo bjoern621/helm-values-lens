@@ -1,4 +1,3 @@
-import { execFile, execFileSync } from "node:child_process"
 import {
     existsSync,
     mkdirSync,
@@ -21,20 +20,18 @@ import {
     resolve,
     sep
 } from "node:path"
-import { promisify } from "node:util"
 import type { ChartRef } from "./argo"
 import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
-import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
+import { HelmNotFoundError } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
+import { ProgramError, ProgramTimeoutError, runHelm, runProgramSync } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { firstLine, helmError, inOneLine, messageOf } from "./text"
 import { parse } from "./yaml"
 import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
-
-const run = promisify(execFile)
 
 /** A chart in the `charts/` folder of another, or in the `charts/` folder of such a dependency. */
 export interface Dependency {
@@ -94,6 +91,12 @@ const PULL_TIMEOUT_MS = 45_000
 
 /** How long `helm dependency build` may take. It downloads each dependency and the index of each repository that they come from. */
 const BUILD_TIMEOUT_MS = 120_000
+
+/** How long `helm env` may take. It reads the environment and the defaults of helm on this machine alone. */
+const HELM_ENV_TIMEOUT_MS = 10_000
+
+/** How long `tar` may take to unpack a packaged dependency, which holds the extension host meanwhile. */
+const UNPACK_TIMEOUT_MS = 30_000
 
 /**
  * A build of the dependencies that no window read for this long gets deleted.
@@ -494,22 +497,19 @@ async function pullChart(
     args.push("--untar", "--untardir", partial)
     try {
         if (entry !== undefined) await refreshIndex(entry.name, helmPath)
-        await run(helmPath, args, { timeout: PULL_TIMEOUT_MS })
+        await runHelm(helmPath, args, { timeoutMs: PULL_TIMEOUT_MS })
     } catch (error) {
         await removeTree(partial)
-        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
-        const { stdout, stderr, killed } = error as {
-            stdout?: string
-            stderr?: string
-            killed?: boolean
-        }
-        const reason = killed
-            ? `no answer within ${PULL_TIMEOUT_MS / 1000} s`
-            : REFUSED.test(`${stdout ?? ""}\n${stderr ?? ""}`)
-              ? refusedReason(ref.repoURL, oci, registry, entry)
-              : (await servesWebPage(sourceUrl(ref, oci, registry)))
-                ? "the server sent a web page in place of the chart"
-                : (helmMessage(stdout ?? "", stderr ?? "") ?? firstLine(error))
+        if (error instanceof HelmNotFoundError) throw error
+        const { stdout, stderr } = error as { stdout?: string; stderr?: string }
+        const reason =
+            error instanceof ProgramTimeoutError
+                ? error.message
+                : REFUSED.test(`${stdout ?? ""}\n${stderr ?? ""}`)
+                  ? refusedReason(ref.repoURL, oci, registry, entry)
+                  : (await servesWebPage(sourceUrl(ref, oci, registry)))
+                    ? "the server sent a web page in place of the chart"
+                    : (helmMessage(stdout ?? "", stderr ?? "") ?? firstLine(error))
         throw new DownloadError(
             `${ref.chart} ${ref.version} did not download from ${ref.repoURL}: ${reason}`
         )
@@ -545,9 +545,13 @@ async function repositoryEntry(
 ): Promise<RepositoryEntry | undefined> {
     let file: string
     try {
-        file = (await run(helmPath, ["env", "HELM_REPOSITORY_CONFIG"])).stdout.trim()
+        file = (
+            await runHelm(helmPath, ["env", "HELM_REPOSITORY_CONFIG"], {
+                timeoutMs: HELM_ENV_TIMEOUT_MS
+            })
+        ).stdout.trim()
     } catch (error) {
-        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
+        if (error instanceof HelmNotFoundError) throw error
         return undefined
     }
     let listed: unknown
@@ -595,12 +599,15 @@ async function refreshIndex(name: string, helmPath: string): Promise<void> {
 }
 
 async function updateRepository(name: string, helmPath: string): Promise<void> {
-    const output = await run(helmPath, ["repo", "update", name], { timeout: PULL_TIMEOUT_MS })
+    const output = await runHelm(helmPath, ["repo", "update", name], {
+        timeoutMs: PULL_TIMEOUT_MS
+    })
     // helm 3 exits with 0 where an index did not download, unless `--fail-on-repo-update-fail` sits on its command line.
     if (output.stdout.includes("Unable to get an update"))
-        throw Object.assign(
-            new Error(`helm repo update ${name} did not download the index`),
-            output
+        throw new ProgramError(
+            `helm repo update ${name} did not download the index`,
+            output.stdout,
+            output.stderr
         )
 }
 
@@ -998,12 +1005,10 @@ async function runDependencyBuild(
                 await refreshIndex(each, helmPath)
             args.push("--skip-refresh")
         }
-        await run(helmPath, args, { timeout: BUILD_TIMEOUT_MS })
+        await runHelm(helmPath, args, { timeoutMs: BUILD_TIMEOUT_MS })
     } catch (error) {
         await removeTree(partial)
-        if (error instanceof HelmNotFoundError) throw error
-        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
-        if (!("stdout" in (error as object)) && !("killed" in (error as object))) throw error
+        if (!(error instanceof ProgramError)) throw error
         const reason = await buildFailure(error, http, repositories, helmPath)
         throw new DownloadError(`${name} did not download: ${reason.replaceAll(copy, dir)}`)
     }
@@ -1061,21 +1066,13 @@ async function dropUnreadBuilds(buildsDir: string, now = Date.now()): Promise<vo
  * A repository that refuses the index names the 401 on stdout, while stderr names a missing index file in helm's cache.
  */
 async function buildFailure(
-    error: unknown,
+    error: ProgramError,
     http: string[],
     repositories: string[],
     helmPath: string
 ): Promise<string> {
-    const {
-        stdout = "",
-        stderr = "",
-        killed
-    } = error as {
-        stdout?: string
-        stderr?: string
-        killed?: boolean
-    }
-    if (killed === true) return `no answer within ${BUILD_TIMEOUT_MS / 1000} s`
+    const { stdout, stderr } = error
+    if (error instanceof ProgramTimeoutError) return error.message
     const output = `${stdout}\n${stderr}`
     if (REFUSED.test(output)) {
         const url = http.find((each) => output.includes(withoutTrailingSlash(each)))
@@ -1125,7 +1122,17 @@ function unpackedDependency(archive: string, cacheDir: string): string | undefin
     )
     if (!existsSync(target)) {
         mkdirSync(target, { recursive: true })
-        execFileSync("tar", ["-xzf", archive, "-C", target, "--strip-components=1"])
+        try {
+            runProgramSync("tar", ["-xzf", archive, "-C", target, "--strip-components=1"], {
+                timeoutMs: UNPACK_TIMEOUT_MS
+            })
+        } catch (error) {
+            // A folder left in place would count as unpacked on the next read.
+            rmSync(target, { recursive: true, force: true })
+            if (error instanceof ProgramTimeoutError)
+                throw new Error(`${archive} did not unpack: ${error.message}`)
+            throw error
+        }
     }
     return target
 }

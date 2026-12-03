@@ -8,13 +8,14 @@ import {
     writeFileSync
 } from "node:fs"
 import { readdir, rm, stat } from "node:fs/promises"
-import { delimiter, isAbsolute, join, sep } from "node:path"
+import { join } from "node:path"
 import { sha256 } from "./hash"
 import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
 import { moveIntoPlace, partialPath } from "./move"
 import { treeStamp } from "./paths"
+import { programPath } from "./process"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
 import { countOf, messageOf } from "./text"
@@ -248,21 +249,4 @@ function helmStamp(helmPath: string): string {
     } catch {
         return helmPath
     }
-}
-
-/** Finds the file that `execFile` runs for `program`, searching `PATH` for a bare name as `execFile` does. */
-function programPath(program: string): string | undefined {
-    if (isAbsolute(program) || program.includes("/") || program.includes(sep)) return program
-    const extensions =
-        process.platform === "win32"
-            ? ["", ...(process.env.PATHEXT ?? ".EXE").split(delimiter)]
-            : [""]
-    for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-        if (dir === "") continue
-        for (const extension of extensions) {
-            const path = join(dir, program + extension)
-            if (statSync(path, { throwIfNoEntry: false })?.isFile() === true) return path
-        }
-    }
-    return undefined
 }

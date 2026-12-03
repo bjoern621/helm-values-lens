@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process"
 import {
     cpSync,
     mkdirSync,
@@ -12,13 +11,14 @@ import {
 import { cp, mkdir, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
-import { promisify } from "node:util"
 import { parse } from "./yaml"
-import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
+import { HelmNotFoundError } from "./helmBinary"
+import { ProgramError, ProgramTimeoutError, runHelm } from "./process"
 import { setArgument } from "./strvals"
 import type { Release } from "./release"
 
-const run = promisify(execFile)
+/** How long `helm template` may take before the render counts as failed. */
+const RENDER_TIMEOUT_MS = 60_000
 
 export interface Rendered {
     manifests: string
@@ -158,27 +158,33 @@ export function helmCall(release: Release, scratch: string): HelmCall {
     return { args, files, linked }
 }
 
-/** Renders a release with `helm template`. Throws with the message of helm once the render fails. */
+/**
+ * Renders a release with `helm template`. Throws with the message of helm once the render fails.
+ * A render that runs past `timeoutMs` throws with the time that it waited.
+ */
 export async function renderRelease(
     release: Release,
     helmPath: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs = RENDER_TIMEOUT_MS
 ): Promise<Rendered> {
     const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-"))
     const call = helmCall(release, scratch)
     try {
         for (const [file, text] of call.files) writeFileSync(file, text)
         if (call.linked !== undefined) await linkChart(call.linked)
-        const { stdout } = await run(helmPath, ["template", ...call.args], {
-            maxBuffer: 64 * 1024 * 1024,
-            timeout: 60_000,
+        const { stdout } = await runHelm(helmPath, ["template", ...call.args], {
+            timeoutMs,
             signal
         })
         return { manifests: stdout, resources: resourcesOf(stdout) }
     } catch (error) {
-        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
-        const stderr = (error as { stderr?: string }).stderr
-        const message = withoutLinkNotes(stderr ?? "").trim() || String(error)
+        if (error instanceof HelmNotFoundError) throw error
+        const stderr = error instanceof ProgramError ? error.stderr : ""
+        const message =
+            error instanceof ProgramTimeoutError
+                ? error.message
+                : withoutLinkNotes(stderr).trim() || String(error)
         throw new Error(
             call.linked === undefined
                 ? message

@@ -6,8 +6,3 @@ export class HelmNotFoundError extends Error {
         )
     }
 }
-
-/** Whether `execFile` failed since the program it was asked to run does not exist. */
-export function isMissingProgram(error: unknown): boolean {
-    return (error as { code?: unknown }).code === "ENOENT"
-}

@@ -2,6 +2,7 @@ import {
     appendFileSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     rmSync,
     utimesSync,
@@ -891,7 +892,11 @@ describe("a chart that does not load", () => {
         writeFileSync(join(web, "charts", name), text)
         const discovery = await discover([dir], join(dir, "cache"), "/nonexistent/helm")
         expect(discovery.failures).toHaveLength(1)
-        return { chartsDir: join(web, "charts"), failure: discovery.failures[0]! }
+        return {
+            chartsDir: join(web, "charts"),
+            unpacked: join(dir, "cache", "dependencies"),
+            failure: discovery.failures[0]!
+        }
     }
 
     it("names the Chart.yaml that does not parse, and keeps the lines below the error", async () => {
@@ -906,8 +911,21 @@ describe("a chart that does not load", () => {
     })
 
     it("keeps the cause that tar prints below the command that failed", async () => {
-        const { failure } = await failureWith("cache-1.0.0.tgz", "not an archive")
+        const { failure, unpacked } = await failureWith("cache-1.0.0.tgz", "not an archive")
         expect(failure.reason).toMatch(/^Command failed: tar -xzf /)
         expect(failure.details.join("\n")).toMatch(/not in gzip format/)
+        expect(readdirSync(unpacked)).toEqual([])
+    })
+
+    it("names a missing tar and leaves no folder that would count as unpacked", async () => {
+        const path = process.env.PATH
+        process.env.PATH = ""
+        try {
+            const { failure, unpacked } = await failureWith("cache-1.0.0.tgz", "not an archive")
+            expect(failure.reason).toMatch(/^tar did not start/)
+            expect(readdirSync(unpacked)).toEqual([])
+        } finally {
+            process.env.PATH = path
+        }
     })
 })

@@ -1,16 +1,14 @@
-import { execFile } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { mkdir, readdir, readFile, stat, utimes } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
-import { promisify } from "node:util"
 import { type CheckoutOf, normalizeRepoURL } from "./argo"
 import { PULL_RETRY_DELAY_MS, safeName } from "./chart"
 import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
-import { isMissingProgram } from "./helmBinary"
 import { isInside } from "./paths"
 import { clock, durationSince, type Log, SILENT } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
+import { ProgramMissingError, ProgramTimeoutError, runProgram } from "./process"
 import { messageOf } from "./text"
 import {
     differsFromCheckout,
@@ -19,8 +17,6 @@ import {
     resolveRevision,
     revisionText
 } from "./revision"
-
-const run = promisify(execFile)
 
 /**
  * How long a mirror counts as fresh after a fetch, across restarts of VS Code.
@@ -33,9 +29,6 @@ const GIT_NETWORK_TIMEOUT_MS = 120_000
 
 /** How long a command on the mirror alone may take, such as writing out the files of a commit. */
 const GIT_LOCAL_TIMEOUT_MS = 60_000
-
-/** The most output that `git for-each-ref` may write, for a mirror with many tags and pull request refs. */
-const GIT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
 /**
  * A commit folder or a mirror that no window used for this long gets deleted.
@@ -666,18 +659,20 @@ async function moveInto(partial: string, target: string): Promise<void> {
 }
 
 /** Runs git with `GIT_ENV` and hands back its output. A missing git throws `GitNotFoundError`. */
-async function git(args: string[], timeout: number, env: NodeJS.ProcessEnv = {}): Promise<string> {
+async function git(
+    args: string[],
+    timeoutMs: number,
+    env: NodeJS.ProcessEnv = {}
+): Promise<string> {
     const { GIT_ASKPASS: _askpass, ...inherited } = process.env
     try {
-        const { stdout } = await run("git", args, {
-            timeout,
-            maxBuffer: GIT_MAX_OUTPUT_BYTES,
-            env: { ...inherited, ...GIT_ENV, ...env },
-            windowsHide: true
+        const { stdout } = await runProgram("git", args, {
+            timeoutMs,
+            env: { ...inherited, ...GIT_ENV, ...env }
         })
         return stdout
     } catch (error) {
-        if (isMissingProgram(error)) throw new GitNotFoundError()
+        if (error instanceof ProgramMissingError) throw new GitNotFoundError()
         throw error
     }
 }
@@ -690,8 +685,8 @@ export function isLockClash(error: unknown): boolean {
 
 /** Names why git failed in words that point at the fix, such as missing credentials. */
 export function gitReason(error: unknown): string {
-    const { stderr, killed } = error as { stderr?: string; killed?: boolean }
-    if (killed === true) return `no answer within ${GIT_NETWORK_TIMEOUT_MS / 1000} s`
+    if (error instanceof ProgramTimeoutError) return error.message
+    const { stderr } = error as { stderr?: string }
     const text = stderr ?? String(error)
     if (
         /terminal prompts disabled|could not read (Username|Password)|Authentication failed|Permission denied \(publickey|Host key verification failed|HTTP Basic: Access denied|returned error: 40[13]/i.test(
