@@ -1,13 +1,13 @@
 import { CHART_FILE } from "./chartFile"
 import { join } from "node:path"
 import type { Layer, Setting } from "./coalesce"
-import { sameValue, valueAt } from "./coalesce"
+import { explain, sameValue, settingOf } from "./coalesce"
 import { fileLink, layerName, preview, releaseTitle, siteLink, type WorkspacePath } from "./hints"
 import { isUnknownKey, type Release } from "./release"
 import { type SchemaField, schemaField } from "./schema"
 import type { Rendered } from "./render"
 import { countOf } from "./text"
-import { dottedPath, pathKey, type ValuePath } from "./yamlPaths"
+import { dottedPath, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
 
 /**
@@ -85,15 +85,14 @@ export function chainMarkdown(
     allLayers = false,
     workspacePath?: WorkspacePath
 ): string {
-    const settings = release.trace.settings.get(pathKey(path)) ?? []
-    const final = valueAt(release.trace.final, path)
+    const { final } = explain(release.trace, path)
     const lines = [
         `**${markdownText(releaseTitle(release.spec))}** ${codeSpan(dottedPath(path))} = ${codeSpan(preview(final, 80))}`,
         ""
     ]
     const chartDefaults = release.firstUserLayer - 1
     release.trace.layers.forEach((layer, layerIndex) => {
-        const setting = settings.find((candidate) => candidate.layerIndex === layerIndex)
+        const setting = settingOf(release.trace, layerIndex, path)
         const name = layerName(layer, workspacePath, fromFile)
         if (setting === undefined) {
             if (!allLayers || layerIndex < chartDefaults) return

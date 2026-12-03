@@ -1,6 +1,6 @@
 import { basename, dirname, join, sep } from "node:path"
 import type { ReleaseSpec } from "./argo"
-import { isPlainMap, type Layer, sameValue, settingOf, valueAt } from "./coalesce"
+import { isPlainMap, type Layer, sameValue, settingOf, settingsAt, valueAt } from "./coalesce"
 import { chartDefault, isUnknownKey, type Release, VALUES_READ } from "./release"
 import { countOf } from "./text"
 import {
@@ -64,7 +64,7 @@ export function settingSites(fsPath: string, releases: readonly Release[]): Sett
 export function winningUserSite(release: Release, path: ValuePath): SettingSite | undefined {
     for (let length = path.length; length > 0; length--) {
         const key = pathKey(path.slice(0, length))
-        const setting = release.trace.settings.get(key)?.at(-1)
+        const setting = settingsAt(release.trace, path.slice(0, length)).at(-1)
         if (setting === undefined || setting.layerIndex < release.firstUserLayer) continue
         const layer = release.trace.layers[setting.layerIndex]!
         const site = layer.sites.get(key)
@@ -166,7 +166,7 @@ function lastLayerSites(sites: readonly SettingSite[]): SettingSite[] {
 
 /** Whether a chart layer read from `fsPath` sets `path`, which makes a user layer of the same file equal to the default by construction. */
 function defaultFromFile(release: Release, path: ValuePath, fsPath: string): boolean {
-    return (release.trace.settings.get(pathKey(path)) ?? []).some(
+    return settingsAt(release.trace, path).some(
         (setting) =>
             setting.layerIndex < release.firstUserLayer &&
             sameFile(release.trace.layers[setting.layerIndex]!.fsPath, fsPath)

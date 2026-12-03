@@ -1,6 +1,7 @@
 import { isPair, isScalar, isSeq, newDocument, visit } from "./yaml"
 import { layerName, releaseTitle, type WorkspacePath } from "./hints"
 import type { Release } from "./release"
+import { settingsAt } from "./coalesce"
 import { pathKey } from "./yamlPaths"
 
 /**
@@ -37,9 +38,7 @@ function sourceOf(
     path: string[],
     workspacePath: WorkspacePath
 ): string | undefined {
-    const winner = release.trace.settings
-        .get(pathKey(path))
-        ?.find((setting) => setting.status === "wins")
+    const winner = settingsAt(release.trace, path).find((setting) => setting.status === "wins")
     if (winner === undefined) return undefined
     const layer = release.trace.layers[winner.layerIndex]!
     const site = layer.sites.get(pathKey(path))

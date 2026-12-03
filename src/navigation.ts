@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { LayerSource, ReleaseSpec } from "./argo"
+import { settingsAt } from "./coalesce"
 import { templateHints } from "./hints"
 import { type Release, templateFiles } from "./release"
 import { pathKey, type Position, samePath, shifted, startsWith, type ValuePath } from "./yamlPaths"
@@ -20,8 +21,8 @@ export interface Place {
  * A parameter such as `podAnnotations.team=x` sets the map without a line of its own.
  */
 export function winningPlace(release: Release, path: ValuePath): Place | undefined {
-    const settings = release.trace.settings.get(pathKey(path))
-    if (settings !== undefined) return settingPlace(release, settings.at(-1)!.layerIndex, path)
+    const last = settingsAt(release.trace, path).at(-1)
+    if (last !== undefined) return settingPlace(release, last.layerIndex, path)
     for (let length = path.length - 1; length > 0; length--) {
         const map = path.slice(0, length)
         const places = settingPlaces(release, map)
@@ -32,7 +33,7 @@ export function winningPlace(release: Release, path: ValuePath): Place | undefin
 
 /** Where the chart or one of its dependencies sets the default of `path`, or undefined for a path without a default. */
 export function defaultPlace(release: Release, path: ValuePath): Place | undefined {
-    const defaults = (release.trace.settings.get(pathKey(path)) ?? []).filter(
+    const defaults = settingsAt(release.trace, path).filter(
         (setting) => setting.layerIndex < release.firstUserLayer
     )
     const last = defaults.at(-1)
@@ -46,7 +47,7 @@ export function originPlace(release: Release, path: ValuePath): Place | undefine
 
 /** Every place where a layer of the release sets `path`, lowest layer first. */
 export function settingPlaces(release: Release, path: ValuePath): Place[] {
-    return (release.trace.settings.get(pathKey(path)) ?? []).flatMap((setting) => {
+    return settingsAt(release.trace, path).flatMap((setting) => {
         const place = settingPlace(release, setting.layerIndex, path)
         return place === undefined ? [] : [place]
     })

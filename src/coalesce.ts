@@ -187,22 +187,23 @@ export function sameValue(a: unknown, b: unknown): boolean {
     return a === b
 }
 
+/** What each layer that sets `path` sets there, lowest layer first. Empty where no layer sets the path itself. */
+export function settingsAt(trace: Trace, path: ValuePath): readonly Setting[] {
+    return trace.settings.get(pathKey(path)) ?? []
+}
+
 /** What the layer at `layerIndex` sets at `path`, or undefined where it leaves the path alone. */
 export function settingOf(trace: Trace, layerIndex: number, path: ValuePath): Setting | undefined {
-    return trace.settings.get(pathKey(path))?.find((setting) => setting.layerIndex === layerIndex)
+    return settingsAt(trace, path).find((setting) => setting.layerIndex === layerIndex)
 }
 
 /** The chain of one path, lowest layer first, with the value that the chart renders with. */
 export interface Explanation {
     path: ValuePath
     final: unknown
-    settings: Setting[]
+    settings: readonly Setting[]
 }
 
 export function explain(trace: Trace, path: ValuePath): Explanation {
-    return {
-        path,
-        final: valueAt(trace.final, path),
-        settings: trace.settings.get(pathKey(path)) ?? []
-    }
+    return { path, final: valueAt(trace.final, path), settings: settingsAt(trace, path) }
 }

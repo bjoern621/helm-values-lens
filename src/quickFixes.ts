@@ -7,7 +7,15 @@ import {
     stringify,
     type YAMLMap
 } from "./yaml"
-import { coalesce, isPlainMap, type Layer, sameValue, settingOf, valueAt } from "./coalesce"
+import {
+    coalesce,
+    isPlainMap,
+    type Layer,
+    sameValue,
+    settingOf,
+    settingsAt,
+    valueAt
+} from "./coalesce"
 import { type SettingSite, settingSites, siteEnd } from "./hints"
 import { chartDefault, isUnknownKey, knownKeys, type Release } from "./release"
 import { type Offset, pathKey, type Position, splitPathKey, type ValuePath } from "./yamlPaths"
@@ -181,7 +189,7 @@ export function removableAsDefault(release: Release, layerIndex: number, path: V
     if (layerIndex < release.firstUserLayer) return false
     const own = settingOf(release.trace, layerIndex, path)
     if (own === undefined || own.status !== "wins" || isPlainMap(own.value)) return false
-    const userBelow = (release.trace.settings.get(pathKey(path)) ?? []).some(
+    const userBelow = settingsAt(release.trace, path).some(
         (setting) => setting.layerIndex >= release.firstUserLayer && setting.layerIndex < layerIndex
     )
     if (userBelow) return false
