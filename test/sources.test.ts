@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -1288,6 +1288,69 @@ describe("readFluxHelmReleases", () => {
                 api: { replicas: 2, sidecar: "off" }
             }
         })
+    })
+
+    it("reads spec.values as kustomize-controller builds it and a valuesFrom text as helm reads it", async () => {
+        const chart = mkdtempSync(join(tmpdir(), "flux-dialect-test-"))
+        try {
+            writeFileSync(join(chart, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+            writeFileSync(join(chart, "values.yaml"), "")
+            const configMap: WorkspaceFile = {
+                fsPath: join(FIXTURES, "flux", "dialect", "configmap.yaml"),
+                text: [
+                    "apiVersion: v1",
+                    "kind: ConfigMap",
+                    "metadata: { name: shared }",
+                    "data:",
+                    "  values.yaml: |",
+                    "    shared: on",
+                    "    sharedCount: 1_000",
+                    ""
+                ].join("\n")
+            }
+            const text = [
+                "apiVersion: helm.toolkit.fluxcd.io/v2",
+                "kind: HelmRelease",
+                "metadata: { name: web }",
+                "spec:",
+                "  valuesFrom:",
+                "    - { kind: ConfigMap, name: shared }",
+                "  values:",
+                "    flag: on",
+                "    inline: { flag: off }",
+                "    count: 1_000",
+                "    mode: 0777",
+                "    base: &base { p: 1, q: 1 }",
+                "    merged:",
+                "      p: 0",
+                "      <<: *base",
+                ""
+            ].join("\n")
+            const fsPath = join(FIXTURES, "flux", "dialect", "release.yaml")
+            const spec = only(readText(readFluxHelmReleases, fsPath, text, configMap))
+            const release = await loadRelease(
+                { ...spec, chart: { kind: "directory", dir: chart } },
+                join(chart, ".cache"),
+                "helm"
+            )
+            // `kustomize build` writes these values as `"on"`, 1000, 511 and `p: 0` for kustomize-controller.
+            expect(release.trace.final).toEqual({
+                shared: true,
+                sharedCount: 1000,
+                flag: "on",
+                inline: { flag: "off" },
+                count: 1000,
+                mode: 511,
+                base: { p: 1, q: 1 },
+                merged: { p: 0, q: 1 }
+            })
+            if (hasHelm) {
+                const { ours, helm } = oursAndHelms(release)
+                expect(ours).toEqual(helm)
+            }
+        } finally {
+            rmSync(chart, { recursive: true, force: true })
+        }
     })
 
     it("passes valuesFiles, valuesFrom, spec.values, then the targetPath values", () => {

@@ -38,10 +38,11 @@ import type { Position } from "./yamlPaths"
 
 /**
  * The parser that reads a YAML text in reality, which decides what a plain scalar such as `on`, `0777` or `1_000` means.
- * `goYamlV2`: go-yaml v2. Helm reads a values file and a chart with it, through sigs.k8s.io/yaml. Kubectl, Argo CD and kustomize read a manifest the same way.
+ * `goYamlV2`: go-yaml v2. Helm reads a values file and a chart with it, through sigs.k8s.io/yaml. Kubectl and Argo CD read a manifest the same way. Kustomize reads a kustomization file the same way.
  * `goYamlV3`: go-yaml v3. Helmfile v1 reads its state files and environment values with it (Helmfile v0.x and `HELMFILE_GO_YAML_V3=false` read go-yaml v2).
+ * Kustomize reads a resource with it, such as the HelmRelease that kustomize-controller of Flux builds before it applies it.
  * `yaml12`: the YAML 1.2 core schema of the yaml package. A hash input takes it, since no tool reads that text.
- * The readers of Flux and of the Secrets and ConfigMaps of the workspace take it as well, until the parser that their tool reaches them through gets checked.
+ * The reader of the Secrets and ConfigMaps of the workspace takes it as well, until the parser that their tool reaches them through gets checked.
  */
 export type Dialect = "goYamlV2" | "goYamlV3" | "yaml12"
 
