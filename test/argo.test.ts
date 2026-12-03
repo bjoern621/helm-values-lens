@@ -190,6 +190,15 @@ describe("an Application with several Helm sources", () => {
         const [spec] = readApplications(APP, one, checkoutOf)
         expect(spec).toMatchObject({ id: `${APP}:3:web`, name: "web", appLine: 3 })
     })
+
+    it("reads the one source beside an empty sources list", () => {
+        const text = TWO_CHARTS.replace(
+            "  sources:\n    - repoURL: https://git.example.com/gitops.git\n      ref: values\n    - repoURL",
+            "  sources: []\n  source:\n      repoURL"
+        ).split("    - repoURL: https://git.example.com/api.git")[0]!
+        const specs = readApplications(APP, text, checkoutOf)
+        expect(specs.map((spec) => spec.chart)).toEqual([{ kind: "directory", dir: "/repos/web" }])
+    })
 })
 
 describe("an Application that yields no release", () => {

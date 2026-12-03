@@ -539,10 +539,15 @@ function scalarSpan(
     return start.line === end.line ? { start, end } : undefined
 }
 
-/** Lists the `sources` of an Application spec, or its one `source`. */
+/**
+ * Lists the `sources` of an Application spec, or its one `source`.
+ * An empty `sources` list falls back to `source`, as `HasMultipleSources` of Argo CD checks the length.
+ */
 export function sourcesOf(spec: YAMLMap): YAMLMap[] {
+    const sources = mapsAt(spec, "sources") ?? []
+    if (sources.length > 0) return sources
     const source = mapAt(spec, "source")
-    return mapsAt(spec, "sources") ?? (source === undefined ? [] : [source])
+    return source === undefined ? [] : [source]
 }
 
 /** Turns a Git URL into a form that two spellings of one repository share: `git.example.com/acme/gitops`. */
