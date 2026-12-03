@@ -131,6 +131,12 @@ export class GitCache {
         const key = normalizeRepoURL(repoURL)
         if (key === "" || repoURL.trim().startsWith("-"))
             return { kind: "failed", reason: `${repoURL} names no Git repository` }
+        // The mirror and state.json would keep the URL, and with it the password, on disk.
+        if (/^[a-z+]+:\/\/[^@/]*:[^@/]*@/i.test(repoURL.trim()))
+            return {
+                kind: "failed",
+                reason: `${displayURL(repoURL)} carries a password, which the Git cache keeps off the disk. Give it to git through a credential helper and leave it out of the URL`
+            }
         const state = this.stateOf(key)
         const known = this.known.get(key)?.get(revisionKey(revision))
         if (known !== undefined && known.fetchedAt === (state?.fetchedAt ?? 0)) {

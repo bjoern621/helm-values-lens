@@ -234,6 +234,7 @@ The output logs the commit of each revision, such as `web: v1.2.0 resolved to` f
 A source whose checkout holds the revision keeps reading the checkout.
 
 Git takes credentials from its credential helper or the SSH agent and never asks for them.
+A URL that carries a password, such as `https://ci:token@git.example.com/team/web.git`, does not clone, since the mirror would keep it on disk.
 A clone or fetch that fails names its reason as the reason why the release could not load, such as `git has no credentials that the server accepts`.
 The next try waits an hour, or until `Reload Releases`.
 

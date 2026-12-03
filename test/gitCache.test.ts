@@ -236,6 +236,17 @@ describe("GitCache", () => {
         })
     })
 
+    it("clones no URL that carries a password", () => {
+        const cache = new GitCache(join(root, "cache"), clock)
+        const answer = cache.lookup("https://ci:secret@git.example.com/team/web.git", {
+            tool: "argo",
+            revision: "main"
+        })
+        expect(answer.kind).toBe("failed")
+        expect(answer.kind === "failed" && answer.reason).not.toContain("secret")
+        expect(cache.hasPending()).toBe(false)
+    })
+
     it("tries a remote out of reach once per retry delay, and again after forget", async () => {
         const cache = new GitCache(join(root, "cache"), clock)
         const missing = `file://${join(root, "missing.git")}`
