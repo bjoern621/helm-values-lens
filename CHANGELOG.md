@@ -20,6 +20,8 @@
 - An Argo CD source field set to null, such as `chart: ~` or `releaseName: ~`, counts as missing, since Kubernetes drops it (read the text `null`).
 - A plain `.`, `-.` or `.e3` in a values file or a manifest reads as text, as helm and Argo CD read it (read NaN).
 - A plain `0X1F`, `0B101` or `0O12` in a values file or a manifest reads as a number, as helm and Argo CD read it (read text).
+- A Helmfile release with `version: 1.10` asks for chart version `1.10`, as Helmfile reads it (asked for `1.1`).
+  A name, a namespace or another text field keeps a plain number as written as well.
 
 ## v1.16.0 (2026-12-03)
 

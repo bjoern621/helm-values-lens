@@ -23,6 +23,7 @@ import {
     readWorkspaceText,
     resolvedIn,
     scalarAt,
+    scalarText,
     splitOciChart,
     stringAt,
     withoutOciScheme
@@ -285,7 +286,9 @@ function callerOf(state: State, entry: Node, parent: Caller | undefined): Caller
     if (raw === undefined || entryProblem(entry) !== undefined) return undefined
     const strings = (key: string) =>
         isMap(entry)
-            ? itemsAt(entry, key).flatMap((node) => (isScalar(node) ? [String(node.value)] : []))
+            ? itemsAt(entry, key).flatMap((node) =>
+                  isScalar(node) ? [scalarText(node) ?? ""] : []
+              )
             : []
     const own = isMap(entry) && isSeq(nodeAt(entry, "selectors")) ? strings("selectors") : undefined
     const inherited = isMap(entry) && scalarAt(entry, "selectorsInherited") === true
@@ -325,7 +328,7 @@ function entryProblem(entry: Node): { node: Node; message: string } | undefined 
             message: "helmfile refuses selectorsInherited: true beside selectors of the entry"
         }
     for (const node of itemsAt(entry, "inherits")) {
-        const key = isScalar(node) ? String(node.value) : undefined
+        const key = isScalar(node) ? (scalarText(node) ?? "") : undefined
         if (key?.includes(PLACEHOLDER_MARK) || INHERITS.includes(key ?? "")) continue
         return {
             node,
@@ -334,7 +337,7 @@ function entryProblem(entry: Node): { node: Node; message: string } | undefined 
     }
     for (const node of selectors) {
         if (!isScalar(node)) continue
-        const text = String(node.value)
+        const text = scalarText(node) ?? ""
         if (text.includes(PLACEHOLDER_MARK)) continue
         const label = text.split(",").find((each) => labelTerm(each) === undefined)
         if (label !== undefined)
@@ -923,11 +926,10 @@ function inheritsOf(entry: YAMLMap): { template: string; except: string[] }[] {
 function namesAt(map: YAMLMap | undefined, key: string): string[] {
     const node = nodeAt(map, key)
     const nodes = isSeq(node) ? (node.items as Node[]) : node === undefined ? [] : [node]
-    return nodes.flatMap((each) =>
-        isScalar(each) && each.value !== null && String(each.value).trim() !== ""
-            ? [String(each.value).trim()]
-            : []
-    )
+    return nodes.flatMap((each) => {
+        const name = isScalar(each) ? scalarText(each)?.trim() : undefined
+        return name === undefined || name === "" ? [] : [name]
+    })
 }
 
 /** The node under `key` of the last source that sets it, as the merge of helmfile lets a later source win. */
@@ -949,8 +951,8 @@ function scalarOf(sources: Source[], key: string): unknown {
 }
 
 function stringOf(sources: Source[], key: string): string | undefined {
-    const value = scalarOf(sources, key)
-    return value === undefined || value === null ? undefined : String(value)
+    const node = fieldOf(sources, key)
+    return isScalar(node) ? scalarText(node) : undefined
 }
 
 /** The items of the list under `key` of every source, in the order of the sources. */

@@ -288,6 +288,26 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("reads a plain number in a text field as written, as Helmfile decodes it", () => {
+        const fsPath = join(FIXTURES, "helmfile", "remote", "helmfile.yaml")
+        const text = [
+            "repositories:",
+            "  - name: example",
+            "    url: https://charts.example.com",
+            "releases:",
+            "  - name: 0x1F",
+            "    namespace: 010",
+            "    chart: example/web",
+            "    version: 1.10",
+            ""
+        ].join("\n")
+        expect(only(readText(readHelmfile, fsPath, text))).toMatchObject({
+            releaseName: "0x1F",
+            namespace: "010",
+            chart: { kind: "repository", chart: "web", version: "1.10" }
+        })
+    })
+
     it("leaves a layer or a chart unread where it holds an expression that fails or reads the machine", () => {
         const fsPath = join(FIXTURES, "helmfile", "templated", "helmfile.yaml.gotmpl")
         const text = [

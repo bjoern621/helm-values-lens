@@ -8,6 +8,7 @@ import {
     type Node,
     Pair,
     parseAllDocuments,
+    type Scalar,
     visit,
     YAMLMap,
     YAMLSeq
@@ -203,10 +204,19 @@ export function scalarAt(map: YAMLMap | undefined, key: string): unknown {
     return isScalar(value) ? value.value : undefined
 }
 
-/** The scalar under `key` as text. Undefined for a missing key, a null, a map or a list. */
+/** The scalar under `key` as `scalarText` reads it. Undefined for a missing key, a null, a map or a list. */
 export function stringAt(map: YAMLMap | undefined, key: string): string | undefined {
-    const value = scalarAt(map, key)
-    return value === undefined || value === null ? undefined : String(value)
+    const value = map?.get(key, true)
+    return isScalar(value) ? scalarText(value) : undefined
+}
+
+/**
+ * The text of a scalar as go-yaml decodes it into a string field of a Go struct: as written, such as `1.10` for the number 1.1.
+ * Undefined for a null.
+ */
+export function scalarText(node: Scalar): string | undefined {
+    if (node.value === null || node.value === undefined) return undefined
+    return typeof node.value === "string" ? node.value : (node.source ?? String(node.value))
 }
 
 export function nodeAt(map: YAMLMap | undefined, key: string): Node | undefined {
