@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.18.0 (2026-12-03)
+
 ### Added
 
 - Typing `.Values.` in a chart template suggests the keys of the release, the keys that only your values files set included, such as `podAnnotations.team` from `values-production.yaml`.
