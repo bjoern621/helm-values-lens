@@ -28,6 +28,7 @@ export const DOCUMENT_SELECTOR: vscode.DocumentSelector = [
 export interface Settings {
     helmPath: string
     renderOnSave: boolean
+    hover: boolean
     showAllLayers: boolean
     releases: ConfiguredRelease[]
     repositories: Record<string, string>
@@ -51,6 +52,7 @@ export function readSettings(): Settings {
     return {
         helmPath: config.get("helmPath", "helm"),
         renderOnSave: config.get("renderOnSave", true),
+        hover: config.get("hover.enabled", true),
         showAllLayers: config.get("hover.showAllLayers", true),
         releases: resolvedReleases(config.inspect<ConfiguredRelease[]>("releases"), bases),
         repositories: resolvedRepositories(

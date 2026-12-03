@@ -87,6 +87,12 @@
                     "description": "Renders each release with helm template once the workspace opens and after each save of a YAML file.",
                     "scope": "window"
                 },
+                "helmValuesLens.hover.enabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Shows the layers of a key, a .Values read or a release in the hover.",
+                    "scope": "window"
+                },
                 "helmValuesLens.hover.showAllLayers": {
                     "type": "boolean",
                     "default": true,

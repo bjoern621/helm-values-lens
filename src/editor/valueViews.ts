@@ -80,6 +80,7 @@ function hover(
     document: vscode.TextDocument,
     position: vscode.Position
 ): vscode.Hover | undefined {
+    if (!readSettings().hover) return undefined
     const fsPath = document.uri.fsPath
     const releases = state.fileReleases(fsPath)
     const targets = targetsUnderCursor(state, document, position)
