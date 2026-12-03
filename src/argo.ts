@@ -15,7 +15,7 @@ import { holdsChart } from "./chartFile"
 import { holdsKustomization } from "./kustomization"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
-import { addNote, blockOffset, mapAt, scalarAt, stringAt } from "./sources/yamlNodes"
+import { addNote, blockOffset, mapAt, scalarAt, scalarText, textAt } from "./sources/yamlNodes"
 import { type SetSyntax, settingPath } from "./strvals"
 
 /** Where the chart of a release comes from. */
@@ -113,8 +113,8 @@ export interface CheckoutOf {
 export function argoRevision(source: YAMLMap): GitRevision & { tool: "argo"; tagPrefix: string } {
     return {
         tool: "argo",
-        revision: String(scalarAt(source, "targetRevision") ?? ""),
-        tagPrefix: String(scalarAt(source, "tagPrefix") ?? "")
+        revision: textAt(source, "targetRevision") ?? "",
+        tagPrefix: textAt(source, "tagPrefix") ?? ""
     }
 }
 
@@ -162,7 +162,7 @@ export function readApplications(
         if (!isMap(document.contents)) continue
         const root = resolvedIn(document.contents, document.contents, "goYamlV2")
         if (scalarAt(root, "kind") !== "Application") continue
-        if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
+        if (!(textAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
         const metadata = mapAt(root, "metadata")
         const spec = mapAt(root, "spec")
         // A kustomize patch of an Application may carry its metadata alone.
@@ -170,7 +170,7 @@ export function readApplications(
         const nameNode = metadata?.get("name", true) as Node | undefined
         // A template action such as `{{ .Release.Name }}` reads as a map in YAML.
         if (nameNode !== undefined && !isScalar(nameNode)) continue
-        const name = String(scalarAt(metadata, "name") ?? "")
+        const name = textAt(metadata, "name") ?? ""
         if (metadata === undefined || name === "") {
             const kindNode = root.get("kind", true) as Node | undefined
             addNote(notes, fsPath, kindNode, at, "the Application sets no metadata.name")
@@ -187,7 +187,7 @@ export function readApplications(
                 appFile: fsPath,
                 appLine: sourceLine(helmSource, nameLine, at),
                 releaseName: release.releaseName ?? name,
-                namespace: stringAt(mapAt(spec, "destination"), "namespace"),
+                namespace: textAt(mapAt(spec, "destination"), "namespace"),
                 chart: release.chart,
                 layers: release.layers,
                 ...(release.problems.length > 0 ? { problems: release.problems } : {})
@@ -210,7 +210,7 @@ function untypedFetchFailure(source: YAMLMap, checkoutOf: CheckoutOf): string | 
     if (checkoutOf.fetchFailure === undefined) return undefined
     if (SOURCE_TYPE_FIELDS.some((field) => source.has(field))) return undefined
     if (scalarAt(source, "path") === undefined) return undefined
-    const repoURL = String(scalarAt(source, "repoURL") ?? "")
+    const repoURL = textAt(source, "repoURL") ?? ""
     const revision = argoRevision(source)
     if (checkoutOf(repoURL, revision) !== undefined) return undefined
     return checkoutOf.fetchFailure(repoURL, revision)
@@ -234,11 +234,11 @@ const SOURCE_TYPE_FIELDS = ["helm", "kustomize", "directory", "plugin", "chart"]
  */
 export function isChartFolder(source: YAMLMap, checkoutOf: CheckoutOf): boolean {
     if (SOURCE_TYPE_FIELDS.some((field) => source.has(field))) return false
-    const path = scalarAt(source, "path")
+    const path = textAt(source, "path")
     if (path === undefined) return false
-    const checkout = checkoutOf(String(scalarAt(source, "repoURL") ?? ""), argoRevision(source))
+    const checkout = checkoutOf(textAt(source, "repoURL") ?? "", argoRevision(source))
     if (checkout === undefined) return false
-    const dir = resolve(checkout, String(path))
+    const dir = resolve(checkout, path)
     return holdsChart(dir) && !holdsKustomization(dir)
 }
 
@@ -269,15 +269,15 @@ export function helmSourcesOf(sources: readonly YAMLMap[], checkoutOf?: Checkout
 
 /** Names a source by its chart, the last folder of its `path` or the name of its repository. */
 function sourceLabel(source: YAMLMap): string {
-    const chart = scalarAt(source, "chart")
-    if (chart !== undefined) return String(chart)
-    const folder = String(scalarAt(source, "path") ?? "")
+    const chart = textAt(source, "chart")
+    if (chart !== undefined) return chart
+    const folder = (textAt(source, "path") ?? "")
         .split("/")
         .filter((segment) => segment !== "" && segment !== ".")
         .at(-1)
     if (folder !== undefined) return folder
     return (
-        normalizeRepoURL(String(scalarAt(source, "repoURL") ?? ""))
+        normalizeRepoURL(textAt(source, "repoURL") ?? "")
             .split("/")
             .at(-1) ?? ""
     )
@@ -316,7 +316,7 @@ export function readRelease(
     layers: LayerSource[]
     problems: string[]
 } {
-    const repoURL = String(scalarAt(source, "repoURL") ?? "")
+    const repoURL = textAt(source, "repoURL") ?? ""
     const problems: string[] = []
     const checked = new Set<string>()
     // Argo CD renders the files of the revision that each source names, so a checkout on another revision shows other values.
@@ -326,7 +326,7 @@ export function readRelease(
         if (checked.has(key)) return
         checked.add(key)
         // The cache did not get the revision, so the source reads the checkout as it stands.
-        const failure = checkoutOf.fetchFailure?.(String(scalarAt(of, "repoURL") ?? ""), revision)
+        const failure = checkoutOf.fetchFailure?.(textAt(of, "repoURL") ?? "", revision)
         if (failure !== undefined) problems.push(prefix + failure)
         const head = checkoutOf.headOf?.(checkout)
         if (head === undefined) return
@@ -336,20 +336,20 @@ export function readRelease(
         )
         if (problem !== undefined) problems.push(prefix + problem)
     }
-    const chartName = scalarAt(source, "chart")
-    const sourcePath = scalarAt(source, "path")
+    const chartName = textAt(source, "chart")
+    const sourcePath = textAt(source, "path")
     let chart: ChartRef
     let chartDir: string | undefined
     if (chartName !== undefined) {
         chart = {
             kind: "repository",
             repoURL,
-            chart: String(chartName),
-            version: String(scalarAt(source, "targetRevision") ?? "")
+            chart: chartName,
+            version: textAt(source, "targetRevision") ?? ""
         }
     } else if (sourcePath !== undefined) {
         const checkout = checkoutOf(repoURL, argoRevision(source))
-        chartDir = checkout === undefined ? undefined : resolve(checkout, String(sourcePath))
+        chartDir = checkout === undefined ? undefined : resolve(checkout, sourcePath)
         if (checkout !== undefined) checkRevision(checkout, source, "")
         chart =
             chartDir === undefined
@@ -367,10 +367,10 @@ export function readRelease(
     const refs = new Map<string, string>()
     const refSources = new Map<string, YAMLMap>()
     for (const other of sources) {
-        const ref = scalarAt(other, "ref")
+        const ref = textAt(other, "ref")
         if (ref === undefined) continue
-        refs.set(String(ref), String(scalarAt(other, "repoURL") ?? ""))
-        refSources.set(String(ref), other)
+        refs.set(ref, textAt(other, "repoURL") ?? "")
+        refSources.set(ref, other)
     }
 
     const valueFiles = helm?.get("valueFiles", true)
@@ -378,7 +378,7 @@ export function readRelease(
     if (isSeq(valueFiles)) {
         for (const item of valueFiles.items) {
             if (!isScalar(item)) continue
-            const raw = String(item.value)
+            const raw = scalarText(item) ?? ""
             const layer = valueFileLayer(raw, refSources, chartDir, checkoutOf)
             const ref = /^\$([^/]+)\//.exec(raw)?.[1]
             const refSource = ref === undefined ? undefined : refSources.get(ref)
@@ -429,7 +429,7 @@ export function readRelease(
     }
 
     const parameters = parametersLayer(helm, "parameters", fsPath, at, (item) => ({
-        value: String(scalarAt(item, "value") ?? ""),
+        value: textAt(item, "value") ?? "",
         forceString: scalarAt(item, "forceString") === true
     }))
     if (parameters !== undefined) layers.push(parameters)
@@ -440,13 +440,12 @@ export function readRelease(
             ? undefined
             : parametersLayer(helm, "fileParameters", fsPath, at, (item) => ({
                   value: "",
-                  file: resolve(sourceDir, String(scalarAt(item, "path") ?? ""))
+                  file: resolve(sourceDir, textAt(item, "path") ?? "")
               }))
     if (fileParameters !== undefined) layers.push(fileParameters)
 
-    const releaseName = scalarAt(helm, "releaseName")
     return {
-        releaseName: releaseName === undefined ? undefined : String(releaseName),
+        releaseName: textAt(helm, "releaseName"),
         chart,
         layers,
         problems
@@ -467,7 +466,7 @@ function parametersLayer(
     const sites = new Map<string, KeySite>()
     for (const item of node.items) {
         if (!isMap(item)) continue
-        const name = String(scalarAt(item, "name") ?? "")
+        const name = textAt(item, "name") ?? ""
         const nameNode = item.get("name", true) as Node | undefined
         parameters.push({ name, ...fields(item) })
         if (nameNode?.range) {
@@ -498,7 +497,7 @@ function valueFileLayer(
                 raw,
                 problem: `no source has ref: ${refMatch[1]}`
             }
-        const repoURL = String(scalarAt(refSource, "repoURL") ?? "")
+        const repoURL = textAt(refSource, "repoURL") ?? ""
         const checkout = checkoutOf(repoURL, argoRevision(refSource))
         if (checkout === undefined)
             return {

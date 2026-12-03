@@ -90,6 +90,29 @@ spec:
             releaseName: "web"
         })
     })
+
+    it("reads a number in a text field as written, as Argo CD decodes it into a string", () => {
+        const [numbers] = readApplications(
+            APP,
+            `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: https://charts.example.com
+    chart: 2048
+    targetRevision: 1.10
+    helm:
+      releaseName: 007
+`,
+            checkoutOf
+        )
+        expect(numbers).toMatchObject({
+            chart: { kind: "repository", chart: "2048", version: "1.10" },
+            releaseName: "007"
+        })
+    })
 })
 
 describe("a values file read as helm reads it, with go-yaml v2", () => {

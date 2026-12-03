@@ -29,7 +29,7 @@ import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
-import { logBrokenDocuments, mapAt, mapDocuments, pushNote, scalarAt, stringAt } from "./yamlNodes"
+import { logBrokenDocuments, mapAt, mapDocuments, pushNote, scalarAt, textAt } from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -127,8 +127,8 @@ export function readApplicationSetsWithSkips(
         if (!isMap(document.contents)) continue
         const root = resolvedIn(document.contents, document.contents, "goYamlV2")
         if (scalarAt(root, "kind") !== "ApplicationSet") continue
-        if (!String(scalarAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
-        const setName = String(scalarAt(mapAt(root, "metadata"), "name") ?? "")
+        if (!(textAt(root, "apiVersion") ?? "").startsWith("argoproj.io/")) continue
+        const setName = textAt(mapAt(root, "metadata"), "name") ?? ""
         // An ApplicationSet without a name gets its notes at `kind`.
         const setSpan = spanOf(
             (mapAt(root, "metadata")?.get("name", true) ?? root.get("kind", true)) as Node
@@ -250,7 +250,7 @@ function generatedReleases(
             rendered = patchedTemplate(rendered, set.patch, params, mode, failures)
         } catch (error) {
             if (!(error instanceof Skip)) throw error
-            const name = String(scalarAt(mapAt(rendered, "metadata"), "name") ?? "")
+            const name = textAt(mapAt(rendered, "metadata"), "name") ?? ""
             set.skip(
                 `ApplicationSet ${set.name} leaves out ${name}, as Argo CD does: ${error.message}`
             )
@@ -260,7 +260,7 @@ function generatedReleases(
     const metadata = mapAt(rendered, "metadata")
     const spec = mapAt(rendered, "spec")
     if (spec === undefined) return []
-    const name = String(scalarAt(metadata, "name") ?? "")
+    const name = textAt(metadata, "name") ?? ""
     const sources = sourcesOf(spec)
     const id = `${file.fsPath}:${appLine}:${name}`
     const base = {
@@ -269,7 +269,7 @@ function generatedReleases(
         origin: "Argo CD ApplicationSet",
         appFile: file.fsPath,
         appLine,
-        namespace: stringAt(mapAt(spec, "destination"), "namespace")
+        namespace: textAt(mapAt(spec, "destination"), "namespace")
     }
     // A patch that the reader cannot render may set any field.
     const decisive = failures.find(
@@ -929,7 +929,7 @@ function clusterSecrets(files: readonly WorkspaceFile[]): ClusterSecret[] {
                 data[key] = Buffer.from(value, "base64").toString("utf8")
             Object.assign(data, textMap(root.get("stringData")))
             secrets.push({
-                secretName: String(scalarAt(metadata, "name") ?? ""),
+                secretName: textAt(metadata, "name") ?? "",
                 data,
                 labels,
                 annotations: textMap(metadata?.get("annotations"))

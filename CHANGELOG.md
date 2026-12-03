@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- An Argo CD Application or a Flux resource reads a number in a text field as written, such as `targetRevision: 1.10` for chart version 1.10 (asked for version 1.1).
 - A chart whose `templates` folder holds a link to a folder loads, with each linked folder read once (failed with `EISDIR: illegal operation on a directory`, or with `ELOOP` for a link back up the chart).
 
 ## v1.19.1 (2026-12-03)

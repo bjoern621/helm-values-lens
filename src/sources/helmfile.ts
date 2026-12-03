@@ -992,7 +992,7 @@ function partContent(
     const resolvedRoots = roots.map((root) => resolvedIn(root, root, "goYamlV3"))
     for (const root of resolvedRoots) {
         for (const node of itemsAt(root, "bases")) {
-            const base = isScalar(node) ? restored(state, String(node.value)) : "a base"
+            const base = isScalar(node) ? restored(state, scalarText(node) ?? "") : "a base"
             const site = { fsPath: file.fsPath, node, at }
             if (withBases) addContent(content, baseContent(state, base, site))
             else addProblem(state, `helmfile refuses the base ${base} inside a base`, site)
@@ -1122,7 +1122,7 @@ function itemsAt(map: YAMLMap | undefined, key: string): Node[] {
 }
 
 function textOf(node: Node): string {
-    return isScalar(node) ? String(node.value) : "a values entry"
+    return isScalar(node) ? (scalarText(node) ?? "") : "a values entry"
 }
 
 /** The texts of a map, as go-yaml v3 decodes a `map[string]string`: each scalar as written, a null as empty. */
@@ -1478,7 +1478,7 @@ function valueLayers(state: State, sources: Source[], data: TemplateData): Layer
     )
     for (const { node } of itemsOf(sources, "secrets")) {
         const raw = isScalar(node)
-            ? prefix + renderField(state, String(node.value), data)
+            ? prefix + renderField(state, scalarText(node) ?? "", data)
             : "secrets"
         layers.push(missingLayer(restored(state, raw), `helm-secrets decrypts it, ${LEFT_OUT}`))
     }

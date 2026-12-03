@@ -114,13 +114,7 @@ export function scalarAt(map: YAMLMap | undefined, key: string): unknown {
     return isScalar(value) && value.value !== null ? value.value : undefined
 }
 
-/** The scalar under `key` as text. Undefined for a missing key, a null, a map or a list. */
-export function stringAt(map: YAMLMap | undefined, key: string): string | undefined {
-    const value = scalarAt(map, key)
-    return value === undefined ? undefined : String(value)
-}
-
-/** Like `stringAt`. A number or a boolean reads as written, as `scalarText` reads it. */
+/** The scalar under `key` as text, a number or a boolean as written. Undefined for a missing key, a null, a map or a list. */
 export function textAt(map: YAMLMap | undefined, key: string): string | undefined {
     const value = map?.get(key, true)
     return isScalar(value) ? scalarText(value) : undefined
@@ -294,11 +288,11 @@ function resourcesOf(file: WorkspaceFile, dialect: Dialect): Resource[] {
     if (cached !== undefined) return cached
     const { roots, at } = documents
     const resources = roots.flatMap((root) => {
-        const kind = stringAt(root, "kind")
+        const kind = textAt(root, "kind")
         const metadata = mapAt(root, "metadata")
-        const name = stringAt(metadata, "name")
+        const name = textAt(metadata, "name")
         if (kind === undefined || name === undefined) return []
-        return [{ file, kind, name, namespace: stringAt(metadata, "namespace"), root, at }]
+        return [{ file, kind, name, namespace: textAt(metadata, "namespace"), root, at }]
     })
     byPath.set(file.fsPath, resources)
     return resources

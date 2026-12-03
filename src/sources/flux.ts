@@ -32,7 +32,8 @@ import {
     readWorkspaceText,
     type Resource,
     scalarAt,
-    stringAt
+    scalarText,
+    textAt
 } from "./yamlNodes"
 
 /** Helm caps a release name at 53 characters. Flux shortens a longer default name with a hash. */
@@ -69,8 +70,8 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
     const { roots, at } = mapDocuments(file.text, MANIFEST_DIALECT)
     const releases: ReleaseSpec[] = []
     for (const root of roots) {
-        if (stringAt(root, "kind") !== "HelmRelease") continue
-        if (!(stringAt(root, "apiVersion") ?? "").startsWith("helm.toolkit.fluxcd.io/")) continue
+        if (textAt(root, "kind") !== "HelmRelease") continue
+        if (!(textAt(root, "apiVersion") ?? "").startsWith("helm.toolkit.fluxcd.io/")) continue
         const metadata = mapAt(root, "metadata")
         const spec = mapAt(root, "spec")
         // A kustomize patch of a HelmRelease may carry its metadata alone.
@@ -78,7 +79,7 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
         const nameNode = nodeAt(metadata, "name")
         // A template action such as `{{ .Release.Name }}` reads as a map in YAML.
         if (nameNode !== undefined && !isScalar(nameNode)) continue
-        const name = stringAt(metadata, "name") ?? ""
+        const name = textAt(metadata, "name") ?? ""
         if (metadata === undefined || name === "") {
             addNote(
                 context.notes,
@@ -89,8 +90,8 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
             )
             continue
         }
-        const namespace = stringAt(metadata, "namespace")
-        const targetNamespace = stringAt(spec, "targetNamespace")
+        const namespace = textAt(metadata, "namespace")
+        const targetNamespace = textAt(spec, "targetNamespace")
         const { chart, valuesFiles, problems } = chartOf(spec, namespace, context)
         const appLine = lineOf(nameNode, at)
         releases.push({
@@ -100,7 +101,7 @@ export const readFluxHelmReleases: SourceReader = (file, context) => {
             appFile: file.fsPath,
             appLine,
             releaseName:
-                stringAt(spec, "releaseName") ??
+                textAt(spec, "releaseName") ??
                 shortenedName(targetNamespace === undefined ? name : `${targetNamespace}-${name}`),
             namespace: targetNamespace ?? namespace,
             chart,
@@ -136,9 +137,9 @@ function chartOf(
 ): ResolvedChart {
     const chartRef = mapAt(spec, "chartRef")
     if (chartRef !== undefined) {
-        const kind = stringAt(chartRef, "kind") ?? ""
-        const name = stringAt(chartRef, "name") ?? ""
-        const refNamespace = stringAt(chartRef, "namespace") ?? namespace
+        const kind = textAt(chartRef, "kind") ?? ""
+        const name = textAt(chartRef, "name") ?? ""
+        const refNamespace = textAt(chartRef, "namespace") ?? namespace
         if (kind !== "OCIRepository" && kind !== "HelmChart")
             return unresolved(`a chartRef to a ${kind} gets no lookup`)
         const source = findResource(context, kind, name, refNamespace, MANIFEST_DIALECT)
@@ -152,16 +153,16 @@ function chartOf(
     if (template === undefined)
         return unresolved("the HelmRelease sets neither spec.chart nor spec.chartRef")
     const templateSpec = mapAt(template, "spec")
-    return stringAt(template, "kind") === "OCIRepository"
+    return textAt(template, "kind") === "OCIRepository"
         ? ociChart(templateSpec)
         : helmChart(templateSpec, namespace, context)
 }
 
 function ociChart(spec: YAMLMap | undefined): ResolvedChart {
-    const url = stringAt(spec, "url") ?? ""
+    const url = textAt(spec, "url") ?? ""
     if (!hasOciScheme(url)) return unresolved("the OCIRepository names no OCI registry in spec.url")
     const ref = mapAt(spec, "ref")
-    const version = stringAt(ref, "tag") ?? stringAt(ref, "semver") ?? ""
+    const version = textAt(ref, "tag") ?? textAt(ref, "semver") ?? ""
     return { chart: { kind: "repository", ...splitOciChart(url), version }, valuesFiles: [] }
 }
 
@@ -171,11 +172,11 @@ function helmChart(
     namespace: string | undefined,
     context: SourceContext
 ): ResolvedChart {
-    const chartName = stringAt(spec, "chart") ?? ""
-    const version = stringAt(spec, "version") ?? ""
+    const chartName = textAt(spec, "chart") ?? ""
+    const version = textAt(spec, "version") ?? ""
     const sourceRef = mapAt(spec, "sourceRef")
-    const kind = stringAt(sourceRef, "kind") ?? ""
-    const name = stringAt(sourceRef, "name") ?? ""
+    const kind = textAt(sourceRef, "kind") ?? ""
+    const name = textAt(sourceRef, "name") ?? ""
     const valuesFiles = (
         (nodeAt(spec, "valuesFiles")?.toJSON() as unknown[] | undefined) ?? []
     ).filter((raw): raw is string => typeof raw === "string")
@@ -185,11 +186,11 @@ function helmChart(
         valuesFiles: valuesFiles.map((raw) => missingLayer(raw, reason))
     })
 
-    const sourceNamespace = stringAt(sourceRef, "namespace") ?? namespace
+    const sourceNamespace = textAt(sourceRef, "namespace") ?? namespace
     if (kind === "Bucket") {
         // Flux reads a Bucket from object storage, such as S3 or Google Cloud Storage. No field of the Bucket names a folder that the workspace could hold.
         const bucket = findResource(context, kind, name, sourceNamespace, MANIFEST_DIALECT)
-        const bucketName = stringAt(mapAt(bucket?.root, "spec"), "bucketName") ?? name
+        const bucketName = textAt(mapAt(bucket?.root, "spec"), "bucketName") ?? name
         return unreadable(
             `the chart sits in the Bucket ${bucketName}, which the workspace cannot read`
         )
@@ -198,10 +199,10 @@ function helmChart(
         return unreadable(`a chart from a ${kind} gets no lookup`)
     const source = findResource(context, kind, name, sourceNamespace, MANIFEST_DIALECT)
     if (source === undefined) return unreadable(`no ${kind} ${name} in the workspace`)
-    const url = stringAt(mapAt(source.root, "spec"), "url") ?? ""
+    const url = textAt(mapAt(source.root, "spec"), "url") ?? ""
 
     if (kind === "HelmRepository") {
-        const oci = stringAt(mapAt(source.root, "spec"), "type") === "oci" || hasOciScheme(url)
+        const oci = textAt(mapAt(source.root, "spec"), "type") === "oci" || hasOciScheme(url)
         return {
             chart: {
                 kind: "repository",
@@ -217,7 +218,7 @@ function helmChart(
 
     const ref = mapAt(mapAt(source.root, "spec"), "ref")
     const fields = Object.fromEntries(
-        GIT_REPOSITORY_REF_FIELDS.map((field) => [field, String(scalarAt(ref, field) ?? "")])
+        GIT_REPOSITORY_REF_FIELDS.map((field) => [field, textAt(ref, field) ?? ""])
     )
     const revision: GitRevision = { tool: "flux", ref: fields }
     const checkout = context.checkoutOf(url, revision)
@@ -259,10 +260,10 @@ function valueLayers(
     const pathLayers: LayerSource[] = []
 
     for (const ref of mapsAt(spec, "valuesFrom") ?? []) {
-        const kind = stringAt(ref, "kind") ?? ""
-        const name = stringAt(ref, "name") ?? ""
-        const key = stringAt(ref, "valuesKey") ?? "values.yaml"
-        const targetPath = stringAt(ref, "targetPath") ?? ""
+        const kind = textAt(ref, "kind") ?? ""
+        const name = textAt(ref, "name") ?? ""
+        const key = textAt(ref, "valuesKey") ?? "values.yaml"
+        const targetPath = textAt(ref, "targetPath") ?? ""
         const label = `${kind} ${name} ${key}`
         const found = referencedValues(kind, name, key, namespace, context)
         // Flux skips an optional reference whose resource does not exist. A missing key still fails.
@@ -338,7 +339,7 @@ function resourceValues(resource: Resource, key: string): ReferencedValues | str
         return `SOPS encrypts Secret ${name}, which the trace leaves out`
     const plain = nodeAt(mapAt(root, kind === "Secret" ? "stringData" : "data"), key)
     if (isScalar(plain)) {
-        const text = String(plain.value ?? "")
+        const text = scalarText(plain) ?? ""
         return {
             text,
             layer: (label) => ({
@@ -383,7 +384,7 @@ function generatedValues(
         if (!isKustomizationFile(file.fsPath) || !file.text.includes(generator)) continue
         for (const root of mapDocuments(file.text, "goYamlV2").roots) {
             for (const entry of mapsAt(root, generator) ?? []) {
-                if (stringAt(entry, "name") !== name) continue
+                if (textAt(entry, "name") !== name) continue
                 for (const item of (nodeAt(entry, "files")?.toJSON() as unknown[] | undefined) ??
                     []) {
                     if (typeof item !== "string") continue

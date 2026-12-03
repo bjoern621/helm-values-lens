@@ -15,7 +15,7 @@ import {
     logBrokenDocuments,
     lineOf,
     objectLayer,
-    stringAt
+    textAt
 } from "./yamlNodes"
 
 /** Kustomize's `HelmDefaultHome`. */
@@ -57,7 +57,7 @@ export const readKustomizeHelmCharts: SourceReader = (file, context) => {
     const { roots, at } = mapDocuments(file.text, "goYamlV2")
     const releases: ReleaseSpec[] = []
     for (const root of roots) {
-        const chartHome = stringAt(mapAt(root, "helmGlobals"), "chartHome") ?? DEFAULT_CHART_HOME
+        const chartHome = textAt(mapAt(root, "helmGlobals"), "chartHome") ?? DEFAULT_CHART_HOME
         const homeDir = isAbsolute(chartHome) ? chartHome : join(dir, chartHome)
         const entries = nodeAt(root, "helmCharts")
         // Kustomize reads an empty `helmCharts:` as no charts.
@@ -88,9 +88,9 @@ function readHelmChart(
     entry: YAMLMap,
     at: At
 ): ReleaseSpec {
-    const name = stringAt(entry, "name") ?? ""
-    const repo = stringAt(entry, "repo") ?? ""
-    const version = stringAt(entry, "version") ?? ""
+    const name = textAt(entry, "name") ?? ""
+    const repo = textAt(entry, "repo") ?? ""
+    const version = textAt(entry, "version") ?? ""
     // Kustomize pulls a chart with both `repo` and `version` into a folder of its own per version.
     const absChartHome =
         repo !== "" && version !== "" ? join(homeDir, `${name}-${version}`) : homeDir
@@ -114,8 +114,8 @@ function readHelmChart(
                   }
 
     const appLine = lineOf(nodeAt(entry, "name"), at)
-    const releaseName = stringAt(entry, "releaseName")
-    const nameTemplate = stringAt(entry, "nameTemplate")
+    const releaseName = textAt(entry, "releaseName")
+    const nameTemplate = textAt(entry, "nameTemplate")
     const templated = nameTemplate?.includes("{{") === true
     const layers = valueLayers(fsPath, dir, entry, local ? localDir : undefined, at)
     if (nameTemplate !== undefined && (releaseName !== undefined || templated))
@@ -136,7 +136,7 @@ function readHelmChart(
         releaseName:
             releaseName ??
             (nameTemplate === undefined || templated ? HELM_TEMPLATE_NAME : nameTemplate),
-        namespace: stringAt(entry, "namespace"),
+        namespace: textAt(entry, "namespace"),
         chart,
         layers
     }
@@ -149,11 +149,11 @@ function valueLayers(
     localDir: string | undefined,
     at: At
 ): LayerSource[] {
-    const merge = stringAt(entry, "valuesMerge") ?? "override"
+    const merge = textAt(entry, "valuesMerge") ?? "override"
     if (!VALUES_MERGE_OPTIONS.includes(merge))
         return [missingLayer("valuesMerge", `valuesMerge must be one of ${VALUES_MERGE_OPTIONS}`)]
 
-    const valuesFile = stringAt(entry, "valuesFile")
+    const valuesFile = textAt(entry, "valuesFile")
     const explicitFile = valuesFile === undefined ? undefined : fileLayer(dir, valuesFile)
     const inlineNode = nodeAt(entry, "valuesInline")
     const inline =
