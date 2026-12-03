@@ -1,0 +1,272 @@
+import { execFile } from "node:child_process"
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync
+} from "node:fs"
+import { createServer, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { promisify } from "node:util"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { buildDependencies } from "../src/chart"
+import { renderRelease } from "../src/render"
+import { findReleases, loadRelease } from "../src/workspace"
+import { hasHelm, oursAndHelms } from "./helmValues"
+
+// The server of the repository runs in this process, so that a synchronous call of helm against it would never get an answer.
+const run = promisify(execFile)
+
+describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its dependencies", () => {
+    const home = mkdtempSync(join(tmpdir(), "helm-values-lens-dependencies-"))
+    const repositoriesFile = join(home, "config", "repositories.yaml")
+    const helmEnv: Record<string, string> = {
+        HELM_CONFIG_HOME: join(home, "config"),
+        HELM_CACHE_HOME: join(home, "cache"),
+        HELM_DATA_HOME: join(home, "data"),
+        HELM_REPOSITORY_CONFIG: repositoriesFile,
+        HELM_REPOSITORY_CACHE: join(home, "cache", "repository")
+    }
+    const saved = Object.fromEntries(Object.keys(helmEnv).map((key) => [key, process.env[key]]))
+    const packages = join(home, "packages")
+    const workspace = join(home, "workspace")
+    const common = join(workspace, "libs", "common")
+    const cacheDir = join(home, "extension")
+    let server: Server
+    let repoURL: string
+    /** The paths that reached the repository. */
+    const requests: string[] = []
+    let refusing = false
+
+    const helm = async (...args: string[]) => (await run("helm", args)).stdout
+
+    function write(path: string, text: string): void {
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(path, text)
+    }
+
+    /** Writes a chart named after its folder that depends on `cache` from the repository and on `common` through a `file://` path. */
+    function writeChart(name: string): string {
+        const dir = join(workspace, "charts", name)
+        write(
+            join(dir, "Chart.yaml"),
+            [
+                "apiVersion: v2",
+                `name: ${name}`,
+                "version: 0.1.0",
+                "dependencies:",
+                "  - name: cache",
+                "    version: 1.0.0",
+                `    repository: ${repoURL}`,
+                "  - name: common",
+                "    version: 0.1.0",
+                "    repository: file://../../libs/common",
+                ""
+            ].join("\n")
+        )
+        write(join(dir, "values.yaml"), "cache:\n  size: 2\n")
+        write(
+            join(dir, "templates", "config.yaml"),
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}\ndata:\n  size: {{ .Values.cache.size | quote }}\n  greeting: {{ .Values.common.greeting | quote }}\n"
+        )
+        return dir
+    }
+
+    function listRepository(password: string): void {
+        write(
+            repositoriesFile,
+            `repositories:\n- name: example\n  url: ${repoURL}\n  username: reader\n  password: ${password}\n`
+        )
+    }
+
+    function files(dir: string): string[] {
+        return readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()
+    }
+
+    async function load(dir: string) {
+        const spec = findReleases([workspace]).find(
+            (candidate) => candidate.chart.kind === "directory" && candidate.chart.dir === dir
+        )
+        if (spec === undefined) throw new Error(`no release for ${dir}`)
+        return loadRelease(spec, cacheDir, "helm")
+    }
+
+    /** Renders the chart as a user would: `helm dependency build` in a copy of the workspace, then `helm template`. */
+    async function helmsRender(dir: string, releaseName: string): Promise<string> {
+        const copy = mkdtempSync(join(home, "reference-"))
+        cpSync(workspace, copy, { recursive: true })
+        const chart = join(copy, dir.slice(workspace.length))
+        await helm("dependency", "build", chart)
+        return helm("template", releaseName, chart)
+    }
+
+    beforeAll(async () => {
+        const accepted = `Basic ${Buffer.from("reader:secret").toString("base64")}`
+        server = createServer((request, response) => {
+            requests.push(request.url ?? "")
+            const file = join(packages, (request.url ?? "").replace(/^\/charts\//, ""))
+            if (refusing && request.headers.authorization !== accepted) {
+                response.writeHead(401, { "www-authenticate": 'Basic realm="charts"' })
+                response.end("Unauthorized")
+            } else if (!existsSync(file)) {
+                response.writeHead(404)
+                response.end()
+            } else {
+                response.writeHead(200)
+                response.end(readFileSync(file))
+            }
+        })
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+        repoURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/charts`
+        Object.assign(process.env, helmEnv)
+        const source = join(home, "source", "cache")
+        write(join(source, "Chart.yaml"), "apiVersion: v2\nname: cache\nversion: 1.0.0\n")
+        write(join(source, "values.yaml"), "size: 1\nttl: 60\n")
+        write(
+            join(source, "templates", "config.yaml"),
+            "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}-cache\ndata:\n  ttl: {{ .Values.ttl | quote }}\n"
+        )
+        await helm("package", source, "-d", packages)
+        await helm("repo", "index", packages, "--url", repoURL)
+        write(join(common, "Chart.yaml"), "apiVersion: v2\nname: common\nversion: 0.1.0\n")
+        write(join(common, "values.yaml"), "greeting: hello\n")
+    })
+    afterAll(() => {
+        server.close()
+        for (const [key, value] of Object.entries(saved))
+            if (value === undefined) delete process.env[key]
+            else process.env[key] = value
+        rmSync(home, { recursive: true, force: true })
+    })
+
+    it("renders as helm template does after helm dependency build, leaving the workspace as it was", async () => {
+        listRepository("secret")
+        const web = writeChart("web")
+        const before = files(workspace)
+        const release = await load(web)
+        expect(release.problems).toEqual([])
+        expect(release.chart.dependencies.map((dependency) => dependency.key).sort()).toEqual([
+            "cache",
+            "common"
+        ])
+        const { ours, helm: helms } = oursAndHelms(release)
+        expect(ours).toEqual(helms)
+        expect((await renderRelease(release, "helm")).manifests).toBe(
+            await helmsRender(web, release.spec.releaseName)
+        )
+        expect(files(workspace)).toEqual(before)
+    })
+
+    it("takes an edit of a template without building again", async () => {
+        const web = join(workspace, "charts", "web")
+        const first = await load(web)
+        const downloads = requests.length
+        write(
+            join(web, "templates", "extra.yaml"),
+            "apiVersion: v1\nkind: Secret\nmetadata:\n  name: extra\n"
+        )
+        const build = await buildDependencies(web, cacheDir, "helm")
+        expect(build.folder).toBe(dirname(first.chart.built?.[0] ?? ""))
+        expect(requests.length).toBe(downloads)
+        const rendered = await renderRelease(await load(web), "helm")
+        expect(rendered.resources.has("Secret/extra")).toBe(true)
+    })
+
+    it("builds again after an edit of a file:// dependency", async () => {
+        const web = join(workspace, "charts", "web")
+        const before = await buildDependencies(web, cacheDir, "helm")
+        write(join(common, "values.yaml"), "greeting: hi\n")
+        const after = await buildDependencies(web, cacheDir, "helm")
+        expect(after.folder).not.toBe(before.folder)
+        const release = await load(web)
+        expect(release.trace.final).toMatchObject({ common: { greeting: "hi" } })
+    })
+
+    it("builds from a Chart.lock", async () => {
+        const api = writeChart("api")
+        const locked = mkdtempSync(join(home, "lock-"))
+        cpSync(workspace, locked, { recursive: true })
+        await helm("dependency", "update", join(locked, "charts", "api"))
+        cpSync(join(locked, "charts", "api", "Chart.lock"), join(api, "Chart.lock"))
+        const before = files(workspace)
+        const release = await load(api)
+        expect(release.problems).toEqual([])
+        expect((await renderRelease(release, "helm")).manifests).toBe(
+            await helmsRender(api, release.spec.releaseName)
+        )
+        expect(files(workspace)).toEqual(before)
+    })
+
+    it.each([false, true])(
+        "builds beside a dependency in charts/ that names no repository, with a lock: %s",
+        async (locked) => {
+            listRepository("secret")
+            const name = locked ? "vendored-locked" : "vendored"
+            const dir = join(workspace, "charts", name)
+            write(
+                join(dir, "Chart.yaml"),
+                [
+                    "apiVersion: v2",
+                    `name: ${name}`,
+                    "version: 0.1.0",
+                    "dependencies:",
+                    "  - name: cache",
+                    "    version: 1.0.0",
+                    `    repository: ${repoURL}`,
+                    "  - name: common",
+                    "    version: 0.1.0",
+                    ""
+                ].join("\n")
+            )
+            write(join(dir, "values.yaml"), "cache:\n  size: 2\n")
+            cpSync(common, join(dir, "charts", "common"), { recursive: true })
+            if (locked) {
+                const copy = mkdtempSync(join(home, "lock-"))
+                cpSync(workspace, copy, { recursive: true })
+                await helm("dependency", "update", join(copy, "charts", name))
+                cpSync(join(copy, "charts", name, "Chart.lock"), join(dir, "Chart.lock"))
+            }
+            const release = await load(dir)
+            expect(release.problems).toEqual([])
+            expect(release.trace.final).toMatchObject({
+                cache: { size: 2, ttl: 60 },
+                common: { greeting: expect.any(String) }
+            })
+            expect((await renderRelease(release, "helm")).manifests).toBe(
+                await helmsRender(dir, release.spec.releaseName)
+            )
+        }
+    )
+
+    it("builds from a repository that helm does not list", async () => {
+        write(repositoriesFile, "repositories: []\n")
+        const worker = writeChart("worker")
+        const release = await load(worker)
+        expect(release.problems).toEqual([])
+        expect(release.trace.final).toMatchObject({ cache: { size: 2, ttl: 60 } })
+    })
+
+    it("names the entry whose credentials the repository refused, and loads the chart without its dependencies", async () => {
+        listRepository("wrong")
+        refusing = true
+        try {
+            const jobs = writeChart("jobs")
+            const release = await load(jobs)
+            expect(release.problems).toEqual([
+                expect.stringContaining(
+                    `the dependencies of jobs did not download: the repository refused the credentials that helm keeps for "example". To change them, run "helm repo add example ${repoURL} --force-update --username <user>"`
+                )
+            ])
+            expect(release.chart.dependencies).toEqual([])
+            expect(release.trace.final).toMatchObject({ cache: { size: 2 } })
+        } finally {
+            refusing = false
+        }
+    })
+})

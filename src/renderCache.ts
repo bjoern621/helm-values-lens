@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto"
 import {
     mkdirSync,
-    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
@@ -15,6 +14,7 @@ import { stringify } from "yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
 import { moveIntoPlace, partialPath } from "./move"
+import { treeStamp } from "./paths"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
 import { countOf } from "./text"
@@ -206,6 +206,7 @@ function touch(file: string): void {
  * Sums up what `helm template` reads for the release: the helm binary, its arguments, each values layer and the files of the chart.
  * A values file counts by its text on disk, which helm reads, even while an editor holds unsaved changes.
  * A chart file counts by its size and modification time, which spares reading every template.
+ * A dependency that `helm dependency build` added in the cache counts by its path, which changes with each input of the build, and by its modification time, which changes where a version range builds again.
  */
 export function fingerprint(release: Release, helmPath: string, schema: number): string {
     const layers = release.trace.layers.slice(release.firstUserLayer).map((layer) => {
@@ -225,7 +226,10 @@ export function fingerprint(release: Release, helmPath: string, schema: number):
             call.args,
             [...call.files],
             layers,
-            treeStamp(release.chart.dir)
+            treeStamp(release.chart.dir),
+            (release.chart.built ?? []).map(
+                (entry) => `${entry}:${statSync(entry, { throwIfNoEntry: false })?.mtimeMs}`
+            )
         ])
     )
 }
@@ -261,35 +265,6 @@ function programPath(program: string): string | undefined {
         }
     }
     return undefined
-}
-
-/** Lists each file under `dir` with its size and modification time, following links into folders once. */
-function treeStamp(dir: string): string[] {
-    const stamps: string[] = []
-    const visited = new Set<string>()
-    const walk = (folder: string, prefix: string) => {
-        let real: string
-        try {
-            real = realpathSync(folder)
-        } catch {
-            return
-        }
-        if (visited.has(real)) return
-        visited.add(real)
-        for (const name of readdirSync(folder).sort()) {
-            const path = join(folder, name)
-            let stat
-            try {
-                stat = statSync(path)
-            } catch {
-                continue
-            }
-            if (stat.isDirectory()) walk(path, `${prefix}${name}/`)
-            else stamps.push(`${prefix}${name}:${stat.size}:${stat.mtimeMs}`)
-        }
-    }
-    walk(dir, "")
-    return stamps
 }
 
 function sha256(text: string): string {

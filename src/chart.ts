@@ -7,10 +7,21 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    utimesSync,
     writeFileSync
 } from "node:fs"
-import { readFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { copyFile, cp, mkdir, readdir, readFile, stat } from "node:fs/promises"
+import {
+    basename,
+    dirname,
+    isAbsolute,
+    join,
+    normalize,
+    parse as parsePath,
+    relative,
+    resolve,
+    sep
+} from "node:path"
 import { promisify } from "node:util"
 import { parse } from "yaml"
 import type { ChartRef } from "./argo"
@@ -18,9 +29,10 @@ import type { Layer } from "./coalesce"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
 import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
+import { isInside, treeStamp } from "./paths"
 import { type ChartSchema, readSchema } from "./schema"
-import { helmError } from "./text"
-import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
+import { firstLine, helmError } from "./text"
+import { goYamlV2, type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
 const run = promisify(execFile)
 
@@ -51,10 +63,46 @@ export interface LoadedChart {
     dependencies: Dependency[]
     /** The `values.schema.json` of the chart and of each dependency that has one. */
     schemas: ChartSchema[]
+    /**
+     * The archives and folders that `helm dependency build` added in the cache for the dependencies that the `charts/` folder of `dir` lacks.
+     * A render copies the chart and puts them into the `charts/` folder of the copy.
+     */
+    built?: string[]
+    /** The folders that the `file://` repositories of the dependencies lead to. A change in one calls for a new build. */
+    dependencySources?: string[]
+    /** Why the dependencies that `charts/` lacks did not build. */
+    dependencyFailure?: BuildFailure
+}
+
+/** A `helm dependency build` that failed, with the time from which the next read of the chart may try again. */
+export interface BuildFailure {
+    message: string
+    retryAt: number
+    helmMissing: boolean
+}
+
+/** What `buildDependencies` found for a chart. Both fields stay unset for a chart whose `charts/` folder holds every dependency. */
+export interface DependencyBuild {
+    /** The `charts/` folder that `helm dependency build` filled in the cache. */
+    folder?: string
+    sources?: string[]
+    failure?: BuildFailure
 }
 
 /** How long a download may take before it counts as failed. An unreachable registry otherwise holds discovery for minutes. */
 const PULL_TIMEOUT_MS = 45_000
+
+/** How long `helm dependency build` may take. It downloads each dependency and the index of each repository that they come from. */
+const BUILD_TIMEOUT_MS = 120_000
+
+/**
+ * A build of the dependencies that no window read for this long gets deleted.
+ * Every workspace shares the folder. None knows which charts the others hold.
+ */
+const BUILD_UNREAD_LIFETIME_MS = 30 * 24 * 60 * 60_000
+
+/** The start of the folder name of each build of dependencies in the cache of charts. */
+const BUILD_PREFIX = "deps_"
 
 /** How long the check for a web page in place of a chart may take after a failed download. */
 const PAGE_CHECK_TIMEOUT_MS = 10_000
@@ -75,6 +123,8 @@ interface FailedPull {
 const failedPulls = new Map<string, FailedPull>()
 /** The cache folders whose file of failed downloads got read. */
 const failuresRead = new Set<string>()
+/** The time of the last `forgetFailedPulls` by cache folder. A build of dependencies with a version range from before it builds again. */
+const forgotten = new Map<string, number>()
 
 /**
  * How long a version range, such as `0.*` or an empty version, keeps the version that it resolved to, across restarts of VS Code.
@@ -308,19 +358,40 @@ function writeResolutions(cacheDir: string): void {
 }
 
 /** Pulls a chart, writing the start, the duration and a failure to `log` and keeping a failure on disk. */
-async function loggedPull(
+function loggedPull(
     ref: { repoURL: string; chart: string; version: string },
     target: string,
     helmPath: string,
     log: Log,
     onPull: (pull: Promise<string>) => void
 ): Promise<string> {
+    return loggedDownload(
+        `${ref.chart} ${ref.version}`,
+        ref.repoURL,
+        target,
+        () => pullChart(ref, target, helmPath),
+        log,
+        onPull
+    )
+}
+
+/**
+ * Runs a download into `target`, writing the start, the duration and a failure to `log`.
+ * A failure of helm or of the server gets kept on disk, so that the next try waits for `PULL_RETRY_DELAY_MS`.
+ */
+async function loggedDownload(
+    name: string,
+    source: string,
+    target: string,
+    download: () => Promise<string>,
+    log: Log,
+    onPull: (pull: Promise<string>) => void
+): Promise<string> {
     const cacheDir = dirname(target)
-    const name = `${ref.chart} ${ref.version}`
     const started = Date.now()
-    log.info(`Pulling ${name} from ${ref.repoURL}`)
+    log.info(`Pulling ${name} from ${source}`)
     try {
-        const pull = pullChart(ref, target, helmPath)
+        const pull = download()
         onPull(pull)
         const dir = await pull
         log.info(`Pulled ${name} in ${durationSince(started)}`)
@@ -354,6 +425,7 @@ async function loggedPull(
  * Each version range resolves again and keeps the version that it resolved to before where that fails.
  */
 export function forgetFailedPulls(cacheDir: string): void {
+    forgotten.set(cacheDir, Date.now())
     for (const target of [...failedPulls.keys()])
         if (dirname(target) === cacheDir) failedPulls.delete(target)
     rmSync(failuresFile(cacheDir), { force: true })
@@ -477,8 +549,9 @@ async function repositoryEntry(
     }
     let listed: unknown
     try {
-        listed = (parse(await readFile(file, "utf8")) as { repositories?: unknown } | null)
-            ?.repositories
+        listed = (
+            parse(await readFile(file, "utf8"), goYamlV2) as { repositories?: unknown } | null
+        )?.repositories
     } catch {
         return undefined
     }
@@ -591,62 +664,107 @@ export async function servesWebPage(url: string): Promise<boolean> {
     }
 }
 
-/** Reads the defaults of a chart and of the charts in its `charts/` folder, down to the dependencies of each dependency. */
-export function loadChart(dir: string, cacheDir: string): LoadedChart {
+/**
+ * Reads the defaults of a chart and of the charts in its `charts/` folder, down to the dependencies of each dependency.
+ * A `build` adds each dependency that `charts/` lacks from the folder that `helm dependency build` filled in the cache.
+ */
+export function loadChart(dir: string, cacheDir: string, build: DependencyBuild = {}): LoadedChart {
     const meta = chartMeta(dir)
+    const own = chartsIn(join(dir, "charts"), cacheDir)
+    const added =
+        build.folder === undefined
+            ? []
+            : chartsIn(build.folder, cacheDir).filter(
+                  (built) => !own.some((each) => each.name === built.name)
+              )
     const chart: LoadedChart = {
         dir,
         name: meta.name ?? dir,
         version: String(meta.version ?? ""),
         layers: [],
         dependencies: [],
-        schemas: []
+        schemas: [],
+        built: added.map((each) => each.entry),
+        dependencySources: build.sources ?? [],
+        dependencyFailure: build.failure
     }
-    addDependencies(chart, dir, meta, [], cacheDir)
+    addDependencies(chart, [...own, ...added], meta, [], cacheDir)
     chart.layers.push(defaultsLayer(dir, "chart values.yaml", "chart"))
     const schema = readSchema(dir, [], "values.schema.json")
     if (schema !== undefined) chart.schemas.push(schema)
     return chart
 }
 
+interface DeclaredDependency {
+    name: string
+    alias?: string
+    condition?: string
+    tags?: string[]
+    version?: unknown
+    repository?: unknown
+}
+
 interface ChartMeta {
     name?: string
     version?: string
-    dependencies?: { name: string; alias?: string; condition?: string; tags?: string[] }[]
+    dependencies?: DeclaredDependency[]
 }
 
 function chartMeta(dir: string): ChartMeta {
-    return (parse(readFileSync(join(dir, "Chart.yaml"), "utf8")) ?? {}) as ChartMeta
+    return (parse(readFileSync(join(dir, "Chart.yaml"), "utf8"), goYamlV2) ?? {}) as ChartMeta
+}
+
+/** A chart in a `charts/` folder. */
+interface PackedChart {
+    /** The folder of the chart, or the folder in the cache that its archive got unpacked to. */
+    dir: string
+    name: string
+    /** The folder or the archive in `charts/`. */
+    entry: string
+}
+
+/** Lists the charts in the folder `chartsDir`: each folder and each archive that holds a Chart.yaml. An archive gets unpacked into `cacheDir`. */
+function chartsIn(chartsDir: string, cacheDir: string): PackedChart[] {
+    if (!existsSync(chartsDir)) return []
+    const charts: PackedChart[] = []
+    for (const item of readdirSync(chartsDir, { withFileTypes: true })) {
+        const entry = join(chartsDir, item.name)
+        const dir = item.isDirectory()
+            ? entry
+            : item.name.endsWith(".tgz")
+              ? unpackedDependency(entry, cacheDir)
+              : undefined
+        if (dir === undefined || !existsSync(join(dir, "Chart.yaml"))) continue
+        charts.push({ dir, name: String(chartMeta(dir).name ?? item.name), entry })
+    }
+    return charts
 }
 
 /**
- * Adds the charts in the `charts/` folder of `dir` to `chart`, each after the dependencies in its own `charts/` folder.
- * `parentPath` names the key path that the values of `dir` sit under in `chart`.
+ * Adds the charts in `packed` to `chart`, each after the dependencies in its own `charts/` folder.
+ * `meta` holds the Chart.yaml of their parent, whose values sit under the key path `parentPath` in `chart`.
  */
 function addDependencies(
     chart: LoadedChart,
-    dir: string,
+    packed: PackedChart[],
     meta: ChartMeta,
     parentPath: ValuePath,
     cacheDir: string
 ): void {
-    const chartsDir = join(dir, "charts")
-    if (!existsSync(chartsDir)) return
-    for (const entry of readdirSync(chartsDir, { withFileTypes: true })) {
-        const subDir = entry.isDirectory()
-            ? join(chartsDir, entry.name)
-            : entry.name.endsWith(".tgz")
-              ? unpackedDependency(join(chartsDir, entry.name), cacheDir)
-              : undefined
-        if (subDir === undefined || !existsSync(join(subDir, "Chart.yaml"))) continue
+    for (const { dir: subDir, name: subName } of packed) {
         const subMeta = chartMeta(subDir)
-        const subName = String(subMeta.name ?? entry.name)
         const declared =
             meta.dependencies?.filter((dependency) => dependency.name === subName) ?? []
         for (const declaration of declared.length > 0 ? declared : [{ name: subName }]) {
             const path = [...parentPath, declaration.alias ?? declaration.name]
             const key = path.join(".")
-            addDependencies(chart, subDir, subMeta, path, cacheDir)
+            addDependencies(
+                chart,
+                chartsIn(join(subDir, "charts"), cacheDir),
+                subMeta,
+                path,
+                cacheDir
+            )
             chart.dependencies.push({
                 key,
                 path,
@@ -665,6 +783,293 @@ function addDependencies(
             if (schema !== undefined) chart.schemas.push(schema)
         }
     }
+}
+
+/**
+ * The folder that a `file://` repository of a dependency leads to, relative to the chart that lists it, as `helm dependency build` reads it.
+ * Returns undefined for any other repository.
+ */
+export function localRepository(chartDir: string, repository: unknown): string | undefined {
+    if (typeof repository !== "string" || !repository.startsWith("file://")) return undefined
+    const path = repository.slice("file://".length)
+    return isAbsolute(path) ? normalize(path) : resolve(chartDir, path)
+}
+
+/** The builds of dependencies in flight by folder, so that the releases of one chart that load at once share one build. */
+const builds = new Map<string, Promise<string>>()
+
+/**
+ * Runs `helm dependency build` for a chart whose Chart.yaml lists a dependency that its `charts/` folder lacks, as `helm template` would refuse it.
+ * The build runs in a copy in `cacheDir`.
+ * The folder of the chart stays as it is.
+ * A build gets kept by its inputs: the dependencies in Chart.yaml, the Chart.lock and the files of each `file://` dependency.
+ * Without a Chart.lock, a version range builds again after `RANGE_REFRESH_DURATION_MS` or `forgetFailedPulls`, and keeps the last build where that fails.
+ * A failed build fails again without a retry for `PULL_RETRY_DELAY_MS`, or until `forgetFailedPulls`.
+ */
+export async function buildDependencies(
+    dir: string,
+    cacheDir: string,
+    helmPath: string,
+    log: Log = SILENT,
+    onDownload?: OnDownload
+): Promise<DependencyBuild> {
+    let meta: ChartMeta
+    try {
+        meta = chartMeta(dir)
+    } catch {
+        return {}
+    }
+    const declared = meta.dependencies ?? []
+    const present = chartsIn(join(dir, "charts"), cacheDir).map((each) => each.name)
+    if (declared.every((dependency) => present.includes(dependency.name))) return {}
+    const sources = declared
+        .map((dependency) => localRepository(dir, dependency.repository))
+        .filter((source): source is string => source !== undefined)
+        .filter((source) => existsSync(join(source, "Chart.yaml")))
+    const lockFile = join(dir, "Chart.lock")
+    const lock = existsSync(lockFile) ? readFileSync(lockFile, "utf8") : ""
+    const pinned =
+        lock !== "" ||
+        declared.every(
+            (dependency) =>
+                localRepository(dir, dependency.repository) !== undefined ||
+                EXACT_VERSION.test(String(dependency.version ?? ""))
+        )
+    const buildsDir = join(cacheDir, "charts")
+    const inputs = JSON.stringify([
+        declared,
+        lock,
+        sources.map((source) => [source, treeStamp(source)]),
+        present.sort()
+    ])
+    const target = join(buildsDir, `${BUILD_PREFIX}${hashOf(resolve(dir))}_${hashOf(inputs)}`)
+    const name = `the dependencies of ${meta.name ?? basename(dir)}`
+    const built = existsSync(target)
+    if (built && pinned) {
+        touch(target)
+        return { folder: target, sources }
+    }
+    if (built && statSync(target).mtimeMs >= refreshedSince(buildsDir))
+        return { folder: target, sources }
+    readFailures(buildsDir)
+    const failed = failedPulls.get(target)
+    if (failed !== undefined && Date.now() - failed.at < PULL_RETRY_DELAY_MS)
+        return built
+            ? { folder: target, sources }
+            : {
+                  sources,
+                  failure: {
+                      message: `${failed.message}. Last try at ${clock(failed.at)}. Reload Releases tries again.`,
+                      retryAt: failed.at + PULL_RETRY_DELAY_MS,
+                      helmMissing: false
+                  }
+              }
+    let build = builds.get(target)
+    if (build === undefined) {
+        build = loggedDownload(
+            name,
+            "their repositories",
+            target,
+            () => runDependencyBuild(dir, declared, name, target, helmPath),
+            log,
+            (download) =>
+                onDownload?.(`${meta.name ?? basename(dir)} dependencies`, download, false)
+        ).finally(() => builds.delete(target))
+        builds.set(target, build)
+    }
+    try {
+        await build
+        return { folder: target, sources }
+    } catch (error) {
+        if (built) return { folder: target, sources }
+        return {
+            sources,
+            failure: {
+                message: (error as Error).message,
+                // A lock or a full disk on this machine says nothing about the repositories, so the next read of the releases tries again.
+                retryAt: error instanceof DownloadError ? Date.now() + PULL_RETRY_DELAY_MS : 0,
+                helmMissing: error instanceof HelmNotFoundError
+            }
+        }
+    }
+}
+
+/** The time from which a build with a version range counts as current. */
+function refreshedSince(buildsDir: string): number {
+    return Math.max(Date.now() - RANGE_REFRESH_DURATION_MS, forgotten.get(buildsDir) ?? 0)
+}
+
+function hashOf(text: string): string {
+    return createHash("sha256").update(text).digest("hex").slice(0, 16)
+}
+
+/** Marks a build as read for `dropUnreadBuilds`, which goes by the modification time. Another window may have deleted it meanwhile. */
+function touch(folder: string): void {
+    const now = new Date()
+    try {
+        utimesSync(folder, now, now)
+    } catch {
+        return
+    }
+}
+
+/**
+ * Builds the dependencies of the chart in `dir` into `target` with `helm dependency build`.
+ * The build runs in a copy of the Chart.yaml and the Chart.lock, which keeps the digest of the lock valid.
+ * Each `file://` dependency gets copied to the place that its path names relative to the copy, so that a path such as `../common` leads to it.
+ * Where helm's repositories file lists each repository of the dependencies, the build refreshes the index of those alone.
+ * A full refresh would download the index of every repository that helm lists and fail on one out of reach.
+ */
+async function runDependencyBuild(
+    dir: string,
+    declared: DeclaredDependency[],
+    name: string,
+    target: string,
+    helmPath: string
+): Promise<string> {
+    const partial = partialPath(target)
+    await dropStalePartials(dirname(target))
+    await dropUnreadBuilds(dirname(target))
+    await removeTree(partial)
+    const repositories = declared
+        .map((dependency) => dependency.repository)
+        .filter((repository): repository is string => typeof repository === "string")
+    const relativeSources = repositories
+        .filter((repository) => repository.startsWith("file://"))
+        .map((repository) => repository.slice("file://".length))
+        .filter((path) => !isAbsolute(path))
+    const ups = Math.max(0, ...relativeSources.map(leadingUps))
+    const absolute = resolve(dir)
+    const copy = join(
+        partial,
+        ...relative(parsePath(absolute).root, absolute)
+            .split(sep)
+            .slice(-(ups + 1))
+    )
+    const http = repositories.filter((repository) => /^https?:\/\//.test(repository))
+    // Helm checks that a dependency without a repository sits in charts/ and leaves it there.
+    const unsourced = declared
+        .filter(
+            (dependency) =>
+                typeof dependency.repository !== "string" || dependency.repository === ""
+        )
+        .map((dependency) => dependency.name)
+        .filter((each): each is string => typeof each === "string")
+    try {
+        await mkdir(copy, { recursive: true })
+        for (const file of ["Chart.yaml", "Chart.lock"])
+            if (existsSync(join(dir, file))) await copyFile(join(dir, file), join(copy, file))
+        for (const path of relativeSources)
+            await copyLocalDependency(resolve(dir, path), resolve(copy, path), partial)
+        for (const vendored of unsourced)
+            if (existsSync(join(dir, "charts", vendored)))
+                await cp(join(dir, "charts", vendored), join(copy, "charts", vendored), {
+                    recursive: true,
+                    dereference: true
+                })
+        const entries = await Promise.all(http.map((url) => repositoryEntry(url, helmPath)))
+        const args = ["dependency", "build", copy]
+        if (entries.every((entry): entry is RepositoryEntry => entry !== undefined)) {
+            const named = repositories
+                .filter((repository) => /^(@|alias:)/.test(repository))
+                .map((repository) => repository.replace(/^(@|alias:)/, ""))
+            for (const each of new Set([...entries.map((entry) => entry.name), ...named]))
+                await refreshIndex(each, helmPath)
+            args.push("--skip-refresh")
+        }
+        await run(helmPath, args, { timeout: BUILD_TIMEOUT_MS })
+    } catch (error) {
+        await removeTree(partial)
+        if (error instanceof HelmNotFoundError) throw error
+        if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
+        if (!("stdout" in (error as object)) && !("killed" in (error as object))) throw error
+        const reason = await buildFailure(error, http, repositories, helmPath)
+        throw new DownloadError(`${name} did not download: ${reason.replaceAll(copy, dir)}`)
+    }
+    const charts = join(copy, "charts")
+    await mkdir(charts, { recursive: true })
+    for (const vendored of unsourced) await removeTree(join(charts, vendored))
+    await moveIntoPlace(charts, target)
+    await removeTree(partial)
+    return target
+}
+
+/** Counts the `..` steps that a relative path takes out of its folder, such as 2 for `../../libs/common`. */
+function leadingUps(path: string): number {
+    const parts = normalize(path).split(/[\\/]/)
+    let count = 0
+    while (parts[count] === "..") count++
+    return count
+}
+
+/**
+ * Copies the chart that a `file://` dependency leads to into the copy of its parent, at `mirror`.
+ * A folder without a Chart.yaml stays out, since a path such as `../..` would copy a whole checkout. Helm then names the missing chart.
+ */
+async function copyLocalDependency(source: string, mirror: string, partial: string): Promise<void> {
+    if (!existsSync(join(source, "Chart.yaml")) || !isInside(mirror, partial)) return
+    await cp(source, mirror, {
+        recursive: true,
+        dereference: true,
+        filter: (from) => basename(from) !== ".git"
+    })
+}
+
+/** Deletes each build of dependencies in `buildsDir` that no window read for `BUILD_UNREAD_LIFETIME_MS`. */
+async function dropUnreadBuilds(buildsDir: string, now = Date.now()): Promise<void> {
+    let names: string[]
+    try {
+        names = await readdir(buildsDir)
+    } catch {
+        return
+    }
+    for (const each of names) {
+        if (!each.startsWith(BUILD_PREFIX) || each.endsWith(".partial")) continue
+        const path = join(buildsDir, each)
+        try {
+            if ((await stat(path)).mtimeMs < now - BUILD_UNREAD_LIFETIME_MS) await removeTree(path)
+        } catch {
+            continue
+        }
+    }
+}
+
+/**
+ * Tells why `helm dependency build` failed, in terms that the user can act on.
+ * A repository that refuses the index names the 401 on stdout, while stderr names a missing index file in helm's cache.
+ */
+async function buildFailure(
+    error: unknown,
+    http: string[],
+    repositories: string[],
+    helmPath: string
+): Promise<string> {
+    const {
+        stdout = "",
+        stderr = "",
+        killed
+    } = error as {
+        stdout?: string
+        stderr?: string
+        killed?: boolean
+    }
+    if (killed === true) return `no answer within ${BUILD_TIMEOUT_MS / 1000} s`
+    const output = `${stdout}\n${stderr}`
+    if (REFUSED.test(output)) {
+        const url = http.find((each) => output.includes(withoutTrailingSlash(each)))
+        if (url !== undefined)
+            return refusedReason(url, false, "", await repositoryEntry(url, helmPath))
+        const registry = repositories
+            .filter((each) => each.startsWith("oci://"))
+            .map((each) => each.slice("oci://".length).replace(/\/$/, ""))
+            .find((each) => output.includes(each.split("/")[0] ?? each))
+        if (registry !== undefined) return refusedReason(registry, true, registry, undefined)
+        return "a repository refused the download"
+    }
+    const index = /[\\/]([^\\/\s]+)-index\.yaml: no such file/.exec(stderr)?.[1]
+    if (index !== undefined && !index.startsWith("helm-manager-"))
+        return `helm keeps no index of the repository "${index}" that it lists. To download it, run "helm repo update ${index}", or remove the entry with "helm repo remove ${index}"`
+    return helmMessage(stdout, stderr) ?? firstLine(error)
 }
 
 function defaultsLayer(dir: string, label: string, kind: "chart" | "subchart"): Layer {

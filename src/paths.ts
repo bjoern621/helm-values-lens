@@ -1,4 +1,5 @@
-import { posix, win32 } from "node:path"
+import { readdirSync, realpathSync, statSync } from "node:fs"
+import { join, posix, win32 } from "node:path"
 
 /**
  * True if `a` and `b` name the same file. False where either is undefined.
@@ -20,4 +21,33 @@ export function isInside(child: string, dir: string, platform: string = process.
     const fold = (each: string) => (platform === "win32" ? each.toLowerCase() : each)
     const rel = path.relative(fold(dir), fold(child))
     return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)
+}
+
+/** Lists each file under `dir` with its size and modification time, following links into folders once. */
+export function treeStamp(dir: string): string[] {
+    const stamps: string[] = []
+    const visited = new Set<string>()
+    const walk = (folder: string, prefix: string) => {
+        let real: string
+        try {
+            real = realpathSync(folder)
+        } catch {
+            return
+        }
+        if (visited.has(real)) return
+        visited.add(real)
+        for (const name of readdirSync(folder).sort()) {
+            const path = join(folder, name)
+            let stat
+            try {
+                stat = statSync(path)
+            } catch {
+                continue
+            }
+            if (stat.isDirectory()) walk(path, `${prefix}${name}/`)
+            else stamps.push(`${prefix}${name}:${stat.size}:${stat.mtimeMs}`)
+        }
+    }
+    walk(dir, "")
+    return stamps
 }

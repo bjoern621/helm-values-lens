@@ -9,7 +9,7 @@ import {
     readApplications,
     type ReleaseSpec
 } from "./argo"
-import { chartDir, loadChart, type OnDownload } from "./chart"
+import { buildDependencies, chartDir, loadChart, localRepository, type OnDownload } from "./chart"
 import type { LoadedChart } from "./chart"
 import { HelmNotFoundError } from "./helmBinary"
 import { placeReleases, releaseTitle } from "./hints"
@@ -253,16 +253,6 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
                     : []
         )
     }
-}
-
-/**
- * The folder that a `file://` repository of a dependency leads to, relative to the chart that lists it, as `helm dependency build` reads it.
- * Returns undefined for any other repository.
- */
-export function localRepository(chartDir: string, repository: unknown): string | undefined {
-    if (typeof repository !== "string" || !repository.startsWith("file://")) return undefined
-    const path = repository.slice("file://".length)
-    return isAbsolute(path) ? normalize(path) : resolve(chartDir, path)
 }
 
 /** Whether a template of the chart or of one of its dependencies holds an Argo CD Application. */
@@ -659,6 +649,8 @@ function publishes(
 /**
  * Loads the chart of a release and merges its layers. `charts` keeps each chart that got loaded, by folder.
  * A chart that does not download fails the release: a chart of the same name in the workspace may hold other templates.
+ * A chart whose dependencies did not build loads without them and names the failure among the problems of the release.
+ * Without helm, the problem stays out, since the message on missing helm names it once per path.
  */
 export async function loadRelease(
     spec: ReleaseSpec,
@@ -671,16 +663,22 @@ export async function loadRelease(
 ): Promise<Release> {
     const dir = await chartDir(spec.chart, join(cacheDir, "charts"), helmPath, log, onDownload)
     let chart = charts.get(dir)
+    if (chart?.dependencyFailure !== undefined && Date.now() >= chart.dependencyFailure.retryAt)
+        chart = undefined
     if (chart === undefined) {
+        const build = await buildDependencies(dir, cacheDir, helmPath, log, onDownload)
         const started = Date.now()
-        chart = loadChart(dir, cacheDir)
-        charts.set(dir, chart)
+        chart = loadChart(dir, cacheDir, build)
+        // Installing helm or fixing the setting has to build at once.
+        if (build.failure?.helmMissing !== true) charts.set(dir, chart)
         log.debug(
             `Read the chart ${chart.name} ${chart.version} from ${dir} in ${durationSince(started)}`
         )
     }
     const release = buildRelease(spec, chart, readText)
     release.problems.unshift(...(spec.problems ?? []))
+    const failure = chart.dependencyFailure
+    if (failure !== undefined && !failure.helmMissing) release.problems.push(failure.message)
     return release
 }
 
@@ -789,6 +787,7 @@ export async function discover(
             return []
         }
         discovery.releases.push(release)
+        if (release.chart.dependencyFailure?.helmMissing === true) discovery.helmMissing = true
         if (depth >= MAX_APPLICATION_DEPTH) return []
         const dir = release.chart.dir
         if (!rendersApps.has(dir)) rendersApps.set(dir, rendersApplications(release.chart))

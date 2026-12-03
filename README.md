@@ -93,9 +93,6 @@ helm repo add example https://charts.example.com --username <user>
 
 # OCI registry
 helm registry login registry.example.com --username <user>
-
-# Chart in the workspace with dependencies in its Chart.yaml
-helm dependency build charts/web
 ```
 
 The [reference](docs/reference.md#give-helm-access-to-your-charts) shows tokens, cloud registries and your own certificate authority.

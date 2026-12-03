@@ -76,9 +76,17 @@ export class Indexer implements vscode.Disposable {
         this.requestReindex(true)
     }
 
-    /** Drops each chart that holds `fsPath`, such as one whose `values.schema.json` got saved, so that the next discovery reads it again. */
+    /**
+     * Drops each chart that holds `fsPath`, such as one whose `values.schema.json` got saved, so that the next discovery reads it again.
+     * A chart whose `file://` dependency holds `fsPath` gets dropped as well, so that its dependencies build again.
+     */
     forgetChartsHolding(fsPath: string): boolean {
-        const held = chartsHolding(fsPath, this.charts.keys())
+        const held = [...this.charts]
+            .filter(
+                ([dir, chart]) =>
+                    chartsHolding(fsPath, [dir, ...(chart.dependencySources ?? [])]).length > 0
+            )
+            .map(([dir]) => dir)
         for (const dir of held) this.charts.delete(dir)
         return held.length > 0
     }

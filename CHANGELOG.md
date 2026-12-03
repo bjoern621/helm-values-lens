@@ -29,6 +29,10 @@
 - A plain `0X1F`, `0B101` or `0O12` in a values file or a manifest reads as a number, as helm and Argo CD read it (read text).
 - A Helmfile release with `version: 1.10` asks for chart version `1.10`, as Helmfile reads it (asked for `1.1`).
   A name, a namespace or another text field keeps a plain number as written as well.
+- A chart of the workspace whose `charts/` folder lacks the dependencies that its `Chart.yaml` lists renders with them (stopped with `found in Chart.yaml, but missing in charts/ directory` until you ran `helm dependency build`).
+  The hints show the defaults of those dependencies.
+  The extension runs the build on a copy in its storage and leaves the workspace as it was.
+  A refused download names the command that gives helm credentials, as a chart download does.
 
 ## v1.16.0 (2026-12-03)
 
