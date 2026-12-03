@@ -9,6 +9,7 @@ import {
     type ReleaseSpec
 } from "../argo"
 import { sha256 } from "../hash"
+import { isKustomizationFile } from "../kustomization"
 import { GIT_REPOSITORY_REF_FIELDS, type GitRevision, gitRepositoryRefProblem } from "../revision"
 import type { KeySite } from "../yamlPaths"
 import type { SourceContext, SourceReader } from "./types"
@@ -38,8 +39,6 @@ import {
 /** Helm caps a release name at 53 characters. Flux shortens a longer default name with a hash. */
 const MAX_RELEASE_NAME_LENGTH = 53
 const RELEASE_NAME_HASH_LENGTH = 12
-
-const KUSTOMIZATION_NAMES = new Set(["kustomization.yaml", "kustomization.yml", "Kustomization"])
 
 /**
  * Finds the Flux HelmReleases in a YAML text and the layers that Flux hands Helm, in the order of
@@ -376,8 +375,7 @@ function generatedValues(
 ): ReferencedValues | undefined {
     const generator = kind === "ConfigMap" ? "configMapGenerator" : "secretGenerator"
     for (const file of context.files) {
-        if (!KUSTOMIZATION_NAMES.has(basename(file.fsPath)) || !file.text.includes(generator))
-            continue
+        if (!isKustomizationFile(file.fsPath) || !file.text.includes(generator)) continue
         for (const root of mapDocuments(file.text, "goYamlV2").roots) {
             for (const entry of mapsAt(root, generator) ?? []) {
                 if (stringAt(entry, "name") !== name) continue

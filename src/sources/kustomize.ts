@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, normalize } from "node:path"
+import { dirname, isAbsolute, join, normalize } from "node:path"
 import { isMap, isScalar, isSeq, type Node, type YAMLMap } from "../yaml"
 import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
+import { isKustomizationFile } from "../kustomization"
 import type { SourceReader } from "./types"
 import {
     addNote,
@@ -16,8 +17,6 @@ import {
     stringAt,
     withoutOciScheme
 } from "./yamlNodes"
-
-const KUSTOMIZATION_NAMES = new Set(["kustomization.yaml", "kustomization.yml", "Kustomization"])
 
 /** Kustomize's `HelmDefaultHome`. */
 const DEFAULT_CHART_HOME = "charts"
@@ -45,8 +44,7 @@ const HELM_TEMPLATE_NAME = "release-name"
  *   As a layer, the null deletes that default.
  */
 export const readKustomizeHelmCharts: SourceReader = (file, context) => {
-    if (!KUSTOMIZATION_NAMES.has(basename(file.fsPath)) || !file.text.includes("helmCharts"))
-        return []
+    if (!isKustomizationFile(file.fsPath) || !file.text.includes("helmCharts")) return []
     const dir = dirname(file.fsPath)
     logBrokenDocuments(
         context.logs,

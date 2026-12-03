@@ -12,6 +12,7 @@ import {
 } from "./yaml"
 import { collectSites, type KeySite, type Offset, pathKey, type Position } from "./yamlPaths"
 import type { CheckoutHead } from "./gitHead"
+import { KUSTOMIZATION_NAMES } from "./kustomization"
 import { type GitRevision, revisionProblem } from "./revision"
 import type { SourceNote } from "./sources/types"
 import { addNote, blockOffset, mapAt, scalarAt, stringAt } from "./sources/yamlNodes"
@@ -224,8 +225,6 @@ export interface HelmSource {
 
 /** The fields that set the type of a source, which Argo CD reads before it looks into the folder. */
 const SOURCE_TYPE_FIELDS = ["helm", "kustomize", "directory", "plugin", "chart"]
-
-const KUSTOMIZATION_NAMES = ["kustomization.yaml", "kustomization.yml", "Kustomization"]
 
 /**
  * Tells whether Argo CD renders a source without a type field with Helm: where its folder holds a `Chart.yaml` and no kustomization.
