@@ -51,11 +51,13 @@ describe("runProgram", () => {
         const error = await runProgram(
             NODE,
             script("process.stdout.write(String(process.pid)); setInterval(() => {}, 1000)"),
-            { timeoutMs: 300 }
+            { timeoutMs: 1000 }
         ).catch((error: unknown) => error)
         expect(error).toBeInstanceOf(ProgramTimeoutError)
-        expect((error as ProgramTimeoutError).message).toBe("no answer within 0.3 s")
-        expect(running(Number((error as ProgramTimeoutError).stdout))).toBe(false)
+        expect((error as ProgramTimeoutError).message).toBe("no answer within 1 s")
+        const pid = (error as ProgramTimeoutError).stdout
+        expect(pid).toMatch(/^\d+$/)
+        expect(running(Number(pid))).toBe(false)
     })
 
     it("tells a program that does not exist", async () => {
