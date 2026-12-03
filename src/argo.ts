@@ -188,8 +188,27 @@ export function readApplications(
                 ...(release.problems.length > 0 ? { problems: release.problems } : {})
             })
         }
+        for (const source of sources) {
+            const failure = untypedFetchFailure(source, checkoutOf)
+            if (failure !== undefined)
+                addNote(notes, fsPath, source.get("repoURL", true) as Node | undefined, at, failure)
+        }
     }
     return releases
+}
+
+/**
+ * The failed clone or fetch of a source without a type field, whose folder alone would tell whether Argo CD renders it with Helm.
+ * Undefined for a source with a type field or a folder to look into.
+ */
+function untypedFetchFailure(source: YAMLMap, checkoutOf: CheckoutOf): string | undefined {
+    if (checkoutOf.fetchFailure === undefined) return undefined
+    if (SOURCE_TYPE_FIELDS.some((field) => source.has(field))) return undefined
+    if (scalarAt(source, "path") === undefined) return undefined
+    const repoURL = String(scalarAt(source, "repoURL") ?? "")
+    const revision = argoRevision(source)
+    if (checkoutOf(repoURL, revision) !== undefined) return undefined
+    return checkoutOf.fetchFailure(repoURL, revision)
 }
 
 /** A source of an Application that hands Helm a chart. */

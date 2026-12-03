@@ -419,4 +419,102 @@ spec:
             expect.stringMatching(/did not clone: .*Reload Releases tries again\.$/)
         ])
     })
+
+    it("puts the failed clone on the repoURL of a source without a type field", async () => {
+        const missing = `file://${join(root, "missing.git")}`
+        writeFileSync(
+            join(root, "workspace", "apps", "web.yaml"),
+            `apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+spec:
+  source:
+    repoURL: ${missing}
+    path: chart
+    targetRevision: main
+`
+        )
+        const discovery = await run(new GitCache(join(root, "git")))
+        expect(discovery.releases).toEqual([])
+        expect(discovery.notes).toEqual([
+            expect.objectContaining({
+                start: { line: 6, column: 13 },
+                message: expect.stringMatching(/did not clone: .*Reload Releases tries again\.$/)
+            })
+        ])
+    })
+
+    it("reads the chart of a Flux GitRepository at its spec.ref", async () => {
+        writeFileSync(
+            join(root, "workspace", "apps", "web.yaml"),
+            `apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: web
+  namespace: flux-system
+spec:
+  url: ${url}
+  ref:
+    tag: v1.0.0
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: web
+  namespace: flux-system
+spec:
+  chart:
+    spec:
+      chart: ./chart
+      sourceRef:
+        kind: GitRepository
+        name: web
+`
+        )
+        const gitCache = new GitCache(join(root, "git"))
+        const discovery = await run(gitCache)
+        expect(discovery.failures).toEqual([])
+        expect(
+            discovery.releases.map((release) => gitCache.commitOf(release.chart.dir)?.commit)
+        ).toEqual([v1])
+    })
+
+    it("lists the folders of a git generator at its revision and renders each at the targetRevision of the template", async () => {
+        writeFileSync(
+            join(root, "workspace", "apps", "web.yaml"),
+            `apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: web
+spec:
+  generators:
+    - git:
+        repoURL: ${url}
+        revision: v1.0.0
+        directories:
+          - path: "*"
+  template:
+    metadata:
+      name: "{{path.basename}}"
+    spec:
+      source:
+        repoURL: ${url}
+        path: "{{path}}"
+        targetRevision: next
+        helm:
+          valueFiles:
+            - values.yaml
+`
+        )
+        const gitCache = new GitCache(join(root, "git"))
+        const discovery = await run(gitCache)
+        expect(discovery.failures).toEqual([])
+        expect(
+            discovery.releases.map((release) => [
+                release.spec.name,
+                gitCache.commitOf(release.chart.dir)?.commit
+            ])
+        ).toEqual([["chart", next]])
+    })
 })
