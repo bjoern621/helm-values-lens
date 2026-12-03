@@ -7,6 +7,8 @@
 - On Windows, a chart download moves into the cache while a virus scanner or the search indexer holds a file of it open (failed with `EPERM: operation not permitted, rename`).
 - A chart download that cannot move into the cache downloads again on the next read of the releases (blocked the chart for an hour, as a failed download does).
 - Two windows of VS Code that download the same chart at once keep their downloads apart (could remove or move each other's half download).
+- A chart of the workspace that another chart lists under `dependencies`, by name or by a `file://` path, gets no release with its own defaults (showed one whose render failed where its schema asks the parent for values).
+  A release with the defaults of a chart that nothing deploys logs a failed render at the info level (logged a warning).
 
 ## v1.16.0 (2026-12-03)
 

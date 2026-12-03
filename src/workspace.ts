@@ -31,6 +31,7 @@ import {
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
+import { goYamlV2 } from "./yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./sources/types"
 
 /** The files that may describe a release: YAML, Helmfile templates and a kustomization without extension. */
@@ -55,6 +56,8 @@ export interface WorkspaceChart {
     environmentFiles: string[]
     /** The `home` and `sources` of its Chart.yaml, which name the project that publishes it. */
     projectURLs: string[]
+    /** The charts that its Chart.yaml lists under `dependencies`, each with the folder that a `file://` repository leads to. */
+    dependencies: { name: string; dir: string | undefined }[]
 }
 
 /** What one walk over the workspace found. */
@@ -212,9 +215,10 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
         type?: string
         home?: unknown
         sources?: unknown
+        dependencies?: unknown
     } = {}
     try {
-        meta = (parseDocument(readFileSync(join(dir, "Chart.yaml"), "utf8")).toJSON() ??
+        meta = (parseDocument(readFileSync(join(dir, "Chart.yaml"), "utf8"), goYamlV2).toJSON() ??
             {}) as typeof meta
     } catch {
         // A broken Chart.yaml still marks a chart folder.
@@ -230,8 +234,24 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
             .map((name) => join(dir, name)),
         projectURLs: [meta.home, ...(Array.isArray(meta.sources) ? meta.sources : [])].filter(
             (url): url is string => typeof url === "string"
+        ),
+        dependencies: (Array.isArray(meta.dependencies) ? meta.dependencies : []).flatMap(
+            (entry: { name?: unknown; repository?: unknown } | null) =>
+                typeof entry?.name === "string"
+                    ? [{ name: entry.name, dir: localRepository(dir, entry.repository) }]
+                    : []
         )
     }
+}
+
+/**
+ * The folder that a `file://` repository of a dependency leads to, relative to the chart that lists it, as `helm dependency build` reads it.
+ * Returns undefined for any other repository.
+ */
+export function localRepository(chartDir: string, repository: unknown): string | undefined {
+    if (typeof repository !== "string" || !repository.startsWith("file://")) return undefined
+    const path = repository.slice("file://".length)
+    return isAbsolute(path) ? normalize(path) : resolve(chartDir, path)
 }
 
 /** Whether a template of the chart or of one of its dependencies holds an Argo CD Application. */
@@ -434,29 +454,53 @@ function configuredReleases(
     })
 }
 
-/** One release with the defaults of each chart that no other release uses, and one per environment file beside its `values.yaml`. */
+/** Names the origin of a release that holds the defaults of a chart that nothing deploys. */
+const CHART_DEFAULTS = "Chart defaults"
+
+/** Whether discovery guessed the release from the defaults of a chart that nothing deploys. */
+export function isChartDefaults(spec: ReleaseSpec): boolean {
+    return spec.origin === CHART_DEFAULTS
+}
+
+/**
+ * One release with the defaults of each chart that no other release uses, and one per environment file beside its `values.yaml`.
+ * A chart that another chart of the workspace lists as a dependency, by name or by a `file://` folder, gets none.
+ * Its parent sets its values, and its own defaults may leave out what its schema asks for.
+ */
 function chartReleases(
     index: WorkspaceIndex,
     specs: readonly ReleaseSpec[],
     loadedDirs: readonly string[] = []
 ): ReleaseSpec[] {
-    const usedDirs = new Set([
+    const dependencies = index.charts.flatMap((chart) => chart.dependencies)
+    const usedDirs = [
         ...specs.flatMap((spec) =>
             spec.chart.kind === "directory" ? [resolve(spec.chart.dir)] : []
         ),
-        ...loadedDirs.map((dir) => resolve(dir))
+        ...loadedDirs.map((dir) => resolve(dir)),
+        ...dependencies.flatMap((dependency) =>
+            dependency.dir === undefined ? [] : [resolve(dependency.dir)]
+        )
+    ]
+    const usedNames = new Set([
+        ...specs.flatMap((spec) => (spec.chart.kind === "repository" ? [spec.chart.chart] : [])),
+        ...dependencies.flatMap((dependency) =>
+            dependency.dir === undefined ? [dependency.name] : []
+        )
     ])
-    const usedNames = new Set(
-        specs.flatMap((spec) => (spec.chart.kind === "repository" ? [spec.chart.chart] : []))
-    )
     const releases: ReleaseSpec[] = []
     for (const chart of index.charts) {
-        if (chart.library || usedDirs.has(resolve(chart.dir)) || usedNames.has(chart.name)) continue
+        if (
+            chart.library ||
+            usedDirs.some((dir) => sameFile(dir, resolve(chart.dir))) ||
+            usedNames.has(chart.name)
+        )
+            continue
         const chartFile = join(chart.dir, "Chart.yaml")
         releases.push({
             id: `${chartFile}:defaults`,
             name: chart.name,
-            origin: "Chart defaults",
+            origin: CHART_DEFAULTS,
             appFile: chartFile,
             appLine: nameLine(chartFile),
             releaseName: chart.name,

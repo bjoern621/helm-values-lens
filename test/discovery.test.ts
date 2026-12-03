@@ -105,6 +105,39 @@ describe("findReleases", () => {
         expect(names.filter((name) => name === "platform")).toHaveLength(2)
         expect(names).not.toContain("platform (production)")
     })
+
+    it("guesses no release for a chart that another chart of the workspace lists as a dependency", () => {
+        const dir = mkdtempSync(join(tmpdir(), "dependency-defaults-"))
+        const chart = (folder: string, text: string) => {
+            mkdirSync(join(dir, folder), { recursive: true })
+            writeFileSync(join(dir, folder, "Chart.yaml"), text)
+        }
+        try {
+            chart(
+                "web",
+                [
+                    "apiVersion: v2",
+                    "name: web",
+                    "version: 1.0.0",
+                    "dependencies:",
+                    "  - name: cache",
+                    "    version: 1.0.0",
+                    "    repository: oci://registry.example.com/charts",
+                    "  - name: shared",
+                    "    version: 1.0.0",
+                    "    repository: file://../libs/common",
+                    ""
+                ].join("\n")
+            )
+            chart("cache", "apiVersion: v2\nname: cache\nversion: 1.0.0\n")
+            chart("libs/common", "apiVersion: v2\nname: common\nversion: 1.0.0\n")
+            chart("api", "apiVersion: v2\nname: api\nversion: 1.0.0\n")
+            const names = findReleases([dir]).map((spec) => spec.name)
+            expect(names.sort()).toEqual(["api", "web"])
+        } finally {
+            rmSync(dir, { recursive: true, force: true })
+        }
+    })
 })
 
 describe.skipIf(!hasHelm)("discover", () => {

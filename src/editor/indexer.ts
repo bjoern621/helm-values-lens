@@ -9,7 +9,13 @@ import { forgetDiskTexts, readFromDisk, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import { countOf, firstLine } from "../text"
-import { discover, inBatches, indexWorkspaceInBackground, type WorkspaceIndex } from "../workspace"
+import {
+    discover,
+    inBatches,
+    indexWorkspaceInBackground,
+    isChartDefaults,
+    type WorkspaceIndex
+} from "../workspace"
 import {
     CHANGE_MESSAGE_DURATION_MS,
     HELM_INSTALL_URL,
@@ -123,7 +129,9 @@ export class Indexer implements vscode.Disposable {
         } catch (error) {
             if (error instanceof HelmNotFoundError) this.warnHelmMissing(helmPath)
             this.state.storeRenderError(id, (error as Error).message)
-            this.output.warn(`${title}: helm template failed: ${firstLine(error)}`)
+            // A chart that nothing deploys may need values from a parent to render.
+            const log = isChartDefaults(release.spec) ? this.output.info : this.output.warn
+            log.call(this.output, `${title}: helm template failed: ${firstLine(error)}`)
             if (announce)
                 void vscode.window.showErrorMessage(`helm template ${title}: ${firstLine(error)}`)
         }
