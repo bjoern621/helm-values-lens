@@ -1484,6 +1484,23 @@ describe("readKustomizeHelmCharts", () => {
         ])
     })
 
+    it("reads the chart fields that << merges into an entry", () => {
+        const text = [
+            "helmCharts:",
+            "  - &web",
+            "    name: web",
+            "    repo: https://charts.example.com",
+            "    releaseName: web",
+            "  - <<: *web",
+            "    releaseName: api",
+            ""
+        ].join("\n")
+        const fsPath = join(FIXTURES, "kustomize", "nameless", "kustomization.yaml")
+        const [web, api] = readText(readKustomizeHelmCharts, fsPath, text)
+        expect(api).toMatchObject({ name: "api", releaseName: "api" })
+        expect(api!.chart).toEqual(web!.chart)
+    })
+
     it("keeps silent about an empty helmCharts", () => {
         const notes: SourceNote[] = []
         const fsPath = join(FIXTURES, "kustomize", "nameless", "kustomization.yaml")

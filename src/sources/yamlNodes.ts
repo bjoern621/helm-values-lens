@@ -170,8 +170,11 @@ function resolvedSeq(seq: YAMLSeq, root: YAMLMap, open: Set<Node>): YAMLSeq {
     return result
 }
 
+/** True for a `<<` key, which a dialect of YAML 1.1 reads as the symbol `<<`. */
 function isMergePair(pair: Pair): boolean {
-    return isScalar(pair.key) && pair.key.value === "<<"
+    if (!isScalar(pair.key)) return false
+    const key = pair.key.value
+    return key === "<<" || (typeof key === "symbol" && key.description === "<<")
 }
 
 function keyOf(pair: Pair): unknown {
