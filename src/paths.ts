@@ -35,6 +35,29 @@ export function isInside(child: string, dir: string, platform: string = process.
 }
 
 /**
+ * Names each file by its path from the deepest folder that holds them all, with `/` between folders.
+ * `/repos/eu/helmfile.yaml` and `/repos/us/helmfile.yaml` become `eu/helmfile.yaml` and `us/helmfile.yaml`.
+ */
+export function fromSharedFolder(
+    files: readonly string[],
+    platform: string = process.platform
+): string[] {
+    if (files.length === 0) return []
+    const path = platform === "win32" ? win32 : posix
+    const folders = files.map((file) => path.dirname(file).split(path.sep))
+    const fold = (part: string) => (platform === "win32" ? part.toLowerCase() : part)
+    let shared = 0
+    while (
+        folders.every(
+            (parts) => shared < parts.length && fold(parts[shared]!) === fold(folders[0]![shared]!)
+        )
+    )
+        shared++
+    const base = (folders[0] ?? []).slice(0, shared).join(path.sep) || path.sep
+    return files.map((file) => path.relative(base, file).split(path.sep).join("/"))
+}
+
+/**
  * Lists each file under `dir` with its size and modification time, following links into folders once.
  * The list follows the order of the names, whatever order the reads of one folder finish in.
  */

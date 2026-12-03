@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import { workspacePath } from "./folders"
 import { templatePrefix } from "../hints"
 import {
     originPlace,
@@ -74,7 +75,7 @@ function documentLinks(state: LensState, document: vscode.TextDocument): vscode.
     const specs = state.releases.map((release) => release.spec)
     return valueFileLinks(document.uri.fsPath, document.getText(), specs).map((link) => {
         const documentLink = new vscode.DocumentLink(rangeOf(link), vscode.Uri.file(link.target))
-        documentLink.tooltip = `Open ${vscode.workspace.asRelativePath(link.target)}`
+        documentLink.tooltip = `Open ${workspacePath(link.target)}`
         return documentLink
     })
 }

@@ -1,4 +1,3 @@
-import { relative } from "node:path"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
 import { cacheFolders } from "../diskCache"
@@ -25,7 +24,7 @@ import {
     REINDEX_DELAY_MS,
     RENDER_DELAY_MS
 } from "./config"
-import { firstRoot, roots, where } from "./folders"
+import { roots, where, workspacePath } from "./folders"
 import type { LensState } from "./state"
 import { chartsHolding } from "./refresh"
 import { sameFile } from "../paths"
@@ -210,7 +209,7 @@ export class Indexer implements vscode.Disposable {
                 ...discovery.rendered.keys(),
                 ...discovery.renderErrors.keys()
             ])
-            this.logSummary(firstRoot(), discovery.renderErrors)
+            this.logSummary(discovery.renderErrors)
             this.state.notify()
             if (render && settings.renderOnSave) this.scheduleRender()
         } catch (error) {
@@ -326,13 +325,13 @@ export class Indexer implements vscode.Disposable {
      * Writes the releases that did not load, the renders of the discovery that failed and the notes and logs of the readers to the output channel, once per change of the result.
      * `renderErrors` holds the failed renders of the charts that render Applications, which `renderAll` skips.
      */
-    private logSummary(root: string, renderErrors: ReadonlyMap<string, string>): void {
+    private logSummary(renderErrors: ReadonlyMap<string, string>): void {
         const { releases, failures, notes, logs } = this.state
         const head = `${countOf(releases.length, "release")} loaded, ${failures.length} not loaded`
         const lines = [
             ...failures.map(
                 ({ spec, reason, details }) =>
-                    `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${indented(reason, details)}`
+                    `Not loaded: ${releaseTitle(spec)} (${where(spec)}): ${indented(reason, details)}`
             ),
             ...[...renderErrors].flatMap(([id, error]) => {
                 const spec = this.state.byId(id)?.spec
@@ -340,7 +339,7 @@ export class Indexer implements vscode.Disposable {
             }),
             ...[...notes, ...logs].map(
                 ({ fsPath, start, message }) =>
-                    `${message} (${relative(root, fsPath)}:${start.line + 1})`
+                    `${message} (${workspacePath(fsPath)}:${start.line + 1})`
             )
         ]
         const summary = [head, ...lines].join("\n")

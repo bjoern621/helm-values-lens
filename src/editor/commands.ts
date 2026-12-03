@@ -5,7 +5,7 @@ import { releaseTitle } from "../hints"
 import type { Release } from "../release"
 import { pathForSetting } from "../settingPaths"
 import { addConfiguredRelease, ALL_RELEASES, settingBases } from "./config"
-import { firstRoot, roots, where } from "./folders"
+import { roots, where, workspaceFolderPath, workspacePath } from "./folders"
 import type { Indexer } from "./indexer"
 import type { LensState } from "./state"
 import type { VirtualDocs } from "./virtualDocs"
@@ -55,11 +55,11 @@ export function registerCommands(
 type ReleaseItem = vscode.QuickPickItem & { id: string }
 
 /** The quick pick entry of a release, which every release picker shows. */
-function releaseItem(release: Release, root: string): ReleaseItem {
+function releaseItem(release: Release): ReleaseItem {
     return {
         label: releaseTitle(release.spec),
         description: `${release.chart.name} ${release.chart.version}`,
-        detail: `${release.spec.origin} in ${where(release.spec, root)}`,
+        detail: `${release.spec.origin} in ${where(release.spec)}`,
         id: release.spec.id
     }
 }
@@ -80,9 +80,8 @@ async function pickRelease(
     }
     const first = new Set(activeCandidates(state, workingFile))
     const releases = [...state.releases].sort((a, b) => Number(first.has(b)) - Number(first.has(a)))
-    const root = firstRoot()
     const picked = await vscode.window.showQuickPick(
-        releases.map((release) => releaseItem(release, root)),
+        releases.map((release) => releaseItem(release)),
         { placeHolder: "Release", matchOnDescription: true, matchOnDetail: true }
     )
     return picked === undefined ? undefined : state.byId(picked.id)
@@ -97,7 +96,6 @@ async function selectRelease(state: LensState, workingFile: WorkingFile): Promis
         explainNoReleases(state)
         return
     }
-    const root = firstRoot()
     const all: ReleaseItem = {
         label: "All releases",
         description: "not recommended",
@@ -105,10 +103,7 @@ async function selectRelease(state: LensState, workingFile: WorkingFile): Promis
         id: ALL_RELEASES
     }
     const items = withCurrentFirst(
-        [
-            ...(releases.length > 1 ? [all] : []),
-            ...releases.map((release) => releaseItem(release, root))
-        ],
+        [...(releases.length > 1 ? [all] : []), ...releases.map((release) => releaseItem(release))],
         choices.length > 0 ? (state.focused(choices)?.spec.id ?? ALL_RELEASES) : undefined
     )
     const picked = await vscode.window.showQuickPick(items, {
@@ -192,7 +187,7 @@ async function addRelease(state: LensState): Promise<void> {
     const chart = await vscode.window.showQuickPick(
         charts.map((candidate) => ({
             label: candidate.name,
-            description: `${candidate.version} in ${relative(root, candidate.dir) || "."}`,
+            description: `${candidate.version} in ${workspaceFolderPath(candidate.dir)}`,
             chart: candidate
         })),
         { placeHolder: "Chart of the release" }
@@ -209,7 +204,7 @@ async function addRelease(state: LensState): Promise<void> {
         files.length === 0
             ? []
             : await vscode.window.showQuickPick(
-                  files.map((fsPath) => ({ label: relative(root, fsPath), fsPath })),
+                  files.map((fsPath) => ({ label: workspacePath(fsPath), fsPath })),
                   {
                       placeHolder:
                           "Pick the values files of the release. Their order in the setting decides which file wins.",

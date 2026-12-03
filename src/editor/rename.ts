@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import { workspacePath } from "./folders"
 import { planRename, type RenameContext, type RenamePlan, renameEdits } from "../rename"
 import { DOCUMENT_SELECTOR } from "./config"
 import { editorText } from "./indexer"
@@ -48,6 +49,6 @@ function renameContext(state: LensState): RenameContext {
         readText: editorText,
         editable: (fsPath) =>
             vscode.workspace.getWorkspaceFolder(vscode.Uri.file(fsPath)) !== undefined,
-        describe: (fsPath) => vscode.workspace.asRelativePath(fsPath)
+        describe: workspacePath
     }
 }

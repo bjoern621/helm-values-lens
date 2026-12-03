@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { isInside, sameFile, treeStamp } from "../src/paths"
+import { fromSharedFolder, isInside, sameFile, treeStamp } from "../src/paths"
 
 describe("two paths of one file", () => {
     it("match on Windows whatever the case of the drive letter and the names", () => {
@@ -32,6 +32,35 @@ describe("a file inside a folder", () => {
         expect(isInside("/repos/web", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web-api/a.yaml", "/repos/web", "linux")).toBe(false)
         expect(isInside("/repos/web/a/b.yaml", "/repos/web", "linux")).toBe(true)
+    })
+})
+
+describe("files named from their shared folder", () => {
+    it("drops the folders that every file shares", () => {
+        expect(
+            fromSharedFolder(["/repos/eu/helmfile.yaml", "/repos/us/helmfile.yaml"], "linux")
+        ).toEqual(["eu/helmfile.yaml", "us/helmfile.yaml"])
+        expect(
+            fromSharedFolder(["/repos/helmfile.yaml", "/repos/eu/helmfile.yaml"], "linux")
+        ).toEqual(["helmfile.yaml", "eu/helmfile.yaml"])
+    })
+
+    it("gives no names for no files", () => {
+        expect(fromSharedFolder([], "linux")).toEqual([])
+    })
+
+    it("keeps a folder that only shares a prefix with another", () => {
+        expect(fromSharedFolder(["/repos/web/a.yaml", "/repos/web-api/a.yaml"], "linux")).toEqual([
+            "web/a.yaml",
+            "web-api/a.yaml"
+        ])
+    })
+
+    it("matches the folders on Windows whatever their case", () => {
+        expect(fromSharedFolder(["C:\\git\\eu\\h.yaml", "c:\\Git\\us\\h.yaml"], "win32")).toEqual([
+            "eu/h.yaml",
+            "us/h.yaml"
+        ])
     })
 })
 

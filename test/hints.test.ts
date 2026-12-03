@@ -207,7 +207,7 @@ describe("the hover chain", () => {
 
 describe("the final values", () => {
     it("name the file and line that set each value", () => {
-        const text = annotatedFinalValues(release, FIXTURES)
+        const text = annotatedFinalValues(release, (fsPath) => relative(FIXTURES, fsPath))
         expect(text).toContain(`replicas: 3 # helm.values:${lineOf(APP, "replicas: 3") + 1}`)
         expect(text).toContain('tag: "2.0" # envs/prod.yaml:2')
         expect(text).toContain("repository: myrepo # helm.parameters")
@@ -217,7 +217,7 @@ describe("the final values", () => {
         const final = { mode: "on" }
         const text = annotatedFinalValues(
             { ...release, trace: { ...release.trace, final } },
-            FIXTURES
+            (fsPath) => relative(FIXTURES, fsPath)
         )
         expect(text).toContain('mode: "on"')
     })

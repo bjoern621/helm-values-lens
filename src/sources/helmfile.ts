@@ -14,7 +14,7 @@ import {
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
 import { isPlainMap, sameValue } from "../coalesce"
-import { isFolder, sameFile } from "../paths"
+import { fromSharedFolder, isFolder, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
@@ -116,11 +116,13 @@ function releasesOf(file: WorkspaceFile, runs: Run[]): ReleaseSpec[] {
     if (runs.every((run) => signature(run.releases) === signature(first.releases)))
         return first.releases
     const named = new Set(runs.map((run) => run.caller?.chain.join(">"))).size > 1
-    const dir = dirname(file.fsPath)
+    const callerFiles = named ? runs.flatMap((run) => run.caller?.chain ?? []) : []
+    const sharedNames = fromSharedFolder(callerFiles)
+    const callerNames = new Map(callerFiles.map((fsPath, at) => [fsPath, sharedNames[at]!]))
     return runs.flatMap(({ environment, caller, releases }) =>
         releases.map((release) => {
             const by = named && caller !== undefined ? caller.chain : undefined
-            const place = by?.map((fsPath) => relative(dir, fsPath)).join(" > ")
+            const place = by?.map((fsPath) => callerNames.get(fsPath)).join(" > ")
             return {
                 ...release,
                 id: `${release.id}:${environment}${by === undefined ? "" : `:${by.join(">")}`}`,

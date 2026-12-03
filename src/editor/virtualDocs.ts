@@ -4,7 +4,7 @@ import { annotatedFinalValues } from "../finalValues"
 import { releaseTitle } from "../hints"
 import type { Release } from "../release"
 import { VIRTUAL_SCHEME } from "./config"
-import { rootOf } from "./folders"
+import { workspacePath } from "./folders"
 import { FINAL_VALUES_VIEW, finalValuesViews } from "./refresh"
 import type { LensState } from "./state"
 
@@ -50,7 +50,7 @@ export class VirtualDocs implements vscode.Disposable {
         const release = this.state.byId(uri.query)
         if (release === undefined) return `# The release ${basename(dirname(uri.path))} is gone\n`
         if (basename(uri.path) === FINAL_VALUES_VIEW)
-            return annotatedFinalValues(release, rootOf(release.spec.appFile))
+            return annotatedFinalValues(release, workspacePath)
         const render = this.state.renderState(release.spec.id)
         switch (render.kind) {
             case "failed":

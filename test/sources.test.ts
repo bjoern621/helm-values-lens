@@ -688,8 +688,8 @@ describe("readHelmfile", () => {
             "releases:\n  - name: web\n    namespace: {{ .Values.region }}\n    chart: ../../../charts/app\n"
         const specs = readText(readHelmfile, fsPath, text, ...callers)
         expect(specs.map((spec) => [spec.name, spec.namespace])).toEqual([
-            [`web (default, ${join("..", "eu", "helmfile.yaml")})`, "eu"],
-            [`web (default, ${join("..", "us", "helmfile.yaml")})`, "us"]
+            ["web (default, eu/helmfile.yaml)", "eu"],
+            ["web (default, us/helmfile.yaml)", "us"]
         ])
         expect(new Set(specs.map((spec) => spec.id)).size).toBe(2)
         const alike = readText(

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import * as vscode from "vscode"
+import { workspacePath } from "./folders"
 import { valueAt } from "../coalesce"
 import {
     documentEdits,
@@ -126,7 +127,7 @@ function codeActions(
                             : insertKeyEdit(targetText, path, value)
                     if (insertion === undefined) continue
                     const fix = action(
-                        `Move ${name} to ${vscode.workspace.asRelativePath(target)}`,
+                        `Move ${name} to ${workspacePath(target)}`,
                         inRegion(removeKeysEdits(region.text, [path]))
                     )
                     if (fix === undefined) continue

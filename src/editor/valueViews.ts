@@ -12,6 +12,7 @@ import type { Release } from "../release"
 import { agreeing, countOf } from "../text"
 import type { Position, ValuePath } from "../yamlPaths"
 import { DOCUMENT_SELECTOR, readSettings } from "./config"
+import { workspacePath } from "./folders"
 import type { FileReleases, LensState } from "./state"
 import { sameFile } from "../paths"
 
@@ -55,11 +56,6 @@ function inlayHints(state: LensState, document: vscode.TextDocument): vscode.Inl
     ]
         .filter((hint) => hint.kind !== "unknown")
         .map((hint) => inlayHint(document, hint))
-}
-
-/** Names a file from its workspace folder, with the folder's name in a workspace of several folders. */
-export function workspacePath(fsPath: string): string {
-    return vscode.workspace.asRelativePath(fsPath)
 }
 
 function inlayHint(document: vscode.TextDocument, hint: Hint): vscode.InlayHint {

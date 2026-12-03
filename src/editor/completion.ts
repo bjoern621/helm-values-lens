@@ -9,7 +9,7 @@ import {
     valuesFieldCompletion
 } from "../completion"
 import { DOCUMENT_SELECTOR, readSettings } from "./config"
-import { workspacePath } from "./valueViews"
+import { workspacePath } from "./folders"
 import type { LensState } from "./state"
 
 /**
