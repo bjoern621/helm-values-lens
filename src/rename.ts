@@ -6,6 +6,7 @@ import { type Place, templateDirs } from "./navigation"
 import { type ReadText, type Release, templateFiles } from "./release"
 import { schemaField } from "./schema"
 import {
+    dottedPath,
     isKeyBelow,
     pathKey,
     type Position,
@@ -116,7 +117,7 @@ export function renameEdits(plan: RenamePlan, name: string): FileEdit[] | string
     for (const { release, path } of plan.targets) {
         const sibling = [...path.slice(0, -1), name]
         if (usesPath(release, sibling))
-            return `Release ${releaseTitle(release.spec)} already uses ${quote(sibling.join("."))}. Pick another name.`
+            return `Release ${releaseTitle(release.spec)} already uses ${quote(dottedPath(sibling))}. Pick another name.`
     }
     const seen = new Set<string>()
     const edits: FileEdit[] = []
@@ -268,7 +269,7 @@ function templateOccurrences(
 /** Tells why the plan cannot go ahead, or undefined where it can. */
 function refusal(context: RenameContext, index: Index, plan: RenamePlan): string | undefined {
     const name = quote(plan.name)
-    const cannot = (target: Target) => `The rename cannot change ${quote(target.path.join("."))}`
+    const cannot = (target: Target) => `The rename cannot change ${quote(dottedPath(target.path))}`
     for (const target of plan.targets) {
         const { release, path } = target
         const chart = `chart ${release.chart.name}`
@@ -287,7 +288,7 @@ function refusal(context: RenameContext, index: Index, plan: RenamePlan): string
             (read) => read.path.length < path.length && startsWith(path, read.path)
         )
         if (around !== undefined)
-            return `${cannot(target)}, since ${where(context, around.place)} reads all of ${quote(around.path.join("."))} and would still render the old name.`
+            return `${cannot(target)}, since ${where(context, around.place)} reads all of ${quote(dottedPath(around.path))} and would still render the old name.`
         const whole = (index.wholeReads.get(release.spec.id) ?? []).find((read) =>
             startsWith(path, read.prefix)
         )

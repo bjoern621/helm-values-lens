@@ -16,6 +16,7 @@
 - An ApplicationSet with `goTemplate` reads a Go escape such as `"\x41"` in a string of an action. A string with an octal escape gives a release whose chart names that string as the reason (every ApplicationSet of the file went missing, with `Bad escaped character in JSON` in the output channel).
 - A render on Windows waits a moment where a virus scanner or the search indexer holds a file of its scratch folder open (failed with `EBUSY` or `EPERM` after helm had rendered).
 - An Argo CD Application with an empty `sources` list beside `source` reads its `source`, as Argo CD does (gave no release).
+- A refused rename quotes a key with a dot or a slash in its name, such as `podAnnotations."example.com/team"`, as the hover does (wrote `podAnnotations.example.com/team`, which reads as three keys).
 
 ## v1.19.1 (2026-12-03)
 
