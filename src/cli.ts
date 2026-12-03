@@ -9,7 +9,7 @@ import { unknownKeys } from "./release"
 import { renderRelease } from "./render"
 import { dottedPath, splitPathKey } from "./yamlPaths"
 import { discover } from "./workspace"
-import { countOf, indented } from "./text"
+import { countOf, indented, loggedHelmError } from "./text"
 
 const [root = ".", only] = process.argv.slice(2)
 const cacheDir = join(homedir(), ".cache", "helm-values-lens")
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
         for (const problem of release.problems) console.log(`  problem: ${problem}`)
         const renderError = discovery.renderErrors.get(spec.id)
         if (renderError !== undefined)
-            console.log(`  could not render: ${renderError.replace(/\s*\n\s*/g, " ")}`)
+            console.log(`  could not render: ${loggedHelmError(renderError)}`)
         for (const [key, settings] of release.trace.settings) {
             const own = settings.filter((setting) => setting.layerIndex >= release.firstUserLayer)
             if (own.length === 0 || own.every((setting) => isPlainMap(setting.value))) continue
@@ -59,7 +59,7 @@ async function main(): Promise<void> {
                 const rendered = await renderRelease(release, "helm")
                 console.log(`  rendered ${countOf(rendered.resources.size, "resource")}`)
             } catch (error) {
-                console.log(`  could not render: ${String(error).split("\n")[0]}`)
+                console.log(`  could not render: ${loggedHelmError(error)}`)
             }
         }
     }
