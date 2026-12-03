@@ -3,8 +3,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { PULL_RETRY_DELAY_MS } from "../src/chart"
-import { GIT_FETCH_INTERVAL_MS, GitCache, type GitAnswer, gitReason } from "../src/gitCache"
+import { PULL_RETRY_DELAY_MS, safeName } from "../src/chart"
+import { normalizeRepoURL } from "../src/argo"
+import {
+    GIT_FETCH_INTERVAL_MS,
+    GIT_LOCK_RETRY_DELAY_MS,
+    GitCache,
+    type GitAnswer,
+    gitReason,
+    isLockClash
+} from "../src/gitCache"
 import type { Log } from "../src/log"
 import { type MirrorRefs, resolveRevision } from "../src/revision"
 import { discover } from "../src/workspace"
@@ -128,6 +136,34 @@ describe("gitReason", () => {
                 stderr: "Cloning into bare repository...\nfatal: 'x' does not appear to be a git repository\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n"
             })
         ).toBe("'x' does not appear to be a git repository")
+    })
+})
+
+describe("isLockClash", () => {
+    const hint =
+        "\n\nAnother git process seems to be running in this repository, or the lock file may be stale\n"
+
+    it("tells a lock that another git process holds on the mirror, in each form that git fetch writes", () => {
+        const refLock = {
+            stderr: `error: cannot lock ref 'refs/heads/main': Unable to create '/cache/web/mirror.git/refs/heads/main.lock': File exists.${hint}`
+        }
+        const packedRefsLock = {
+            stderr: `error: could not delete reference refs/heads/gone: Unable to create '/cache/web/mirror.git/packed-refs.lock': File exists.${hint}`
+        }
+        const movedRef = {
+            stderr: `error: cannot lock ref 'refs/heads/main': is at ${A} but expected ${B}\n`
+        }
+        for (const error of [refLock, packedRefsLock, movedRef])
+            expect(isLockClash(error)).toBe(true)
+        expect(gitReason(refLock)).toContain("/cache/web/mirror.git/refs/heads/main.lock")
+        expect(gitReason(movedRef)).toContain("refs/heads/main")
+    })
+
+    it("leaves every other failure to the remote", () => {
+        expect(
+            isLockClash({ stderr: "fatal: unable to access 'https://git.example.com/web.git/'\n" })
+        ).toBe(false)
+        expect(isLockClash(new Error("spawn git ENOENT"))).toBe(false)
     })
 })
 
@@ -299,6 +335,62 @@ describe("GitCache against a remote that changes", () => {
     })
 
     afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+    /** Clones the remote into a cache at `cacheRoot`, then moves `main` of the remote on to 5 replicas and the clock past the fetch interval. */
+    async function mirrorBehind(cacheRoot: string): Promise<void> {
+        const cache = new GitCache(cacheRoot, clock)
+        cache.lookup(url, { tool: "argo", revision: "main" })
+        await cache.fetchPending()
+        commit(work, 5)
+        git(work, "push", "-q", remote, "main")
+        now += GIT_FETCH_INTERVAL_MS
+    }
+
+    /** The lock that git takes on `main` of the mirror while it moves the branch. */
+    const mainLock = (cacheRoot: string) =>
+        join(cacheRoot, safeName(normalizeRepoURL(url)), "mirror.git", "refs", "heads", "main.lock")
+
+    it("fetches once another git process lets go of its lock on the mirror", async () => {
+        const cacheRoot = join(root, "cache")
+        await mirrorBehind(cacheRoot)
+        writeFileSync(mainLock(cacheRoot), "")
+        let waits = 0
+        const cache = new GitCache(cacheRoot, clock, async () => {
+            waits++
+            rmSync(mainLock(cacheRoot))
+        })
+        const main = { tool: "argo", revision: "main" } as const
+        expect(cache.lookup(url, main, true).kind).toBe("pending")
+        await cache.fetchPending()
+        expect(replicasIn(cache.lookup(url, main))).toBe("replicas: 5")
+        expect(waits).toBe(1)
+    })
+
+    it("tries a mirror whose lock stays again after a short delay, reading the mirror as it stands meanwhile", async () => {
+        const cacheRoot = join(root, "cache")
+        await mirrorBehind(cacheRoot)
+        writeFileSync(mainLock(cacheRoot), "")
+        const main = { tool: "argo", revision: "main" } as const
+        const cache = new GitCache(cacheRoot, clock, async () => undefined)
+        cache.lookup(url, main, true)
+        await cache.fetchPending()
+        expect(replicasIn(cache.lookup(url, main, true))).toBe("replicas: 1")
+        expect(cache.hasPending()).toBe(false)
+
+        // A new window reads the delay from disk.
+        const log = recording()
+        const restarted = new GitCache(cacheRoot, clock, async () => undefined)
+        restarted.lookup(url, main, true)
+        await restarted.fetchPending(log)
+        expect(log.lines.filter((line) => line.startsWith("Fetching"))).toEqual([])
+
+        rmSync(mainLock(cacheRoot))
+        now += GIT_LOCK_RETRY_DELAY_MS
+        expect(GIT_LOCK_RETRY_DELAY_MS).toBeLessThan(PULL_RETRY_DELAY_MS)
+        expect(restarted.lookup(url, main, true).kind).toBe("pending")
+        await restarted.fetchPending()
+        expect(replicasIn(restarted.lookup(url, main))).toBe("replicas: 5")
+    })
 
     describe("with a git that leaves the HEAD of a mirror as cloned", () => {
         // git 2.50 moves HEAD of a mirror on fetch. git 2.47 leaves it as cloned.

@@ -5,6 +5,8 @@
 ### Fixed
 
 - With `helmValuesLens.gitSources` set to `cache`, an Argo CD source with an empty `targetRevision` or `HEAD` follows a remote that makes another branch its default, on the next fetch (kept the default branch of the clone with git 2.47 and earlier).
+- Two windows of VS Code that fetch one repository of the Git cache at once both get the new commits (the later one could fail on a lock of the other and skip fetches for an hour).
+  A lock that stays, such as one that a crashed git process left behind, holds the next fetch for a minute.
 
 ## v1.17.0 (2026-12-03)
 

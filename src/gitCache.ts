@@ -41,6 +41,26 @@ const GIT_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
  */
 export const GIT_UNUSED_LIFETIME_MS = 30 * 24 * 60 * 60_000
 
+/**
+ * How many times a fetch runs while another git process holds a lock on the mirror.
+ * Two windows that fetch one mirror at once clash on its refs.
+ * The second try of the later one finds the refs moved on.
+ */
+const GIT_LOCK_MAX_TRIES = 3
+
+/** The wait before each further try of a fetch that met a lock. */
+const GIT_LOCK_RETRY_WAIT_MS = 2_000
+
+/**
+ * How long a mirror waits for its next fetch after each try met a lock, such as one that a crashed git process left behind.
+ * The lock says nothing about the remote, which a failure waits `PULL_RETRY_DELAY_MS` for.
+ */
+export const GIT_LOCK_RETRY_DELAY_MS = 60_000
+
+/** What git writes where another git process holds a lock on a file or a ref that it has to change. */
+const LOCKED_FILE = /Unable to create '([^']+\.lock)': File exists/
+const MOVED_REF = /cannot lock ref '([^']+)': is at [0-9a-f]+ but expected/
+
 /** How many characters of a commit a message shows, as `git log --oneline` does. */
 const SHORT_COMMIT_LENGTH = 7
 
@@ -81,8 +101,11 @@ interface RepoState {
     fetchedAt: number
     /** When a discovery last read the repository, for `prune`. */
     usedAt: number
-    /** The last clone or fetch that failed, which no try repeats for `PULL_RETRY_DELAY_MS`. */
-    failure?: { at: number; message: string }
+    /**
+     * The last clone or fetch that failed, which no try repeats before `retryAt`.
+     * Without `retryAt`, the next try waits for `PULL_RETRY_DELAY_MS` after `at`.
+     */
+    failure?: { at: number; message: string; retryAt?: number }
 }
 
 interface Known {
@@ -119,13 +142,16 @@ export class GitCache {
 
     constructor(
         readonly root: string,
-        private readonly now: () => number = Date.now
+        private readonly now: () => number = Date.now,
+        /** Waits between the tries of a fetch that met a lock. */
+        private readonly wait: (ms: number) => Promise<void> = (ms) =>
+            new Promise((resolve) => setTimeout(resolve, ms))
     ) {}
 
     /**
      * Answers from memory where the source at `revision` reads its files.
      * A revision without an answer, and with `refresh` one resolved from a mirror older than `GIT_FETCH_INTERVAL_MS`, comes back pending and waits for `fetchPending`.
-     * A repository whose clone failed answers with the failure until `PULL_RETRY_DELAY_MS` has passed.
+     * A repository whose clone failed answers with the failure until the next try, `PULL_RETRY_DELAY_MS` later.
      */
     lookup(repoURL: string, revision: GitRevision, refresh = false): GitAnswer {
         const key = normalizeRepoURL(repoURL)
@@ -358,12 +384,7 @@ export class GitCache {
                 )
                 await moveInto(partial, mirror)
             } else {
-                const head = await remoteHead(mirror)
-                await git(
-                    ["--git-dir", mirror, "fetch", "--prune", "--quiet", "origin"],
-                    GIT_NETWORK_TIMEOUT_MS
-                )
-                if (head !== undefined) await pointHead(mirror, head)
+                await this.fetch(mirror)
             }
             state.fetchedAt = this.now()
             delete state.failure
@@ -374,12 +395,35 @@ export class GitCache {
         } catch (error) {
             if (error instanceof GitNotFoundError) throw error
             const message = `${displayURL(state.url)} did not ${verb}: ${gitReason(error)}`
-            state.failure = { at: this.now(), message }
+            const retryAt =
+                this.now() + (isLockClash(error) ? GIT_LOCK_RETRY_DELAY_MS : PULL_RETRY_DELAY_MS)
+            state.failure = { at: this.now(), message, retryAt }
             this.forced.delete(key)
             log.warn(
-                `${message} (after ${durationSince(started)}). The next try waits until ${clock(this.now() + PULL_RETRY_DELAY_MS)} or Reload Releases.${cloning ? "" : " The releases read the mirror as it stands."}`
+                `${message} (after ${durationSince(started)}). The next try waits until ${clock(retryAt)} or Reload Releases.${cloning ? "" : " The releases read the mirror as it stands."}`
             )
             throw new Error(message)
+        }
+    }
+
+    /**
+     * Fetches into the mirror and points its HEAD at the default branch of the remote.
+     * Tries again while another git process holds a lock on the mirror, up to `GIT_LOCK_MAX_TRIES` times.
+     */
+    private async fetch(mirror: string): Promise<void> {
+        for (let tries = 1; ; tries++) {
+            try {
+                const head = await remoteHead(mirror)
+                await git(
+                    ["--git-dir", mirror, "fetch", "--prune", "--quiet", "origin"],
+                    GIT_NETWORK_TIMEOUT_MS
+                )
+                if (head !== undefined) await pointHead(mirror, head)
+                return
+            } catch (error) {
+                if (tries >= GIT_LOCK_MAX_TRIES || !isLockClash(error)) throw error
+                await this.wait(GIT_LOCK_RETRY_WAIT_MS)
+            }
         }
     }
 
@@ -448,7 +492,9 @@ export class GitCache {
     }
 
     private backedOff(state: RepoState): boolean {
-        return state.failure !== undefined && this.now() - state.failure.at < PULL_RETRY_DELAY_MS
+        const { failure } = state
+        if (failure === undefined) return false
+        return this.now() < (failure.retryAt ?? failure.at + PULL_RETRY_DELAY_MS)
     }
 
     private stateOf(key: string): RepoState | undefined {
@@ -640,6 +686,12 @@ async function git(args: string[], timeout: number, env: NodeJS.ProcessEnv = {})
     }
 }
 
+/** True where git failed on a lock that another git process holds on the mirror, which says nothing about the remote. */
+export function isLockClash(error: unknown): boolean {
+    const { stderr } = error as { stderr?: string }
+    return stderr !== undefined && (LOCKED_FILE.test(stderr) || MOVED_REF.test(stderr))
+}
+
 /** Names why git failed in words that point at the fix, such as missing credentials. */
 export function gitReason(error: unknown): string {
     const { stderr, killed } = error as { stderr?: string; killed?: boolean }
@@ -651,6 +703,12 @@ export function gitReason(error: unknown): string {
         )
     )
         return "git has no credentials that the server accepts. Store them with a credential helper or load the SSH key into the SSH agent, then run Reload Releases"
+    const lockFile = LOCKED_FILE.exec(text)?.[1]
+    if (lockFile !== undefined)
+        return `git found the lock file ${lockFile}, which another git process holds or a crashed one left behind. Delete it once no git process runs on the mirror`
+    const movedRef = MOVED_REF.exec(text)?.[1]
+    if (movedRef !== undefined)
+        return `another git process moved ${movedRef} in the mirror at the same time`
     const lines = text
         .split("\n")
         .map((line) => line.trim())
