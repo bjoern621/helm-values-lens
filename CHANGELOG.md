@@ -6,6 +6,7 @@
 
 - Typing `.Values.` in a chart template suggests the keys of the release, the keys that only your values files set included, such as `podAnnotations.team` from `values-production.yaml`.
   Each suggestion shows the final value of its key.
+  Typing `.` inside `{{` suggests `Values` to start the read.
 - The setting `helmValuesLens.completion.enabled` turns the suggestions off.
 - The setting `helmValuesLens.hover.enabled` turns the hover off, while the hovers of other extensions stay.
 

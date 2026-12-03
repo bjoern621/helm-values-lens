@@ -4,7 +4,9 @@ import {
     completionsAt,
     readCompletionsAt,
     type TypedRead,
-    typedRead
+    typedRead,
+    typedValuesField,
+    valuesFieldCompletion
 } from "../completion"
 import { DOCUMENT_SELECTOR, readSettings } from "./config"
 import { workspacePath } from "./valueViews"
@@ -25,6 +27,8 @@ export function registerCompletion(state: LensState): vscode.Disposable {
                 const before = document.lineAt(position.line).text.slice(0, position.character)
                 const read = typedRead(before)
                 if (read !== undefined) return readCompletionItems(state, fsPath, read, position)
+                const field = typedValuesField(before)
+                if (field !== undefined) return valuesFieldItems(state, fsPath, field, position)
                 if (context.triggerCharacter === ".") return []
                 if (context.triggerCharacter === " " && !afterColon(document, position)) return []
                 const text = document.getText()
@@ -54,6 +58,19 @@ function readCompletionItems(
     const found =
         completions.length > 0 ? completions : readCompletionsAt(fsPath, read, others, details)
     return found.map((completion) => completionItem(completion, position))
+}
+
+/** Suggests `Values` after `.` in a template, from every release that renders it. */
+function valuesFieldItems(
+    state: LensState,
+    fsPath: string,
+    start: number,
+    position: vscode.Position
+): vscode.CompletionItem[] {
+    const { shown, others } = state.fileReleases(fsPath)
+    return valuesFieldCompletion(fsPath, start, [...shown, ...others]).map((completion) =>
+        completionItem(completion, position)
+    )
 }
 
 function completionItem(completion: Completion, position: vscode.Position): vscode.CompletionItem {

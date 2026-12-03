@@ -112,6 +112,48 @@ export function typedRead(before: string): TypedRead | undefined {
     }
 }
 
+/** A field of the root context, `.` or `$.`, that the cursor starts to type inside a template action. */
+const ROOT_FIELD_TYPED = /(?<![\w$)\]])\$?\.(\w*)$/
+
+/**
+ * The column where the cursor starts to type `Values` after `.` or `$.` inside a `{{` action of the line, or undefined where it types something else.
+ * An action that spans lines gets no suggestion before its own line holds the `{{`.
+ */
+export function typedValuesField(before: string): number | undefined {
+    if (before.lastIndexOf("{{") <= before.lastIndexOf("}}")) return undefined
+    const match = ROOT_FIELD_TYPED.exec(before)
+    if (match === null || !"Values".startsWith(match[1]!)) return undefined
+    return before.length - match[1]!.length
+}
+
+/** Suggests `Values` after `.` in a template that some release renders, with the number of top-level keys of its values. */
+export function valuesFieldCompletion(
+    fsPath: string,
+    start: number,
+    releases: readonly Release[]
+): Completion[] {
+    const rendering = releases.filter((release) => templatePrefix(fsPath, release) !== undefined)
+    if (rendering.length === 0) return []
+    const counts = new Set(
+        rendering.map((release) =>
+            preview(valueAt(release.trace.final, templatePrefix(fsPath, release)!))
+        )
+    )
+    return [
+        {
+            kind: "read",
+            label: "Values",
+            text: "Values",
+            path: [],
+            shape: "map",
+            detail: counts.size === 1 ? [...counts][0] : countOf(counts.size, "value"),
+            documentation: `The values of ${rendering.map((release) => `**${markdownText(releaseTitle(release.spec))}**`).join(", ")}`,
+            replaceFrom: start,
+            indent: ""
+        }
+    ]
+}
+
 /**
  * Suggests the keys after a `.Values` read that the cursor types in the template `fsPath`.
  * Each release that renders the template adds the keys that its chart defaults, reads or describes in a schema, and the keys that any of its values files set.

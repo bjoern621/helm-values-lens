@@ -31,6 +31,7 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
 - Suggestions while you type a key in a values file or a values block: the keys that the chart defaults, reads in a template or names in its schema.
   Each suggestion shows the description and the default of its key.
   After `key: `, the suggestions hold the values that the schema allows, `true` and `false` for a boolean and the chart default.
+- The suggestion `Values` after `.` or `$.` inside a `{{` action of a template.
 - Suggestions after `.Values.` or `$.Values.` in a template: the keys of each release that renders it.
   These hold the keys that the chart defaults, reads or names in its schema, and the keys that any values file of the release sets.
   Each suggestion shows the final value of its key.

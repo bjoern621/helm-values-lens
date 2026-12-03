@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
-import { completionsAt, readCompletionsAt, typedRead } from "../src/completion"
+import {
+    completionsAt,
+    readCompletionsAt,
+    typedRead,
+    typedValuesField,
+    valuesFieldCompletion
+} from "../src/completion"
 import type { Release } from "../src/release"
 import { findReleases, loadRelease } from "../src/workspace"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
@@ -187,5 +193,27 @@ describe("key completion after .Values", () => {
         expect(found.filter((c) => c.label === "replicas")).toHaveLength(1)
         expect(found.find((c) => c.label === "replicas")!.detail).toBe("2 values")
         expect(found.find((c) => c.label === "image")!.detail).toBe("{2 keys}")
+    })
+})
+
+describe("the Values field after a dot", () => {
+    it("starts where the cursor types after . or $. inside an action", () => {
+        expect(typedValuesField("{{ .")).toBe(4)
+        expect(typedValuesField("{{- $.Val")).toBe(6)
+        expect(typedValuesField("{{ if .")).toBe(7)
+    })
+
+    it("stays out of text outside an action and of the fields of other values", () => {
+        expect(typedValuesField("image: x.")).toBeUndefined()
+        expect(typedValuesField("{{ .Release.")).toBeUndefined()
+        expect(typedValuesField("{{ $root.")).toBeUndefined()
+        expect(typedValuesField("{{ .Values }} .")).toBeUndefined()
+        expect(typedValuesField("{{ .Cha")).toBeUndefined()
+    })
+
+    it("offers Values in a template that a release renders, with the size of its values", () => {
+        const [values] = valuesFieldCompletion(SUB_TEMPLATE, 4, [release])
+        expect(values).toMatchObject({ label: "Values", replaceFrom: 4, detail: "{3 keys}" })
+        expect(valuesFieldCompletion(join(FIXTURES, "envs/prod.yaml"), 4, [release])).toEqual([])
     })
 })
