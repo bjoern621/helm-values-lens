@@ -102,6 +102,8 @@ export interface Offset {
     columnDelta: number
 }
 
-export function shifted(position: Position, offset: Offset): Position {
+/** The position in the file of `position` inside a block. An undefined offset keeps the position, for a layer that reads the whole file. */
+export function shifted(position: Position, offset: Offset | undefined): Position {
+    if (offset === undefined) return position
     return { line: position.line + offset.lineDelta, column: position.column + offset.columnDelta }
 }

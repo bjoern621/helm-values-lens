@@ -189,7 +189,7 @@ function layerOccurrences(
         if (text === undefined) return
         for (const [key, site] of layer.sites) {
             const path = splitPathKey(key)
-            const at = layer.offset === undefined ? site.key : shifted(site.key, layer.offset)
+            const at = shifted(site.key, layer.offset)
             const quoted = /["']/.test(text[at.line]?.[at.column] ?? "")
             let column = quoted ? at.column + 1 : at.column
             const segments = layer.kind === "parameters" ? path : [path.at(-1)!]

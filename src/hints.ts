@@ -82,16 +82,12 @@ function placed(
     site: KeySite,
     layer: Layer
 ): SettingSite {
-    const offset = layer.offset
     return {
         release,
         layerIndex,
         path: splitPathKey(key),
-        key: offset === undefined ? site.key : shifted(site.key, offset),
-        valueEnd:
-            site.valueEnd === undefined || offset === undefined
-                ? site.valueEnd
-                : shifted(site.valueEnd, offset)
+        key: shifted(site.key, layer.offset),
+        valueEnd: site.valueEnd === undefined ? undefined : shifted(site.valueEnd, layer.offset)
     }
 }
 
@@ -296,7 +292,7 @@ export function siteLink(
     const layer = release.trace.layers[layerIndex]!
     const site = layer.sites.get(pathKey(path))
     if (layer.fsPath === undefined || site === undefined) return undefined
-    const key = layer.offset === undefined ? site.key : shifted(site.key, layer.offset)
+    const key = shifted(site.key, layer.offset)
     return `${fileLink(layer.fsPath)}#L${key.line + 1}`
 }
 

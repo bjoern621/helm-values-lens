@@ -168,7 +168,7 @@ function settingPlace(release: Release, layerIndex: number, path: ValuePath): Pl
     const site = layer.sites.get(pathKey(path))
     if (layer.fsPath === undefined || site === undefined) return undefined
     if (layer.kind === "inline" && layer.offset === undefined) return undefined
-    const start = layer.offset === undefined ? site.key : shifted(site.key, layer.offset)
+    const start = shifted(site.key, layer.offset)
     return {
         fsPath: layer.fsPath,
         start,

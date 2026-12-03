@@ -2,7 +2,7 @@ import { isPair, isScalar, isSeq, newDocument, visit } from "./yaml"
 import { layerName, releaseTitle, type WorkspacePath } from "./hints"
 import type { Release } from "./release"
 import { settingsAt } from "./coalesce"
-import { pathKey } from "./yamlPaths"
+import { pathKey, shifted } from "./yamlPaths"
 
 /**
  * Prints the final values of a release as YAML.
@@ -42,7 +42,7 @@ function sourceOf(
     if (winner === undefined) return undefined
     const layer = release.trace.layers[winner.layerIndex]!
     const site = layer.sites.get(pathKey(path))
-    const line = site === undefined ? "" : `:${site.key.line + 1 + (layer.offset?.lineDelta ?? 0)}`
+    const line = site === undefined ? "" : `:${shifted(site.key, layer.offset).line + 1}`
     return winner.layerIndex < release.firstUserLayer
         ? layer.label
         : `${layerName(layer, workspacePath)}${line}`
