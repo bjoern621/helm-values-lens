@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync
+} from "node:fs"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -348,5 +356,46 @@ describe("a chart whose cache folder name would run past the limit of the file s
         await expect(chart.chartDir(long, cacheDir, FAILING_HELM)).rejects.toThrow(
             "web 1.0.0 did not download"
         )
+    })
+})
+
+describe("a download that does not move into the cache", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-move-"))
+    const cache = join(scratch, "charts")
+    const calls = join(scratch, "calls")
+    /** A helm that unpacks the chart `web` into the folder of `--untardir` and counts its calls. */
+    const helm = join(scratch, "helm")
+    writeFileSync(
+        helm,
+        `#!/usr/bin/env bash\necho pull >> '${calls}'\nwhile [ $# -gt 0 ]; do\n  if [ "$1" = --untardir ]; then mkdir -p "$2/web" && printf 'apiVersion: v2\\nname: web\\nversion: 1.0.0\\n' > "$2/web/Chart.yaml"; fi\n  shift\ndone\n`,
+        { mode: 0o755 }
+    )
+    afterAll(() => {
+        vi.doUnmock("../src/move")
+        rmSync(scratch, { recursive: true, force: true })
+    })
+
+    it("keeps no failure, so that the next read of the releases downloads again", async () => {
+        vi.resetModules()
+        vi.doMock("../src/move", async (original) => ({
+            ...(await original<typeof import("../src/move")>()),
+            moveIntoPlace: () =>
+                Promise.reject(
+                    Object.assign(new Error("EPERM: operation not permitted, rename"), {
+                        code: "EPERM"
+                    })
+                )
+        }))
+        const chart = await import("../src/chart")
+        await expect(chart.chartDir(ref, cache, helm)).rejects.toThrow("EPERM")
+        expect(existsSync(join(cache, "failed-pulls.json"))).toBe(false)
+        await expect(chart.chartDir(ref, cache, helm)).rejects.toThrow("EPERM")
+        expect(readFileSync(calls, "utf8")).toBe("pull\npull\n")
+
+        vi.doUnmock("../src/move")
+        const fixed = await freshChartModule()
+        const dir = await fixed.chartDir(ref, cache, helm)
+        expect(existsSync(join(dir, "Chart.yaml"))).toBe(true)
+        expect(readdirSync(cache).filter((name) => name.endsWith(".partial"))).toEqual([])
     })
 })

@@ -5,7 +5,6 @@ import {
     mkdirSync,
     readdirSync,
     readFileSync,
-    renameSync,
     rmSync,
     statSync,
     writeFileSync
@@ -18,6 +17,7 @@ import type { ChartRef } from "./argo"
 import type { Layer } from "./coalesce"
 import { HelmNotFoundError, isMissingProgram } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
+import { dropStalePartials, moveIntoPlace, partialPath, removeTree } from "./move"
 import { type ChartSchema, readSchema } from "./schema"
 import { type KeySite, parseValues, pathKey, type ValuePath } from "./yamlPaths"
 
@@ -171,7 +171,16 @@ async function rangeChartDir(
 ): Promise<string> {
     const target = rangeFolder(cacheDir, ref)
     readResolutions(cacheDir)
-    if (!resolutions.has(target)) adoptRangeDownload(ref, cacheDir, target)
+    if (!resolutions.has(target)) {
+        let adoption = adoptions.get(target)
+        if (adoption === undefined) {
+            adoption = adoptRangeDownload(ref, cacheDir, target).finally(() =>
+                adoptions.delete(target)
+            )
+            adoptions.set(target, adoption)
+        }
+        await adoption
+    }
     const known = resolutions.get(target)
     const knownDir =
         known === undefined
@@ -223,7 +232,7 @@ async function resolveRange(
     )
     const cacheDir = dirname(target)
     const version = String(chartMeta(join(target, ref.chart)).version ?? "")
-    moveToVersionFolder(target, cacheDir, { ...ref, version })
+    await moveToVersionFolder(target, cacheDir, { ...ref, version })
     resolutions.set(target, { version, at: Date.now() })
     writeResolutions(cacheDir)
     log.info(
@@ -235,26 +244,40 @@ async function resolveRange(
 /**
  * Takes over the download of a range that a cache from before ranges resolved holds under the range itself, such as `web_0._`.
  * Its version counts as resolved long ago: the next `chartDir` resolves the range again and falls back to it.
+ * A download that does not move stays where it is, and the range downloads again.
  */
-function adoptRangeDownload(ref: RepositoryChart, cacheDir: string, target: string): void {
+async function adoptRangeDownload(
+    ref: RepositoryChart,
+    cacheDir: string,
+    target: string
+): Promise<void> {
     const old = versionFolder(cacheDir, ref)
     if (!existsSync(join(old, ref.chart, "Chart.yaml"))) return
     const version = String(chartMeta(join(old, ref.chart)).version ?? "")
     if (!EXACT_VERSION.test(version)) return
-    moveToVersionFolder(old, cacheDir, { ...ref, version })
+    try {
+        await moveToVersionFolder(old, cacheDir, { ...ref, version })
+    } catch {
+        return
+    }
     resolutions.set(target, { version, at: 0 })
     writeResolutions(cacheDir)
 }
 
+/** The adoptions of old range downloads in flight by download folder, so that releases that ask for one range at once move it once. */
+const adoptions = new Map<string, Promise<void>>()
+
 /** Moves a download to the folder of its version, or drops it where that folder holds the version already, which another release may read. */
-function moveToVersionFolder(download: string, cacheDir: string, ref: RepositoryChart): void {
+async function moveToVersionFolder(
+    download: string,
+    cacheDir: string,
+    ref: RepositoryChart
+): Promise<void> {
     if (downloadedChart(cacheDir, ref) !== undefined) {
-        rmSync(download, { recursive: true, force: true })
+        await removeTree(download)
         return
     }
-    const folder = versionFolder(cacheDir, ref)
-    rmSync(folder, { recursive: true, force: true })
-    renameSync(download, folder)
+    await moveIntoPlace(download, versionFolder(cacheDir, ref))
 }
 
 function resolutionsFile(cacheDir: string): string {
@@ -307,6 +330,13 @@ async function loggedPull(
         // Installing helm or fixing the setting has to work at once, without waiting for the retry.
         if (error instanceof HelmNotFoundError) {
             log.warn(message)
+            throw error
+        }
+        // A lock or a full disk on this machine says nothing about the server, so the next read of the releases tries again.
+        if (!(error instanceof DownloadError)) {
+            log.warn(
+                `${name} did not reach the cache: ${message} (after ${durationSince(started)})`
+            )
             throw error
         }
         failedPulls.set(target, { at: Date.now(), message })
@@ -375,8 +405,9 @@ async function pullChart(
     const oci = !/^https?:\/\//.test(ref.repoURL)
     const registry = ref.repoURL.replace(/^oci:\/\//, "").replace(/\/$/, "")
     const entry = oci ? undefined : await repositoryEntry(ref.repoURL, helmPath)
-    const partial = `${target}.partial`
-    rmSync(partial, { recursive: true, force: true })
+    const partial = partialPath(target)
+    await dropStalePartials(dirname(target))
+    await removeTree(partial)
     mkdirSync(partial, { recursive: true })
     const args = oci
         ? ["pull", `oci://${registry}/${ref.chart}`]
@@ -389,7 +420,7 @@ async function pullChart(
         if (entry !== undefined) await refreshIndex(entry.name, helmPath)
         await run(helmPath, args, { timeout: PULL_TIMEOUT_MS })
     } catch (error) {
-        rmSync(partial, { recursive: true, force: true })
+        await removeTree(partial)
         if (isMissingProgram(error)) throw new HelmNotFoundError(helmPath)
         const { stdout, stderr, killed } = error as {
             stdout?: string
@@ -403,14 +434,16 @@ async function pullChart(
               : (await servesWebPage(sourceUrl(ref, oci, registry)))
                 ? "the server sent a web page in place of the chart"
                 : (helmMessage(stdout ?? "", stderr ?? "") ?? String(error).split("\n")[0])
-        throw new Error(
+        throw new DownloadError(
             `${ref.chart} ${ref.version} did not download from ${ref.repoURL}: ${reason}`
         )
     }
-    rmSync(target, { recursive: true, force: true })
-    renameSync(partial, target)
+    await moveIntoPlace(partial, target)
     return target
 }
+
+/** Helm did not download a chart: the server failed, refused or sent something else, or helm failed. */
+class DownloadError extends Error {}
 
 /**
  * The answers of a server that turned the download away for missing or refused credentials, as helm reports them.

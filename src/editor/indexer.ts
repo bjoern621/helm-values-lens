@@ -112,7 +112,6 @@ export class Indexer implements vscode.Disposable {
             this.output.debug(
                 `${title}: rendered ${countOf(rendered.resources.size, "resource")} in ${durationSince(started)}`
             )
-            this.renderCache?.put(release, helmPath, rendered)
             const first = this.state.rendered(id) === undefined
             this.store(release, rendered)
             if (first && announce)
@@ -120,6 +119,7 @@ export class Indexer implements vscode.Disposable {
                     `${title}: rendered ${countOf(rendered.resources.size, "resource")}`,
                     CHANGE_MESSAGE_DURATION_MS
                 )
+            await this.renderCache?.put(release, helmPath, rendered, this.output)
         } catch (error) {
             if (error instanceof HelmNotFoundError) this.warnHelmMissing(helmPath)
             this.state.storeRenderError(id, (error as Error).message)

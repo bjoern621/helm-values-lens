@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- On Windows, a chart download moves into the cache while a virus scanner or the search indexer holds a file of it open (failed with `EPERM: operation not permitted, rename`).
+- A chart download that cannot move into the cache downloads again on the next read of the releases (blocked the chart for an hour, as a failed download does).
+- Two windows of VS Code that download the same chart at once keep their downloads apart (could remove or move each other's half download).
+
 ## v1.16.0 (2026-12-03)
 
 ### Added

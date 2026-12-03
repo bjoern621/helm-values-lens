@@ -49,54 +49,54 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 describe("RenderCache", () => {
     it("hands back a render while the inputs of helm stay the same", async () => {
         const cache = new RenderCache(cacheDir)
-        cache.put(release, "helm", rendered)
+        await cache.put(release, "helm", rendered)
         const kept = new RenderCache(cacheDir).get(await demoRelease(), "helm")
         expect(kept?.manifests).toBe(rendered.manifests)
         expect([...kept!.resources.keys()]).toEqual(["ConfigMap/web"])
     })
 
-    it("drops a render once a values file of the release changes on disk", () => {
+    it("drops a render once a values file of the release changes on disk", async () => {
         const cache = new RenderCache(cacheDir)
-        cache.put(release, "helm", rendered)
+        await cache.put(release, "helm", rendered)
         appendFileSync(join(copy, "charts/app/values-base.yaml"), "\nextra: 1\n")
         expect(cache.get(release, "helm")).toBeUndefined()
     })
 
-    it("drops a render once a template of the chart changes", () => {
+    it("drops a render once a template of the chart changes", async () => {
         const cache = new RenderCache(cacheDir)
-        cache.put(release, "helm", rendered)
+        await cache.put(release, "helm", rendered)
         writeFileSync(join(copy, "charts/app/templates/extra.yaml"), "kind: Secret\n")
         expect(cache.get(release, "helm")).toBeUndefined()
     })
 
-    it("keeps a render across an update of the extension that leaves the schema alone", () => {
-        new RenderCache(cacheDir, RENDER_CACHE_SCHEMA).put(release, "helm", rendered)
+    it("keeps a render across an update of the extension that leaves the schema alone", async () => {
+        await new RenderCache(cacheDir, RENDER_CACHE_SCHEMA).put(release, "helm", rendered)
         expect(new RenderCache(cacheDir).get(release, "helm")?.manifests).toBe(rendered.manifests)
         expect(
             new RenderCache(cacheDir, RENDER_CACHE_SCHEMA + 1).get(release, "helm")
         ).toBeUndefined()
     })
 
-    it("drops a render once an argument of helm changes", () => {
+    it("drops a render once an argument of helm changes", async () => {
         const cache = new RenderCache(cacheDir)
-        cache.put(release, "helm", rendered)
+        await cache.put(release, "helm", rendered)
         const moved = { ...release, spec: { ...release.spec, namespace: "api" } }
         expect(cache.get(moved, "helm")).toBeUndefined()
     })
 
-    it("drops a render from another helm or an upgraded one", () => {
+    it("drops a render from another helm or an upgraded one", async () => {
         const helm = join(scratch, "helm")
         writeFileSync(helm, "")
         const cache = new RenderCache(cacheDir)
-        cache.put(release, helm, rendered)
+        await cache.put(release, helm, rendered)
         expect(cache.get(release, helm)?.manifests).toBe(rendered.manifests)
         expect(cache.get(release, "/opt/helm")).toBeUndefined()
         utimesSync(helm, new Date(2030, 0, 1), new Date(2030, 0, 1))
         expect(cache.get(release, helm)).toBeUndefined()
     })
 
-    it("shares a render between two windows that hold the same release", () => {
-        new RenderCache(cacheDir).put(release, "helm", rendered)
+    it("shares a render between two windows that hold the same release", async () => {
+        await new RenderCache(cacheDir).put(release, "helm", rendered)
         expect(new RenderCache(cacheDir).get(release, "helm")?.manifests).toBe(rendered.manifests)
         expect(readdirSync(cacheDir)).toHaveLength(1)
     })
@@ -104,29 +104,32 @@ describe("RenderCache", () => {
     it("shares a render between a folder opened alone and in a workspace of several folders", async () => {
         const api = join(scratch, "api")
         mkdirSync(api, { recursive: true })
-        new RenderCache(cacheDir).put(release, "helm", rendered)
+        await new RenderCache(cacheDir).put(release, "helm", rendered)
         const kept = new RenderCache(cacheDir).get(await demoRelease([api, copy]), "helm")
         expect(kept?.manifests).toBe(rendered.manifests)
         expect(readdirSync(cacheDir)).toHaveLength(1)
     })
 
-    it("keeps apart two releases of one id from two workspaces", () => {
+    it("keeps apart two releases of one id from two workspaces", async () => {
         const cache = new RenderCache(cacheDir)
         const other = { ...release, chart: { ...release.chart, dir: join(scratch, "api") } }
-        cache.put(release, "helm", rendered)
-        new RenderCache(cacheDir).put(other, "helm", { ...rendered, manifests: "kind: Secret\n" })
+        await cache.put(release, "helm", rendered)
+        await new RenderCache(cacheDir).put(other, "helm", {
+            ...rendered,
+            manifests: "kind: Secret\n"
+        })
         expect(readdirSync(cacheDir)).toHaveLength(2)
         expect(cache.get(release, "helm")?.manifests).toBe(rendered.manifests)
     })
 
-    it("deletes the render of a release whose line moved, and keeps the render of another window", () => {
+    it("deletes the render of a release whose line moved, and keeps the render of another window", async () => {
         const window = new RenderCache(cacheDir)
         const other = new RenderCache(cacheDir)
         const api = { ...release, spec: { ...release.spec, id: "api" } }
         const moved = { ...release, spec: { ...release.spec, id: `${release.spec.id}:moved` } }
-        other.put(api, "helm", rendered)
-        window.put(release, "helm", rendered)
-        window.put(moved, "helm", rendered)
+        await other.put(api, "helm", rendered)
+        await window.put(release, "helm", rendered)
+        await window.put(moved, "helm", rendered)
         window.dropReplaced([moved.spec.id])
         expect(window.get(release, "helm")).toBeUndefined()
         expect(window.get(moved, "helm")).toBeDefined()
@@ -134,11 +137,11 @@ describe("RenderCache", () => {
         expect(readdirSync(cacheDir)).toHaveLength(2)
     })
 
-    it("deletes the render that a release used before its chart folder changed", () => {
+    it("deletes the render that a release used before its chart folder changed", async () => {
         const cache = new RenderCache(cacheDir)
         const other = { ...release, chart: { ...release.chart, dir: join(scratch, "api") } }
-        cache.put(release, "helm", rendered)
-        cache.put(other, "helm", rendered)
+        await cache.put(release, "helm", rendered)
+        await cache.put(other, "helm", rendered)
         expect(readdirSync(cacheDir)).toHaveLength(1)
         expect(cache.get(other, "helm")).toBeDefined()
     })
@@ -148,11 +151,11 @@ describe("RenderCache", () => {
         const read = { ...release, spec: { ...release.spec, id: "read" } }
         const unread = { ...release, spec: { ...release.spec, id: "unread" } }
         const fresh = { ...release, spec: { ...release.spec, id: "fresh" } }
-        cache.put(read, "helm", rendered)
-        cache.put(unread, "helm", rendered)
+        await cache.put(read, "helm", rendered)
+        await cache.put(unread, "helm", rendered)
         const old = new Date(Date.now() - RENDER_UNREAD_LIFETIME_MS - 60_000)
         for (const name of readdirSync(cacheDir)) utimesSync(join(cacheDir, name), old, old)
-        cache.put(fresh, "helm", rendered)
+        await cache.put(fresh, "helm", rendered)
         expect(cache.get(read, "helm")).toBeDefined()
         await cache.prune()
         expect(cache.get(read, "helm")).toBeDefined()
@@ -165,7 +168,7 @@ describe("RenderCache", () => {
 describe("cachedRender", () => {
     it("takes the render on disk without calling helm", async () => {
         const cache = new RenderCache(cacheDir)
-        cache.put(release, "no-such-helm", rendered)
+        await cache.put(release, "no-such-helm", rendered)
         const kept = await cachedRender(release, "no-such-helm", cache)
         expect(kept.manifests).toBe(rendered.manifests)
     })

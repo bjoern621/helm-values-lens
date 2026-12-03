@@ -4,7 +4,6 @@ import {
     readdirSync,
     readFileSync,
     realpathSync,
-    renameSync,
     rmSync,
     statSync,
     utimesSync,
@@ -15,6 +14,7 @@ import { delimiter, isAbsolute, join, sep } from "node:path"
 import { stringify } from "yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
+import { moveIntoPlace, partialPath } from "./move"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
 import { countOf } from "./text"
@@ -69,16 +69,31 @@ export class RenderCache {
         return { manifests: entry.manifests, resources: resourcesOf(entry.manifests) }
     }
 
-    put(release: Release, helmPath: string, rendered: Rendered): void {
+    /**
+     * Keeps the render of a release on disk.
+     * A write that fails goes to `log`, and the next start renders the release again.
+     */
+    async put(
+        release: Release,
+        helmPath: string,
+        rendered: Rendered,
+        log: Log = SILENT
+    ): Promise<void> {
         const entry: Entry = {
             fingerprint: fingerprint(release, helmPath, this.schema),
             manifests: rendered.manifests
         }
-        mkdirSync(this.dir, { recursive: true })
-        // A reader never sees half a file, since the rename replaces the old one whole.
-        const partial = `${this.fileOf(release)}.${process.pid}.partial`
-        writeFileSync(partial, JSON.stringify(entry))
-        renameSync(partial, this.fileOf(release))
+        try {
+            mkdirSync(this.dir, { recursive: true })
+            const partial = partialPath(this.fileOf(release))
+            writeFileSync(partial, JSON.stringify(entry))
+            await moveIntoPlace(partial, this.fileOf(release))
+        } catch (error) {
+            log.warn(
+                `${releaseTitle(release.spec)}: could not keep the render on disk: ${(error as Error).message}`
+            )
+            return
+        }
         this.use(release)
     }
 
@@ -160,7 +175,7 @@ export async function cachedRender(
     log.debug(
         `${title}: rendered ${countOf(rendered.resources.size, "resource")} in ${durationSince(started)}`
     )
-    cache?.put(release, helmPath, rendered)
+    await cache?.put(release, helmPath, rendered, log)
     return rendered
 }
 
