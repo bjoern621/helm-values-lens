@@ -852,3 +852,37 @@ spec:
         ])
     })
 })
+
+describe("a chart that does not load", () => {
+    const root = mkdtempSync(join(tmpdir(), "helm-values-lens-unloaded-"))
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    /** Writes the chart `web` with the file `name` in its `charts/` folder and reads the workspace, which holds `web` alone. */
+    async function failureWith(name: string, text: string) {
+        const dir = mkdtempSync(join(root, "workspace-"))
+        const web = join(dir, "web")
+        mkdirSync(join(web, "charts", "cache"), { recursive: true })
+        writeFileSync(join(web, "Chart.yaml"), "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+        writeFileSync(join(web, "charts", name), text)
+        const discovery = await discover([dir], join(dir, "cache"), "/nonexistent/helm")
+        expect(discovery.failures).toHaveLength(1)
+        return { chartsDir: join(web, "charts"), failure: discovery.failures[0]! }
+    }
+
+    it("names the Chart.yaml that does not parse, and keeps the lines below the error", async () => {
+        const { chartsDir, failure } = await failureWith(
+            "cache/Chart.yaml",
+            "apiVersion: v2\nname: cache\nname: store\nversion: 1.0.0\n"
+        )
+        expect(failure.reason).toBe(
+            `${join(chartsDir, "cache", "Chart.yaml")} does not parse: Map keys must be unique at line 3, column 1:`
+        )
+        expect(failure.details).toEqual(["name: cache", "name: store", "^"])
+    })
+
+    it("keeps the cause that tar prints below the command that failed", async () => {
+        const { failure } = await failureWith("cache-1.0.0.tgz", "not an archive")
+        expect(failure.reason).toMatch(/^Command failed: tar -xzf /)
+        expect(failure.details.join("\n")).toMatch(/not in gzip format/)
+    })
+})

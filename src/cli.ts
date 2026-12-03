@@ -9,7 +9,7 @@ import { unknownKeys } from "./release"
 import { renderRelease } from "./render"
 import { dottedPath, splitPathKey } from "./yamlPaths"
 import { discover } from "./workspace"
-import { countOf } from "./text"
+import { countOf, indented } from "./text"
 
 const [root = ".", only] = process.argv.slice(2)
 const cacheDir = join(homedir(), ".cache", "helm-values-lens")
@@ -24,7 +24,9 @@ async function main(): Promise<void> {
     const wanted = (name: string) => only === undefined || name === only
     for (const failure of discovery.failures) {
         if (!wanted(failure.spec.name)) continue
-        console.log(`\n${releaseTitle(failure.spec)}: chart not loaded: ${failure.reason}`)
+        console.log(
+            `\n${releaseTitle(failure.spec)}: chart not loaded: ${indented(failure.reason, failure.details)}`
+        )
     }
     for (const release of discovery.releases) {
         const spec = release.spec

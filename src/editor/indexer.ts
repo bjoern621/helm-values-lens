@@ -9,7 +9,7 @@ import { clearApplicationSetCache } from "../sources/applicationSet"
 import { forgetDiskTexts, readFromDisk, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
-import { countOf, helmError, loggedHelmError } from "../text"
+import { countOf, helmError, indented, loggedHelmError } from "../text"
 import {
     discover,
     inBatches,
@@ -329,8 +329,8 @@ export class Indexer implements vscode.Disposable {
         const head = `${countOf(releases.length, "release")} loaded, ${failures.length} not loaded`
         const lines = [
             ...failures.map(
-                ({ spec, reason }) =>
-                    `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${reason}`
+                ({ spec, reason, details }) =>
+                    `Not loaded: ${releaseTitle(spec)} (${where(spec, root)}): ${indented(reason, details)}`
             ),
             ...[...renderErrors].flatMap(([id, error]) => {
                 const spec = this.state.byId(id)?.spec

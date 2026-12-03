@@ -12,6 +12,9 @@
 - A failed chart download or dependency build names the cause that helm prints on a line of its own, such as `line 6: key "version" already set in map` under `yaml: unmarshal errors:` (named the line above it alone).
 - A failed dependency build names why helm could not reach each repository, such as `connection refused` (named the index that helm missed afterwards, `no cached repository for helm-manager-...`).
 - Under helm 3, a failed download names why the index of its repository did not download (named `helm repo update example did not download the index`).
+- The problem marker and the output channel show every line of the error of a chart that does not load, such as the cause that `tar` prints for a broken archive in `charts/` (showed `Command failed: tar -xzf ...` alone).
+  The status bar tooltip keeps the first line.
+- A `Chart.yaml` that does not parse gets named in the error, such as `charts/cache/Chart.yaml does not parse: Map keys must be unique at line 3, column 1:` (named the line and the column alone).
 
 ## v1.17.0 (2026-12-03)
 

@@ -722,8 +722,15 @@ interface ChartMeta {
     dependencies?: DeclaredDependency[]
 }
 
+/** Reads the Chart.yaml in `dir`. Throws an error that names the file where its YAML does not parse. */
 function chartMeta(dir: string): ChartMeta {
-    return (parse(readFileSync(join(dir, "Chart.yaml"), "utf8"), goYamlV2) ?? {}) as ChartMeta
+    const fsPath = join(dir, "Chart.yaml")
+    const text = readFileSync(fsPath, "utf8")
+    try {
+        return (parse(text, goYamlV2) ?? {}) as ChartMeta
+    } catch (error) {
+        throw new Error(`${fsPath} does not parse: ${(error as Error).message}`)
+    }
 }
 
 /** A chart in a `charts/` folder. */

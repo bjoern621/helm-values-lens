@@ -33,7 +33,21 @@ export function helmError(error: unknown): HelmError {
 /** An error of helm for the output channel: the headline, then every other line indented under it. */
 export function loggedHelmError(error: unknown): string {
     const { headline, details, logged } = helmError(error)
-    return [headline, ...[...details, ...logged].map((line) => `    ${line}`)].join("\n")
+    return indented(headline, [...details, ...logged])
+}
+
+/** Splits an error into its first line and the lines after it, blank lines left out. */
+export function errorLines(error: unknown): { headline: string; details: string[] } {
+    const [headline = "", ...details] = String(error instanceof Error ? error.message : error)
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.trim() !== "")
+    return { headline, details }
+}
+
+/** A headline for the output channel, with each of `details` indented on a line of its own under it. */
+export function indented(headline: string, details: readonly string[]): string {
+    return [headline, ...details.map((line) => `    ${line}`)].join("\n")
 }
 
 /**

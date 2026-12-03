@@ -19,7 +19,7 @@ import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
 import { isInside, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
-import { firstLine } from "./text"
+import { errorLines } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
 import type { Rendered } from "./render"
 import { cachedRender, type RenderCache } from "./renderCache"
@@ -697,7 +697,10 @@ export interface Activity {
 /** A release that did not load, with the reason. */
 export interface Failure {
     spec: ReleaseSpec
+    /** The first line of the error, for a list of one line per release such as the status bar tooltip. */
     reason: string
+    /** The lines of the error after `reason`, such as the cause that `tar` prints below `Command failed` or the code frame of a YAML error. */
+    details: string[]
 }
 
 export interface Discovery {
@@ -783,7 +786,8 @@ export async function discover(
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
-            discovery.failures.push({ spec, reason: firstLine(error) })
+            const { headline, details } = errorLines(error)
+            discovery.failures.push({ spec, reason: headline, details })
             return []
         }
         discovery.releases.push(release)

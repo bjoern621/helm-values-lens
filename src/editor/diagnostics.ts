@@ -113,11 +113,11 @@ export class Diagnostics implements vscode.Disposable {
                 )
             }
         }
-        for (const { spec, reason } of this.state.failures)
+        for (const { spec, reason, details } of this.state.failures)
             add(
                 spec.appFile,
                 wholeLine(spec.appLine),
-                `${releaseTitle(spec)}: chart not loaded: ${reason}`,
+                [`${releaseTitle(spec)}: chart not loaded: ${reason}`, ...details].join("\n"),
                 Warning
             )
         for (const { fsPath, start, end, message } of this.state.notes)
