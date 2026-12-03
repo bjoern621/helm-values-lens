@@ -15,6 +15,7 @@
 - The problem marker and the output channel show every line of the error of a chart that does not load, such as the cause that `tar` prints for a broken archive in `charts/` (showed `Command failed: tar -xzf ...` alone).
   The status bar tooltip keeps the first line.
 - A `Chart.yaml` that does not parse gets named in the error, such as `charts/cache/Chart.yaml does not parse: Map keys must be unique at line 3, column 1:` (named the line and the column alone).
+- The hints of two releases of one name open on the title that tells them apart, such as `platform (staging): ` and `platform (production): ` (both opened on `platform: `).
 
 ## v1.17.0 (2026-12-03)
 

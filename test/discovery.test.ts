@@ -11,7 +11,14 @@ import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { normalizeRepoURL, type ReleaseSpec } from "../src/argo"
-import { releaseTitle, targetsAt, templatePrefix, valueHints } from "../src/hints"
+import {
+    type Hint,
+    releaseTitle,
+    targetsAt,
+    templateHints,
+    templatePrefix,
+    valueHints
+} from "../src/hints"
 import { type Release, readFromDisk } from "../src/release"
 import {
     checkoutsOf,
@@ -243,6 +250,18 @@ describe.skipIf(!hasHelm)("discover", () => {
         const labels = valueHints(values, [named("web-production")]).map((hint) => hint.label)
         expect(labels).toContain("also set by values-production.yaml")
         expect(labels).toContain("overridden: 3 by helm.valuesObject")
+    })
+
+    it("prefixes the hints of two releases of one name with the titles that tell them apart", () => {
+        const platforms = releases.filter((release) => release.spec.name === "platform")
+        const template = join(GITOPS, "charts", "platform", "templates", "web.yaml")
+        const values = join(GITOPS, "charts", "platform", "values.yaml")
+        const prefixes = (hints: Hint[]) => new Set(hints.map((hint) => hint.label.split(": ")[0]))
+        const titles = new Set(["platform (production)", "platform (staging)"])
+        expect(
+            prefixes(templateHints(template, readFileSync(template, "utf8"), platforms))
+        ).toEqual(titles)
+        expect(prefixes(valueHints(values, platforms))).toEqual(titles)
     })
 
     it("names the .Values read under the cursor, not the key whose value holds it", () => {

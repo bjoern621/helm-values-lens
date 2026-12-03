@@ -110,7 +110,7 @@ export function valueHints(
 ): Hint[] {
     const sites = lastLayerSites(settingSites(fsPath, releases))
     const names = new Set(sites.map((site) => site.release.spec.id))
-    const prefix = (release: Release) => (names.size > 1 ? `${release.spec.name}: ` : "")
+    const prefix = (release: Release) => (names.size > 1 ? `${releaseTitle(release.spec)}: ` : "")
     const hints: Hint[] = []
     for (const site of sites) {
         const { release, layerIndex, path } = site
@@ -196,7 +196,7 @@ export function templateHints(
                 const global = read[0] === "global" ? valueAt(release.trace.final, read) : undefined
                 const path = global === undefined ? own : read
                 const final = valueAt(release.trace.final, path)
-                const name = templated.length > 1 ? `${release.spec.name}: ` : ""
+                const name = templated.length > 1 ? `${releaseTitle(release.spec)}: ` : ""
                 hints.push({
                     start: { line: lineIndex, column: match.index },
                     position: { line: lineIndex, column: match.index + match[0].length },
