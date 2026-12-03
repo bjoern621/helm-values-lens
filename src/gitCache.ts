@@ -509,6 +509,7 @@ export function cachedCheckouts(
     }
     return Object.assign(lookup, {
         ...(base.headOf === undefined ? {} : { headOf: base.headOf }),
+        gitCache: true as const,
         fetchFailure: (repoURL: string, revision: GitRevision) =>
             failures.get(failureKey(repoURL, revision))
     })

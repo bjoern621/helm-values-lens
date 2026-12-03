@@ -109,6 +109,8 @@ export interface CheckoutOf {
     headOf?: (checkout: string) => CheckoutHead | undefined
     /** Why the Git cache holds no files of the repository at `revision`. Undefined where it holds them or never tried. */
     fetchFailure?: (repoURL: string, revision: GitRevision) => string | undefined
+    /** Set where a source reads the revision that it names from the Git cache once its checkout lacks it. */
+    gitCache?: true
 }
 
 /** The revision of an Argo CD source: `targetRevision`, with the `tagPrefix` that a version constraint matches tags with. */
@@ -120,16 +122,29 @@ export function argoRevision(source: YAMLMap): GitRevision & { tool: "argo"; tag
     }
 }
 
-/** Why a source finds no files of its repository: the failure of the Git cache, else the missing checkout. */
+/**
+ * Why a source finds no files of its repository: the failure of the Git cache, else the missing checkout.
+ * With the Git cache off, the reason names the setting that turns it on.
+ */
 export function missingCheckoutReason(
     checkoutOf: CheckoutOf,
     repoURL: string,
     revision: GitRevision
 ): string {
-    return (
-        checkoutOf.fetchFailure?.(repoURL, revision) ??
-        `${repoURL} is not checked out in the workspace`
-    )
+    const failure = checkoutOf.fetchFailure?.(repoURL, revision)
+    if (failure !== undefined) return failure
+    const missing = `${repoURL} is not checked out in the workspace`
+    if (checkoutOf.gitCache) return missing
+    return `${missing}. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.`
+}
+
+/** Adds the setting that renders the revision itself to a problem of a checkout on another revision, where the Git cache is off. */
+export function withCacheHint(
+    checkoutOf: CheckoutOf,
+    problem: string | undefined
+): string | undefined {
+    if (problem === undefined || checkoutOf.gitCache) return problem
+    return `${problem}. To render that revision, set helmValuesLens.gitSources to cache.`
 }
 
 /**
@@ -330,11 +345,9 @@ export function readRelease(
         if (failure !== undefined) problems.push(prefix + failure)
         const head = checkoutOf.headOf?.(checkout)
         if (head === undefined) return
-        const problem = revisionProblem(
-            revision.revision,
-            head,
-            basename(checkout),
-            revision.tagPrefix
+        const problem = withCacheHint(
+            checkoutOf,
+            revisionProblem(revision.revision, head, basename(checkout), revision.tagPrefix)
         )
         if (problem !== undefined) problems.push(prefix + problem)
     }

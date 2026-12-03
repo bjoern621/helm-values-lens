@@ -10,6 +10,7 @@
   Git clones the repository into the storage of the extension and takes credentials from its credential helper or the SSH agent.
   The hover names the commit, such as `(files of commit 4f9c1d2 from the Git cache)`.
   The hints of a values file in the workspace leave out a release that reads another revision of that file.
+- While `helmValuesLens.gitSources` stays at `workspace`, a revision warning and the reason of a repository that the workspace lacks name that setting, such as `https://git.example.com/acme/web.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.` (named the missing checkout or the other revision alone).
 
 ### Fixed
 

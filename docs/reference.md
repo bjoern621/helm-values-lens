@@ -221,6 +221,7 @@ A Flux HelmRelease with its chart from a GitRepository warns the same way where 
 The extension weighs the fields of `spec.ref` as source-controller does: `commit`, then `name`, `tag`, `semver` and `branch`.
 A GitRepository without `spec.ref` takes the branch `master`.
 The setting `helmValuesLens.diagnostics.revision` turns the warning off.
+While `helmValuesLens.gitSources` stays at `workspace`, the warning and the reason of a repository that the workspace lacks name that setting, which reads the revision itself.
 
 ### Read another revision from Git
 

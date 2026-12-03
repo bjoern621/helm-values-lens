@@ -333,7 +333,7 @@ spec:
         writeApplication("v1.0.0", "next")
         const discovery = await run(undefined)
         expect(discovery.failures.map((failure) => failure.reason)).toEqual([
-            `${url} is not checked out in the workspace`
+            `${url} is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.`
         ])
     })
 

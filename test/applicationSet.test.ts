@@ -146,7 +146,7 @@ describe("a git directories generator with goTemplate", () => {
         )
         expect(reading.releases).toEqual([])
         expect(messages(reading)).toEqual([
-            `ApplicationSet services, generator 0: https://example.com/fixtures.git is not checked out in the workspace`
+            `ApplicationSet services, generator 0: https://example.com/fixtures.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.`
         ])
     })
 })
@@ -768,7 +768,7 @@ describe("a targetRevision in the template", () => {
 
     it("names a revision that differs from the checkout as a problem of the Application", () => {
         expect(problems("v1.0.0")).toEqual([
-            "targetRevision v1.0.0 differs from the branch main checked out in fixtures"
+            "targetRevision v1.0.0 differs from the branch main checked out in fixtures. To render that revision, set helmValuesLens.gitSources to cache."
         ])
         expect(problems("main")).toBeUndefined()
     })

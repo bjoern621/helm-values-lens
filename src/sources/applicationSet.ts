@@ -17,6 +17,7 @@ import {
 import {
     helmSourcesOf,
     missingCheckoutReason,
+    withCacheHint,
     type ReleaseSpec,
     readRelease,
     sourceLine,
@@ -731,7 +732,10 @@ function gitParams(spec: Record<string, unknown>, mode: Mode, context: Generator
         context.checkoutOf.fetchFailure?.(repoURL, gitRevision) ??
         (head === undefined
             ? undefined
-            : revisionProblem(revision, head, basename(checkout), "", "git generator revision"))
+            : withCacheHint(
+                  context.checkoutOf,
+                  revisionProblem(revision, head, basename(checkout), "", "git generator revision")
+              ))
     if (problem !== undefined) context.problems.add(problem)
     const prefix = typeof spec.pathParamPrefix === "string" ? spec.pathParamPrefix : ""
     const values = isObject(spec.values) ? spec.values : {}

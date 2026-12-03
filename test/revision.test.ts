@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { readApplications } from "../src/argo"
+import { missingCheckoutReason, readApplications } from "../src/argo"
 import { readApplicationSetsWithSkips } from "../src/sources/applicationSet"
 import { readFluxHelmReleases } from "../src/sources/flux"
 import { checkoutsOf, findReleases, loadRelease } from "../src/workspace"
@@ -168,6 +168,21 @@ describe("targetRevision against the checkout", () => {
         readApplications(join(root, "app.yaml"), text, checkoutsOf(index, { [URL]: checkout }))[0]!
             .problems ?? []
 
+    it("names the setting for the Git cache only while the cache is off", () => {
+        const cached = Object.assign(checkoutsOf(index, { [URL]: web }), {
+            gitCache: true as const
+        })
+        expect(
+            readApplications(join(root, "app.yaml"), application("v1.0.0"), cached)[0]!.problems
+        ).toEqual(["targetRevision v1.0.0 differs from the branch main checked out in web"])
+        expect(
+            missingCheckoutReason(cached, "https://example.com/api.git", {
+                tool: "argo",
+                revision: ""
+            })
+        ).toBe("https://example.com/api.git is not checked out in the workspace")
+    })
+
     it("names no problem where the revision names what the checkout holds", () => {
         expect(problems(application("main"))).toEqual([])
         expect(problems(application("refs/heads/main"))).toEqual([])
@@ -179,13 +194,13 @@ describe("targetRevision against the checkout", () => {
 
     it("names the tag, the commit or the constraint that differs from the branch", () => {
         expect(problems(application("v1.0.0"))).toEqual([
-            "targetRevision v1.0.0 differs from the branch main checked out in web"
+            "targetRevision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
         expect(problems(application(first))).toEqual([
-            `targetRevision ${first} differs from the branch main checked out in web`
+            `targetRevision ${first} differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache.`
         ])
         expect(problems(application("v1.0.*"))).toEqual([
-            "targetRevision v1.0.* (v1.0.1) differs from the branch main checked out in web"
+            "targetRevision v1.0.* (v1.0.1) differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
     })
 
@@ -204,7 +219,7 @@ describe("targetRevision against the checkout", () => {
         expect(problems(text)).toEqual([])
         commit(web, "3")
         expect(problems(text)).toEqual([
-            `targetRevision ${second} differs from the branch main checked out in web`
+            `targetRevision ${second} differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache.`
         ])
         git(web, "reset", "-q", "--hard", second)
     })
@@ -215,7 +230,7 @@ describe("targetRevision against the checkout", () => {
             git(web, "gc", "-q")
             expect(problems(application("v1.0.0"))).toEqual([])
             expect(problems(application("main"))).toEqual([
-                "targetRevision main differs from the tag v1.0.0 checked out in web"
+                "targetRevision main differs from the tag v1.0.0 checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
             ])
         } finally {
             git(web, "checkout", "-q", "main")
@@ -228,7 +243,7 @@ describe("targetRevision against the checkout", () => {
         commit(feature, "feature")
         expect(problems(application("feature"), feature)).toEqual([])
         expect(problems(application("main"), feature)).toEqual([
-            "targetRevision main differs from the branch feature checked out in web-feature"
+            "targetRevision main differs from the branch feature checked out in web-feature. To render that revision, set helmValuesLens.gitSources to cache."
         ])
     })
 
@@ -250,7 +265,7 @@ spec:
       ref: values
 `
         expect(problems(text)).toEqual([
-            "$values: targetRevision v1.0.0 differs from the branch main checked out in web"
+            "$values: targetRevision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
     })
 
@@ -272,19 +287,19 @@ spec:
         expect(fluxProblems("{ name: refs/heads/main }")).toEqual([])
         expect(fluxProblems(`{ branch: release-2, commit: ${second} }`)).toEqual([])
         expect(fluxProblems("{ tag: v1.0.0 }")).toEqual([
-            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
         expect(fluxProblems("{ name: refs/tags/v1.0.0 }")).toEqual([
-            "spec.ref.name refs/tags/v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+            "spec.ref.name refs/tags/v1.0.0 of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
         expect(fluxProblems(`{ branch: main, commit: ${first} }`)).toEqual([
-            `spec.ref.commit ${first} of the GitRepository web differs from the branch main checked out in web`
+            `spec.ref.commit ${first} of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache.`
         ])
         expect(fluxProblems("{ branch: main, semver: 1.0.x }")).toEqual([
-            "spec.ref.semver 1.0.x (v1.0.1) of the GitRepository web differs from the branch main checked out in web"
+            "spec.ref.semver 1.0.x (v1.0.1) of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
         expect(fluxProblems("{ tag: v1.0.0, semver: 1.0.x }")).toEqual([
-            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
     })
 
@@ -307,10 +322,10 @@ spec:
         try {
             expect(fluxProblems("{ tag: v2 }")).toEqual([])
             expect(fluxProblems("{ branch: v2 }")).toEqual([
-                "spec.ref.branch v2 of the GitRepository web differs from the branch main checked out in web"
+                "spec.ref.branch v2 of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
             ])
             expect(fluxProblems('{ semver: ">=1.0.0" }')).toEqual([
-                "spec.ref.semver >=1.0.0 (v1.0.1) of the GitRepository web differs from the branch main checked out in web"
+                "spec.ref.semver >=1.0.0 (v1.0.1) of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
             ])
         } finally {
             git(web, "branch", "-D", "v2")
@@ -323,7 +338,7 @@ spec:
         git(web, "branch", "master", first)
         try {
             expect(fluxProblems(undefined)).toEqual([
-                "the default branch master of the GitRepository web differs from the branch main checked out in web"
+                "the default branch master of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
             ])
         } finally {
             git(web, "branch", "-D", "master")
@@ -332,7 +347,7 @@ spec:
 
     it("compares the GitRepository of a HelmChart that chartRef names", () => {
         expect(fluxProblems("{ tag: v1.0.0 }", chartRefRelease)).toEqual([
-            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web"
+            "spec.ref.tag v1.0.0 of the GitRepository web differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         ])
     })
 
@@ -350,7 +365,9 @@ spec:
 
     it("compares the revision of an ApplicationSet git generator on each Application", () => {
         expect(setReading("v1.0.0").releases.map((spec) => spec.problems)).toEqual([
-            ["git generator revision v1.0.0 differs from the branch main checked out in web"]
+            [
+                "git generator revision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
+            ]
         ])
         expect(setReading("main").releases.map((spec) => spec.problems)).toEqual([undefined])
         expect(setReading("v1.0.0", "chart", false).releases.map((spec) => spec.problems)).toEqual([
@@ -377,7 +394,9 @@ spec:
         expect(releases.map((spec) => [spec.name, spec.problems])).toEqual([
             [
                 "v1.0.0-chart",
-                ["git generator revision v1.0.0 differs from the branch main checked out in web"]
+                [
+                    "git generator revision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
+                ]
             ],
             ["main-chart", undefined]
         ])
@@ -386,13 +405,15 @@ spec:
     it("names a revision once where the generator and targetRevision agree", () => {
         const text = applicationSet("v1.0.0", "chart", "v1.0.0")
         expect(setReadingOf(text).releases.map((spec) => spec.problems)).toEqual([
-            ["targetRevision v1.0.0 differs from the branch main checked out in web"]
+            [
+                "targetRevision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
+            ]
         ])
     })
 
     it("logs the revision of a git generator that yields no Application", () => {
         expect(setReading("v1.0.0", "missing").skips.map((skip) => skip.message)).toEqual([
-            `ApplicationSet web, generator 0: git generator revision v1.0.0 differs from the branch main checked out in web`
+            `ApplicationSet web, generator 0: git generator revision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache.`
         ])
     })
 
@@ -404,7 +425,7 @@ spec:
         )
         const release = await loadRelease(spec!, join(root, "cache"), NO_HELM)
         expect(release.problems).toContain(
-            "targetRevision v1.0.0 differs from the branch main checked out in web"
+            "targetRevision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
         )
     })
 })

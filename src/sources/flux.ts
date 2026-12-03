@@ -5,6 +5,7 @@ import {
     type ChartRef,
     type LayerSource,
     missingCheckoutReason,
+    withCacheHint,
     type Parameter,
     type ReleaseSpec
 } from "../argo"
@@ -233,7 +234,10 @@ function helmChart(
         context.checkoutOf.fetchFailure?.(url, revision) ??
         (head === undefined
             ? undefined
-            : gitRepositoryRefProblem(fields, head, name, basename(checkout)))
+            : withCacheHint(
+                  context.checkoutOf,
+                  gitRepositoryRefProblem(fields, head, name, basename(checkout))
+              ))
     return {
         chart: { kind: "directory", dir: normalize(join(checkout, chartName)) },
         valuesFiles: layers,
