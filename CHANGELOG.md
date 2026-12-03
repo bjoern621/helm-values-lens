@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.16.0 (2026-12-03)
+
 ### Added
 
 - A warning icon with a count in the status bar sums up the releases that could not load their chart or render, and the problems of the releases and their files.
