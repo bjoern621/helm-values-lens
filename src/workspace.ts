@@ -33,6 +33,7 @@ import {
 import { readFluxHelmReleases } from "./sources/flux"
 import { readHelmfile } from "./sources/helmfile"
 import { readKustomizeHelmCharts } from "./sources/kustomize"
+import { logBrokenDocuments } from "./sources/yamlNodes"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./sources/types"
 
 /** The files that may describe a release: YAML, Helmfile templates and a kustomization without extension. */
@@ -335,8 +336,18 @@ function folderEndingWith(index: WorkspaceIndex, key: string): string | undefine
     return undefined
 }
 
-const argoReader: SourceReader = (file, context) =>
-    readApplications(file.fsPath, file.text, context.checkoutOf, context.notes)
+const argoReader: SourceReader = (file, context) => {
+    if (!file.text.includes("argoproj.io")) return []
+    logBrokenDocuments(
+        context.logs,
+        file.fsPath,
+        file.text,
+        "goYamlV2",
+        /kind:\s*Application\b/,
+        "the Application"
+    )
+    return readApplications(file.fsPath, file.text, context.checkoutOf, context.notes)
+}
 
 const DEFAULT_READERS: readonly SourceReader[] = [
     argoReader,

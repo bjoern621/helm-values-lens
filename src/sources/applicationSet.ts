@@ -29,7 +29,7 @@ import { type GitRevision, revisionProblem } from "../revision"
 import { messageOf } from "../text"
 import type { Position } from "../yamlPaths"
 import type { SourceContext, SourceNote, SourceReader, WorkspaceFile } from "./types"
-import { mapAt, mapDocuments, pushNote, scalarAt, stringAt } from "./yamlNodes"
+import { logBrokenDocuments, mapAt, mapDocuments, pushNote, scalarAt, stringAt } from "./yamlNodes"
 
 /**
  * The parameters of one generated Application.
@@ -91,6 +91,15 @@ const DECISIVE_FIELDS = ["metadata.name", "spec.source", "spec.sources", "spec.d
 
 /** Reads the Applications that the ApplicationSets of a file generate. Hands the skips to the notes of the context. */
 export const readApplicationSets: SourceReader = (file, context) => {
+    if (!file.text.includes("argoproj.io")) return []
+    logBrokenDocuments(
+        context.logs,
+        file.fsPath,
+        file.text,
+        "goYamlV2",
+        /kind:\s*ApplicationSet\b/,
+        "the ApplicationSet"
+    )
     const { releases, skips } = readApplicationSetsWithSkips(file, context)
     for (const skip of skips) pushNote(context.notes, skip)
     return releases

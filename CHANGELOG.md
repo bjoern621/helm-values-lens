@@ -40,6 +40,7 @@
 - The note on a `templatePatch` that does not parse names the cause on one line, such as `templatePatch does not parse as YAML (Flow sequence in block collection must be sufficiently indented and end with a ] at line 1, column 9)` (put the lines of the patch around the error into the note).
 - A Flux HelmRelease reads `spec.values` as kustomize-controller builds it: `mode: 0777` gives 511 (gave 777).
 - The "Chart defaults" release of a Chart.yaml that quotes its `"name"` key points at that key (pointed at the first line).
+- An Argo CD Application or ApplicationSet that holds a YAML error names the error and its line in the output, as a Flux HelmRelease does (showed nothing).
 - A kustomize `helmCharts` entry takes the fields that a `<<` key merges into it (missed them: a merged `name` left the chart unresolved).
 - A Helmfile state file and its environment values read as Helmfile v1 reads them, with go-yaml v3.
   A plain `0777` reads as 511, `1_000` as 1000 and `0X1F` as 31 (read 777 and the texts `1_000` and `0X1F`).

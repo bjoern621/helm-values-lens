@@ -877,6 +877,34 @@ spec:
             { fsPath, line: 6 }
         ])
     })
+
+    it.each(["Application", "ApplicationSet"])(
+        "hands back a YAML error of an Argo CD %s as a log, without a note",
+        async (kind) => {
+            const dir = join(root, `broken-${kind}`)
+            mkdirSync(dir)
+            const fsPath = join(dir, "app.yaml")
+            writeFileSync(
+                fsPath,
+                `apiVersion: argoproj.io/v1alpha1\nkind: ${kind}\nmetadata:\n  name: web\nspec:\n  destination:\n    namespace: web\n     server: https://kubernetes.default.svc\n`
+            )
+            const discovery = await discover([dir], join(root, "cache"), "/nonexistent/helm")
+            expect(discovery.notes).toEqual([])
+            expect(
+                discovery.logs.map(({ fsPath, start, message }) => ({
+                    fsPath,
+                    line: start.line,
+                    message
+                }))
+            ).toEqual([
+                {
+                    fsPath,
+                    line: 6,
+                    message: expect.stringMatching(`^the ${kind} holds a YAML error: `)
+                }
+            ])
+        }
+    )
 })
 
 describe("a chart that does not load", () => {
