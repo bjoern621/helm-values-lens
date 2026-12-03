@@ -9,6 +9,10 @@
 - A Git source that the cache cannot fetch without git names the cause as `git did not start. Install it and put it on the PATH of VS Code.` (showed `Error: git did not start.`).
 - A `--set` parameter whose name starts with a member that every JavaScript object holds, such as `constructor.a` or `toString[0]`, sets its value (refused as `constructor holds no map`).
 - `toJson` in an ApplicationSet with `goTemplate` writes a line separator (U+2028) or a paragraph separator (U+2029) as `\u2028` or `\u2029`, as Argo CD does (wrote the character as it stands).
+- A chart with a folder named `values.yaml` or `values.schema.json`, or a file named `charts`, loads as helm reads it, without defaults, schema or dependencies from that entry (failed with `EISDIR: illegal operation on a directory` or `ENOTDIR: not a directory`, or showed the schema as broken).
+- A dependency that `charts/` holds as a link to a chart folder loads as helm loads it (got left out with its defaults and its schema).
+- A Helmfile release whose `chart` names a file, such as a chart archive, says that the reader reads no chart from a file (read the file as a chart folder and failed).
+- A kustomize `helmCharts` entry whose local chart path leads to a file pulls the chart from its `repo`, as kustomize does (read the file as a chart folder and failed).
 
 ## v1.19.1 (2026-12-03)
 

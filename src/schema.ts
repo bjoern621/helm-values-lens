@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import Ajv, { type ErrorObject, type ValidateFunction } from "ajv"
 import Ajv2019 from "ajv/dist/2019"
 import Ajv2020 from "ajv/dist/2020"
 import { isPlainMap, valueAt } from "./coalesce"
+import { isFile } from "./paths"
 import { firstLine } from "./text"
 import { dottedPath, type ValuePath } from "./yamlPaths"
 
@@ -38,7 +39,7 @@ export interface SchemaError {
 /** Reads the `values.schema.json` beside the `values.yaml` of a chart, or undefined where the chart has none. */
 export function readSchema(dir: string, prefix: ValuePath, label: string): ChartSchema | undefined {
     const fsPath = join(dir, "values.schema.json")
-    if (!existsSync(fsPath)) return undefined
+    if (!isFile(fsPath)) return undefined
     try {
         const schema: unknown = JSON.parse(readFileSync(fsPath, "utf8"))
         if (!isPlainMap(schema))

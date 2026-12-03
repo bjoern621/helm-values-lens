@@ -41,7 +41,7 @@ import {
     writeIntoPlace
 } from "./diskCache"
 import { removeTree } from "./move"
-import { isFile, isInside, treeStamp } from "./paths"
+import { isFile, isFolder, isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { displayURL, FileError, firstLine, helmError, inOneLine, messageOf } from "./text"
@@ -703,17 +703,17 @@ interface PackedChart {
 
 /** Lists the charts in the folder `chartsDir`: each folder and each archive that holds a Chart.yaml. An archive gets unpacked into `cacheDir`. */
 async function chartsIn(chartsDir: string, cacheDir: string): Promise<PackedChart[]> {
-    if (!existsSync(chartsDir)) return []
+    if (!isFolder(chartsDir)) return []
     const charts: PackedChart[] = []
-    for (const item of readdirSync(chartsDir, { withFileTypes: true })) {
-        const entry = join(chartsDir, item.name)
-        const dir = item.isDirectory()
+    for (const name of readdirSync(chartsDir)) {
+        const entry = join(chartsDir, name)
+        const dir = isFolder(entry)
             ? entry
-            : item.name.endsWith(".tgz")
+            : name.endsWith(".tgz")
               ? await unpackedDependency(entry, cacheDir)
               : undefined
         if (dir === undefined || !holdsChart(dir)) continue
-        charts.push({ dir, name: String(readChartFile(dir).name ?? item.name), entry })
+        charts.push({ dir, name: String(readChartFile(dir).name ?? name), entry })
     }
     return charts
 }
@@ -1025,7 +1025,7 @@ async function buildFailure(
 
 function defaultsLayer(dir: string, label: string, kind: "chart" | "subchart"): Layer {
     const fsPath = join(dir, "values.yaml")
-    const text = existsSync(fsPath) ? readFileSync(fsPath, "utf8") : ""
+    const text = isFile(fsPath) ? readFileSync(fsPath, "utf8") : ""
     const parsed = parseValues(text)
     return { kind, label, fsPath, offset: undefined, data: parsed.data ?? {}, sites: parsed.sites }
 }

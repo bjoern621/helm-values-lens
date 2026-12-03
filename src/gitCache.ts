@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path"
 import { type CheckoutOf, normalizeRepoURL } from "./argo"
 import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
-import { isInside } from "./paths"
+import { isFile, isInside } from "./paths"
 import { clock, durationSince, type Log, SILENT } from "./log"
 import {
     backedOff,
@@ -293,13 +293,13 @@ export class GitCache {
             }
         }
         try {
-            const mirrored = existsSync(join(mirror, "HEAD"))
+            const mirrored = isMirrored(mirror)
             const due =
                 !mirrored ||
                 this.forced.has(key) ||
                 (this.now() - state.fetchedAt >= GIT_FETCH_INTERVAL_MS && !this.backedOff(state))
             if (due) await sync()
-            if (!existsSync(join(mirror, "HEAD"))) {
+            if (!isMirrored(mirror)) {
                 const reason = retryText(state.failure ?? { at: this.now(), message: "" })
                 for (const revision of wanted.revisions.keys())
                     answer(revision, { kind: "failed", reason })
@@ -355,7 +355,7 @@ export class GitCache {
     /** Clones the mirror, or fetches into it, and keeps the time or the failure in `state`. Throws the failure. */
     private async sync(key: string, state: RepoState, mirror: string, log: Log): Promise<void> {
         const started = this.now()
-        const cloning = !existsSync(join(mirror, "HEAD"))
+        const cloning = !isMirrored(mirror)
         const verb = cloning ? "clone" : "fetch"
         log.info(`${cloning ? "Cloning" : "Fetching"} ${displayURL(state.url)}`)
         try {
@@ -549,6 +549,11 @@ export function workspaceTwin(dir: string, cache: GitCache, base: CheckoutOf): s
 
 function revisionKey(revision: GitRevision): string {
     return JSON.stringify(revision)
+}
+
+/** Whether the folder `mirror` holds a clone, which git marks with its `HEAD` file. */
+function isMirrored(mirror: string): boolean {
+    return isFile(join(mirror, "HEAD"))
 }
 
 /** Reads the branches, tags and other refs of a mirror with the commit of each, and the branch of its HEAD. */

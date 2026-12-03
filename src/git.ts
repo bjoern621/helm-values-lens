@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
+import { isFile, isFolder } from "./paths"
 
 /** How deep `[include] path` may nest, as git limits it. */
 const MAX_INCLUDE_DEPTH = 10
@@ -207,12 +208,12 @@ export interface GitDirs {
 export function gitDirsOf(checkout: string): GitDirs | undefined {
     const dotGit = join(checkout, ".git")
     try {
-        if (statSync(dotGit).isDirectory()) return { gitDir: dotGit, commonDir: dotGit }
+        if (isFolder(dotGit)) return { gitDir: dotGit, commonDir: dotGit }
         const named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1]
         if (named === undefined) return undefined
         const gitDir = resolve(checkout, named)
         const common = join(gitDir, "commondir")
-        const commonDir = existsSync(common)
+        const commonDir = isFile(common)
             ? resolve(gitDir, readFileSync(common, "utf8").trim())
             : gitDir
         return { gitDir, commonDir }

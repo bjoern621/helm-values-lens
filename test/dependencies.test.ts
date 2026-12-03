@@ -8,6 +8,7 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
+    symlinkSync,
     utimesSync,
     writeFileSync
 } from "node:fs"
@@ -17,7 +18,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { buildDependencies } from "../src/chart"
+import { buildDependencies, loadChart } from "../src/chart"
 import { helmCall, linkChart, renderRelease } from "../src/render"
 import { findReleases, loadRelease } from "../src/workspace"
 import { hasHelm, oursAndHelms } from "./helmValues"
@@ -473,5 +474,39 @@ describe("a packaged dependency in charts/", () => {
         for (const chart of charts)
             expect(chart.dependencies.map((each) => each.key)).toEqual(["cache"])
         expect(readdirSync(unpacked).filter((name) => name.endsWith(".partial"))).toEqual([])
+    })
+})
+
+describe("loadChart", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-load-"))
+    const cacheDir = join(scratch, "cache")
+    afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+
+    function chartAt(name: string): string {
+        const dir = join(scratch, name)
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, "Chart.yaml"), `apiVersion: v2\nname: ${name}\nversion: 1.0.0\n`)
+        return dir
+    }
+
+    it("reads no defaults, schema or dependencies from a folder or a file where helm expects the other, as helm does", async () => {
+        const web = chartAt("web")
+        writeFileSync(join(web, "charts"), "")
+        mkdirSync(join(web, "values.yaml"))
+        mkdirSync(join(web, "values.schema.json"))
+        const chart = await loadChart(web, cacheDir)
+        expect(chart.dependencies).toEqual([])
+        expect(chart.schemas).toEqual([])
+        expect(chart.layers.map((layer) => layer.data)).toEqual([{}])
+    })
+
+    it("reads a dependency that charts/ links to, as helm does", async () => {
+        const cache = chartAt("cache")
+        writeFileSync(join(cache, "values.yaml"), "size: 1\n")
+        const api = chartAt("api")
+        mkdirSync(join(api, "charts"))
+        symlinkSync(cache, join(api, "charts", "cache"), "junction")
+        const chart = await loadChart(api, cacheDir)
+        expect(chart.dependencies.map((each) => each.key)).toEqual(["cache"])
     })
 })

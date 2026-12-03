@@ -14,7 +14,7 @@ import {
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
 import { isPlainMap, mergeMaps, sameValue, valueAt } from "../coalesce"
-import { fromSharedFolder, isFolder, pathFrom, sameFile } from "../paths"
+import { fromSharedFolder, isFile, isFolder, pathFrom, sameFile } from "../paths"
 import { countOf } from "../text"
 import type { KeySite } from "../yamlPaths"
 import { renderTemplate, type Rendering, type TemplateData, type UnreadAction } from "./goTemplate"
@@ -1421,7 +1421,10 @@ function chartOf(state: State, chart: string, version: string): ChartRef {
     if (chart === "") return { kind: "unresolved", reason: "the release names no chart" }
     if (hasOciScheme(chart)) return { kind: "repository", ...splitOciChart(chart), version }
     const dir = normalize(isAbsolute(chart) ? chart : join(state.dir, chart))
-    if (existsSync(dir)) return { kind: "directory", dir }
+    if (isFolder(dir)) return { kind: "directory", dir }
+    // Helmfile hands a file such as a chart archive to helm as written.
+    if (isFile(dir))
+        return { kind: "unresolved", reason: `the reader reads no chart from the file ${dir}` }
     const parts = chart.split("/")
     const repository = parts.length === 2 ? state.repositories.get(parts[0]!) : undefined
     if (repository?.unread !== undefined)

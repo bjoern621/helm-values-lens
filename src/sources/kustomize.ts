@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs"
 import { dirname, isAbsolute, join, normalize } from "node:path"
 import { isMap, isScalar, isSeq, type Node, type YAMLMap } from "../yaml"
 import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
 import { hasOciScheme, helmRepository } from "../chart"
 import { isKustomizationFile } from "../kustomization"
+import { isFolder } from "../paths"
 import type { SourceReader } from "./types"
 import {
     addNote,
@@ -95,7 +95,7 @@ function readHelmChart(
     const absChartHome =
         repo !== "" && version !== "" ? join(homeDir, `${name}-${version}`) : homeDir
     const localDir = join(absChartHome, name)
-    const local = existsSync(localDir)
+    const local = isFolder(localDir)
     const chart: ChartRef =
         name === ""
             ? { kind: "unresolved", reason: "chart name cannot be empty" }

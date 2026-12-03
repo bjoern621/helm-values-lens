@@ -288,6 +288,25 @@ describe("readHelmfile", () => {
         ])
     })
 
+    it("reads a local chart from a folder alone, as helmfile does", () => {
+        const fsPath = join(FIXTURES, "helmfile", "remote", "helmfile.yaml")
+        const text = [
+            "releases:",
+            "  - name: a",
+            "    chart: ../values",
+            "  - name: b",
+            "    chart: ../helmfile.yaml",
+            ""
+        ].join("\n")
+        expect(readText(readHelmfile, fsPath, text).map((spec) => spec.chart)).toEqual([
+            { kind: "directory", dir: join(FIXTURES, "helmfile", "values") },
+            {
+                kind: "unresolved",
+                reason: `the reader reads no chart from the file ${HELMFILE}`
+            }
+        ])
+    })
+
     it("reads a plain number in a text field as written, as Helmfile decodes it", () => {
         const fsPath = join(FIXTURES, "helmfile", "remote", "helmfile.yaml")
         const text = [
@@ -1763,6 +1782,22 @@ describe("readKustomizeHelmCharts", () => {
         const [web, api] = readText(readKustomizeHelmCharts, fsPath, text)
         expect(api).toMatchObject({ name: "api", releaseName: "api" })
         expect(api!.chart).toEqual(web!.chart)
+    })
+
+    it("takes a local chart from a folder alone, as kustomize does", () => {
+        const text = [
+            "helmGlobals:",
+            "  chartHome: values",
+            "helmCharts:",
+            "  - name: base.yaml",
+            "    releaseName: web",
+            ""
+        ].join("\n")
+        const [web] = readText(readKustomizeHelmCharts, KUSTOMIZATION, text)
+        expect(web!.chart).toEqual({
+            kind: "unresolved",
+            reason: `no repo specified for pull, no chart found at ${join(FIXTURES, "kustomize", "values", "base.yaml")}`
+        })
     })
 
     it("keeps silent about an empty helmCharts", () => {
