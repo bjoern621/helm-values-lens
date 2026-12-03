@@ -20,43 +20,44 @@ You set up nothing.
 
 ![A Deployment template with the final value after each .Values read, such as 1.28 after .Values.image.tag](docs/template.png)
 
-Open a chart template to see the value that your release renders after each `.Values` read.
+Open a chart template to see an inlay hint with the value that your release renders after each `.Values` read.
 
 ## Fix a typo in one keystroke
 
 ![The quick fix renames the misspelled key resoures to resources](docs/quick-fix.gif)
 
 Helm Values Lens warns on each key that no chart reads.
-Its quick fix renames the key to the one a typo away.
+Press `Ctrl+.` (Quick Fix) to rename the key to the one a typo away.
 
 ## Catch schema errors before the deploy
 
 ![The value Sometimes under image.pullPolicy gets an error: it must be one of Always, IfNotPresent, Never](docs/schema-error.png)
 
-Helm Values Lens marks each value that the chart's `values.schema.json` rejects as an error.
+Helm Values Lens reports each value that the chart's `values.schema.json` rejects as an error in the Problems panel.
 `helm template` would fail on the same value.
 
-## Complete keys and values from the chart
+## Complete keys and values with IntelliSense
 
 ![Typing re suggests replicas and resources, with the schema description of replicas](docs/completion-keys.png)
 
 ![After pullPolicy: the suggestions hold Always, IfNotPresent and Never from the schema](docs/completion-values.png)
 
 Type a key or a value to get suggestions from the chart defaults, its templates and its schema.
+Type `.Values.` in a template to get the keys that each values file of your releases sets.
 
 ## Find every place a key lives
 
 ![Shift+F12 on image.tag lists the template that reads it and each values file that sets it](docs/references.png)
 
-Press `Shift+F12` to list each layer that sets a key and each template line that reads it.
-Press `F12` to jump to the line whose value wins.
-Press `F2` to rename the key in all of them.
+Press `Shift+F12` (Find All References) to list each layer that sets a key and each template line that reads it.
+Press `F12` (Go to Definition) to jump to the line whose value wins.
+Press `F2` (Rename Symbol) to rename the key in all of them.
 
 ## Open a release's values, chart and manifests
 
-![Above an Argo CD Application, a code lens per release: Final values: 3 layers, Chart web, Rendered 1 resource](docs/code-lens.png)
+![Above an Argo CD Application, a CodeLens per release: Final values: 3 layers, Chart web, Rendered 1 resource](docs/code-lens.png)
 
-Click the code lens above each Application, Helmfile release, HelmRelease or kustomization to open its final values, its chart files or its rendered manifests.
+Click the CodeLens above each Application, Helmfile release, HelmRelease or kustomization to open its final values, its chart files or its rendered manifests.
 
 ## Pick the release for a shared file
 
@@ -67,8 +68,7 @@ Click the release in the status bar to pick the one whose values the hints show.
 
 ## See what did not load
 
-A warning icon with a count in the status bar sums up the releases that could not load their chart or render, and the problems of the releases and their files.
-Its tooltip lists them by kind.
+The status bar counts the releases that could not load their chart or render and the problems of their files.
 A click opens the Problems panel.
 
 ## Install
@@ -81,21 +81,7 @@ code --install-extension bjoern621.helm-values-lens
 
 To download remote charts and render manifests, put `helm` on your `PATH` or set its path in `helmValuesLens.helmPath`.
 The hints of a chart in your workspace work without it.
-
-## Give helm access to your charts
-
-A chart from a private repository or registry downloads with the credentials that you gave helm.
-Run the command for each once, then `Helm Values Lens: Reload Releases`:
-
-```sh
-# Helm repository
-helm repo add example https://charts.example.com --username <user>
-
-# OCI registry
-helm registry login registry.example.com --username <user>
-```
-
-The [reference](docs/reference.md#give-helm-access-to-your-charts) shows tokens, cloud registries and your own certificate authority.
+To download a chart from a private repository or registry, give helm its credentials first, as the [reference](docs/reference.md#give-helm-access-to-your-charts) shows.
 
 ## Where it works
 
