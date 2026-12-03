@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.17.0 (2026-12-03)
+
 ### Added
 
 - The message of a failed `helm template` offers `Show Output`.
