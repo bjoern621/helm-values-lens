@@ -191,10 +191,7 @@ export function templateHints(
         lines.forEach((line, index) => {
             const lineIndex = firstLine + index
             for (const match of line.matchAll(VALUES_READ)) {
-                const read = match[1]!.slice(1).split(".")
-                const own = [...prefix, ...read]
-                const global = read[0] === "global" ? valueAt(release.trace.final, read) : undefined
-                const path = global === undefined ? own : read
+                const path = templateReadPath(release, prefix, match[1]!.slice(1).split("."))
                 const final = valueAt(release.trace.final, path)
                 const name = templated.length > 1 ? `${releaseTitle(release.spec)}: ` : ""
                 hints.push({
@@ -263,6 +260,20 @@ export function templatePrefix(fsPath: string, release: Release): string[] | und
         (candidate) => !release.disabled.has(candidate.key) && inTemplates(fsPath, candidate.dir)
     )
     return dependency === undefined ? undefined : [...dependency.path]
+}
+
+/**
+ * The path in the values of `release` that a `.Values` read names in a template under `prefix`.
+ * A read of `global` takes the top-level `global` where that sets the path, since helm hands each dependency the globals of its parents.
+ */
+export function templateReadPath(
+    release: Release,
+    prefix: readonly string[],
+    read: ValuePath
+): ValuePath {
+    const own = [...prefix, ...read]
+    if (read[0] !== "global" || valueAt(release.trace.final, read) === undefined) return own
+    return read
 }
 
 function inTemplates(fsPath: string, chartDir: string): boolean {

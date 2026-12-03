@@ -31,6 +31,13 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
 - Suggestions while you type a key in a values file or a values block: the keys that the chart defaults, reads in a template or names in its schema.
   Each suggestion shows the description and the default of its key.
   After `key: `, the suggestions hold the values that the schema allows, `true` and `false` for a boolean and the chart default.
+- Suggestions after `.Values.` or `$.Values.` in a template: the keys of each release that renders it.
+  These hold the keys that the chart defaults, reads or names in its schema, and the keys that any values file of the release sets.
+  Each suggestion shows the final value of its key.
+  Its documentation lists the layers of each release.
+  A key that holds a list or a scalar gets no suggestions below it.
+  A key that needs `index`, such as `my-key`, stays out.
+  A path relative to `with` or `range`, such as `.tag` inside `{{ with .Values.image }}`, gets no suggestions.
 - On hover over the line that names a release, such as `metadata.name` of an Application: its chart and its values layers.
 - Above the release in its Application, Helmfile, HelmRelease or kustomization: the number of values layers, the chart defaults included, a link named after the chart that opens its files and the state of the last render.
 - A problem marker on the release where its chart could not be loaded or `helm template` could not render it.
@@ -292,6 +299,7 @@ These stay out of the trace:
 | `helmValuesLens.hover.showAllLayers`  | `true`      | Lists every values layer of the release in the hover, the ones that leave the key alone included.                                                                      |
 | `helmValuesLens.inlayHints.enabled`   | `true`      | Shows the final value next to each key and each `.Values` read.                                                                                                        |
 | `helmValuesLens.codeLens.enabled`     | `true`      | Shows the code lens above each release.                                                                                                                                |
+| `helmValuesLens.completion.enabled`   | `true`      | Suggests keys and values in values files and the keys after `.Values` in a template.                                                                                   |
 | `helmValuesLens.diagnostics.enabled`  | `true`      | Marks unread keys, schema errors and releases that failed to load or render.                                                                                           |
 | `helmValuesLens.diagnostics.revision` | `true`      | Marks a release whose `targetRevision`, GitRepository `spec.ref` or git generator `revision` names another revision than its checkout holds.                           |
 | `helmValuesLens.gitSources`           | `workspace` | `cache` reads the revision that a Git source names from a clone in the extension's storage where the checkout holds another one or the workspace lacks the repository. |

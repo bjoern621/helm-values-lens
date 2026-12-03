@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Typing `.Values.` in a chart template suggests the keys of the release, the keys that only your values files set included, such as `podAnnotations.team` from `values-production.yaml`.
+  Each suggestion shows the final value of its key.
+- The setting `helmValuesLens.completion.enabled` turns the suggestions off.
+
 ## v1.17.1 (2026-12-03)
 
 ### Fixed

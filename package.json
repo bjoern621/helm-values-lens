@@ -105,6 +105,12 @@
                     "description": "Shows the final values, the chart and the render of each release above the line that names it.",
                     "scope": "window"
                 },
+                "helmValuesLens.completion.enabled": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Suggests keys and values in values files, and the keys after .Values in a template.",
+                    "scope": "window"
+                },
                 "helmValuesLens.diagnostics.enabled": {
                     "type": "boolean",
                     "default": true,

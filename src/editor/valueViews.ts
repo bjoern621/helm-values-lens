@@ -58,7 +58,7 @@ function inlayHints(state: LensState, document: vscode.TextDocument): vscode.Inl
 }
 
 /** Names a file from its workspace folder, with the folder's name in a workspace of several folders. */
-function workspacePath(fsPath: string): string {
+export function workspacePath(fsPath: string): string {
     return vscode.workspace.asRelativePath(fsPath)
 }
 

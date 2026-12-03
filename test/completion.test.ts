@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
-import { completionsAt } from "../src/completion"
+import { completionsAt, readCompletionsAt, typedRead } from "../src/completion"
 import type { Release } from "../src/release"
 import { findReleases, loadRelease } from "../src/workspace"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
@@ -96,5 +96,96 @@ describe("value completion", () => {
 
     it("offers true and false for a boolean default", () => {
         expect(labels(suggest("legacy:\n  enabled: ‸"))).toEqual(["false", "true"])
+    })
+})
+
+const TEMPLATE = join(FIXTURES, "charts/app/templates/configmap.yaml")
+const SUB_TEMPLATE = join(FIXTURES, "charts/app/charts/sub/templates/configmap.yaml")
+
+/** The keys suggested after the `.Values` read that `before` ends on, in the template at `fsPath`. */
+function readKeys(before: string, fsPath = TEMPLATE, releases = [release]) {
+    const read = typedRead(before)
+    if (read === undefined) return undefined
+    return readCompletionsAt(fsPath, read, releases, { allLayers: false })
+}
+
+const readLabels = (before: string, fsPath = TEMPLATE) =>
+    readKeys(before, fsPath)
+        ?.map((c) => c.label)
+        .sort()
+
+describe("the .Values read that the cursor types", () => {
+    it("takes the whole keys before the last dot and starts the key at the cursor after it", () => {
+        expect(typedRead("{{ .Values.image.re")).toEqual({ path: ["image"], start: 17 })
+        expect(typedRead("{{ .Values.")).toEqual({ path: [], start: 11 })
+    })
+
+    it("takes a read from the root context", () => {
+        expect(typedRead("{{ $.Values.image.")).toEqual({ path: ["image"], start: 18 })
+    })
+
+    it("ends on no read after a variable or a field of another value", () => {
+        expect(typedRead("{{ $root.Values.")).toBeUndefined()
+        expect(typedRead("{{ .Chart.Values.")).toBeUndefined()
+        expect(typedRead("{{ .Values")).toBeUndefined()
+        expect(typedRead("image.tag: 1.")).toBeUndefined()
+    })
+})
+
+describe("key completion after .Values", () => {
+    it("offers the top-level keys of the chart", () => {
+        const found = readLabels("{{ .Values.")!
+        expect(found).toContain("image")
+        expect(found).toContain("cache")
+        expect(found).toContain("global")
+    })
+
+    it("offers a key that only a values file of the release sets", () => {
+        expect(readLabels("{{ .Values.podAnnotations.")).toEqual(["note", "team"])
+    })
+
+    it("names the final value of each key", () => {
+        const repository = readKeys("{{ .Values.image.")!.find((c) => c.label === "repository")!
+        expect(repository).toMatchObject({ kind: "read", detail: "myrepo", text: "repository" })
+        expect(repository.documentation).toContain("myrepo")
+    })
+
+    it("offers no keys inside a list or a scalar", () => {
+        expect(readLabels("{{ .Values.tolerations.")).toEqual([])
+        expect(readLabels("{{ .Values.replicas.")).toEqual([])
+    })
+
+    it("offers the keys of a dependency from its key in the parent values", () => {
+        const found = readLabels("{{ .Values.", SUB_TEMPLATE)!
+        expect(found).toEqual(["global", "size", "ttl"])
+        expect(readKeys("{{ .Values.", SUB_TEMPLATE)!.find((c) => c.label === "ttl")).toMatchObject(
+            {
+                path: ["cache", "ttl"],
+                detail: "120"
+            }
+        )
+    })
+
+    it("offers the globals of the parent in a dependency", () => {
+        const found = readKeys("{{ .Values.global.", SUB_TEMPLATE)!
+        expect(found.map((c) => c.label).sort()).toEqual(["region", "tier"])
+        expect(found.find((c) => c.label === "region")).toMatchObject({
+            path: ["global", "region"]
+        })
+    })
+
+    it("offers nothing in a file that no release renders", () => {
+        expect(readKeys("{{ .Values.", join(FIXTURES, "envs/prod.yaml"))).toEqual([])
+    })
+
+    it("lists a key known to two releases once, with the count of distinct values", () => {
+        const other = {
+            ...release,
+            trace: { ...release.trace, final: { ...release.trace.final, replicas: 7 } }
+        } as Release
+        const found = readKeys("{{ .Values.", TEMPLATE, [release, other])!
+        expect(found.filter((c) => c.label === "replicas")).toHaveLength(1)
+        expect(found.find((c) => c.label === "replicas")!.detail).toBe("2 values")
+        expect(found.find((c) => c.label === "image")!.detail).toBe("{2 keys}")
     })
 })

@@ -1,19 +1,21 @@
-import { isPlainMap } from "./coalesce"
-import { preview, releaseTitle } from "./hints"
-import { codeSpan, markdownText, schemaMarkdown } from "./markdown"
+import { isPlainMap, valueAt } from "./coalesce"
+import { preview, releaseTitle, templatePrefix, templateReadPath } from "./hints"
+import { codeSpan, markdownText, type PathDetails, pathMarkdown, schemaMarkdown } from "./markdown"
 import { valuesRegion } from "./quickFixes"
 import { type KnownKey, knownKeys, type Release } from "./release"
 import { schemaField } from "./schema"
 import { stringify } from "./yaml"
 import { dottedPath, type Position, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
+import { countOf } from "./text"
 
 /** What a completed key takes after its colon: a nested map, a list or a scalar on the same line. */
 export type ValueShape = "map" | "list" | "scalar"
 
 /** One suggestion for a key or a value at the cursor of a values text. */
 export interface Completion {
-    kind: "key" | "value"
+    /** A key or a value of a values text, or a key after a `.Values` read of a template. */
+    kind: "key" | "value" | "read"
     label: string
     /** The YAML text that the suggestion inserts, quoted where the plain label would read as another type. */
     text: string
@@ -85,6 +87,107 @@ export function completionsAt(
             completion.documentation +
             (contributing.size > 1 ? `\n\n$(layers) ${markdownText(titles.join(", "))}` : "")
     }))
+}
+
+/** A `.Values` read that the cursor types in a template: the keys before the last dot, and where the key after it starts. */
+export interface TypedRead {
+    path: ValuePath
+    /** The column where the key after the last dot starts. */
+    start: number
+}
+
+/** `.Values` or `$.Values`, then whole keys, then the key that the cursor types. A variable such as `$root.Values` stays out. */
+const READ_TYPED = /(?<![\w$)\]])\$?\.Values((?:\.[A-Za-z_]\w*)*)\.(\w*)$/
+
+/** A key that a template can name after a dot. Any other key needs `index`, such as `index .Values "my-key"`. */
+const READ_KEY = /^[A-Za-z_]\w*$/
+
+/** Reads the `.Values` path that the text before the cursor ends on, or undefined where it ends on none. */
+export function typedRead(before: string): TypedRead | undefined {
+    const match = READ_TYPED.exec(before)
+    if (match === null) return undefined
+    return {
+        path: match[1] === "" ? [] : match[1]!.slice(1).split("."),
+        start: before.length - match[2]!.length
+    }
+}
+
+/**
+ * Suggests the keys after a `.Values` read that the cursor types in the template `fsPath`.
+ * Each release that renders the template adds the keys that its chart defaults, reads or describes in a schema, and the keys that any of its values files set.
+ * A key known to several releases appears once, its documentation naming the final value of each.
+ * A read that reaches a list or a scalar gets no keys.
+ */
+export function readCompletionsAt(
+    fsPath: string,
+    read: TypedRead,
+    releases: readonly Release[],
+    details: PathDetails
+): Completion[] {
+    const found = new Map<string, { completion: Completion; values: unknown[]; docs: string[] }>()
+    for (const release of releases) {
+        const prefix = templatePrefix(fsPath, release)
+        if (prefix === undefined) continue
+        for (const name of readKeys(release, prefix, read.path)) {
+            if (!READ_KEY.test(name)) continue
+            const path = templateReadPath(release, prefix, [...read.path, name])
+            const value = valueAt(release.trace.final, path)
+            const doc = pathMarkdown(release, path, fsPath, details)
+            const known = found.get(name)
+            if (known !== undefined) {
+                known.values.push(value)
+                known.docs.push(doc)
+                continue
+            }
+            found.set(name, {
+                completion: {
+                    kind: "read",
+                    label: name,
+                    text: name,
+                    path,
+                    shape: shapeOf(value),
+                    detail: undefined,
+                    documentation: "",
+                    replaceFrom: read.start,
+                    indent: ""
+                },
+                values: [value],
+                docs: [doc]
+            })
+        }
+    }
+    return [...found.values()].map(({ completion, values, docs }) => {
+        const previews = new Set(values.map((value) => preview(value, 40)))
+        return {
+            ...completion,
+            detail: previews.size === 1 ? [...previews][0] : countOf(previews.size, "value"),
+            documentation: [...new Set(docs)].join("\n\n---\n\n")
+        }
+    })
+}
+
+/**
+ * The keys of the map that a read of `typed` reaches in a template under `prefix`, or none where the read reaches a list or a scalar.
+ * Under a dependency, `global` holds the globals of its parents beside its own.
+ */
+function readKeys(release: Release, prefix: readonly string[], typed: ValuePath): Set<string> {
+    const final = release.trace.final
+    const paths = [[...prefix, ...typed]]
+    if (prefix.length > 0 && typed[0] === "global") paths.push([...typed])
+    const keys = new Set<string>()
+    for (const path of paths) {
+        const value = valueAt(final, path)
+        if (value !== undefined && !isPlainMap(value)) continue
+        if (isPlainMap(value)) for (const name of Object.keys(value)) keys.add(name)
+        for (const name of knownKeys(release, path).keys()) keys.add(name)
+    }
+    if (prefix.length > 0 && typed.length === 0 && isPlainMap(valueAt(final, ["global"])))
+        keys.add("global")
+    return keys
+}
+
+function shapeOf(value: unknown): ValueShape {
+    return isPlainMap(value) ? "map" : Array.isArray(value) ? "list" : "scalar"
 }
 
 function releaseCompletions(release: Release, context: CursorContext): ReleaseCompletion[] {
