@@ -1209,6 +1209,7 @@ function flatten(data: Record<string, unknown>): Params {
     return params
 }
 
+/** Merges `override` into `base` as `mergo.Merge` with `mergo.WithOverride` does in `applicationset/generators/merge.go` of Argo CD. */
 function deepMerge(base: Params, override: Params): Params {
     const merged: Params = { ...base }
     for (const [key, value] of Object.entries(override)) {

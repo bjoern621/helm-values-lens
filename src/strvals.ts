@@ -111,7 +111,7 @@ export function settingPath(name: string): string[] {
 }
 
 /**
- * Merges the values of `over` into `base` the way Helm merges its `--values` files (`MergeMaps`).
+ * Merges the values of `over` into `base` the way Helm merges its `--values` files: `MergeMaps` of `pkg/chart/v2/loader` in helm 4, `mergeMaps` of `pkg/cli/values` in helm 3.
  * A map merges key by key. Any other value replaces, a null included.
  */
 export function mergeMaps(

@@ -1201,7 +1201,11 @@ function valuesFileData(
     }
 }
 
-/** Merges `over` into `base` as helmfile merges values: maps key by key, a list or a scalar in place of the old one. */
+/**
+ * Merges `over` into `base` as `MergeMaps` of `pkg/maputil` in helmfile does: maps key by key, a scalar in place of the old one.
+ * A null leaves a key of `base` alone.
+ * A list replaces the old one whole, where helmfile 1.3.0 and later merge a list that holds a null item by item.
+ */
 function merged(
     base: Record<string, unknown>,
     over: Record<string, unknown>

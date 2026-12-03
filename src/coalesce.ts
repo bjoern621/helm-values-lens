@@ -36,7 +36,8 @@ export interface Trace {
 }
 
 /**
- * Merges the layers as Helm does and records which layer set each path.
+ * Merges the layers as `CoalesceValues` of Helm does and records which layer set each path.
+ * Helm keeps it in `pkg/chart/common/util` from helm 4 on, in `pkg/chartutil` before.
  * A map merges into the map below it key by key.
  * A scalar or a list replaces whatever sat at its path, a whole map included.
  * A null deletes the key, the defaults below it included. A null in the chart defaults leaves the key unset.
