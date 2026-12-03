@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { dirname, isAbsolute, join, normalize } from "node:path"
 import { isMap, isScalar, isSeq, type Node, type YAMLMap } from "../yaml"
 import type { ChartRef, LayerSource, ReleaseSpec } from "../argo"
+import { hasOciScheme, helmRepository } from "../chart"
 import { isKustomizationFile } from "../kustomization"
 import type { SourceReader } from "./types"
 import {
@@ -14,8 +15,7 @@ import {
     logBrokenDocuments,
     lineOf,
     objectLayer,
-    stringAt,
-    withoutOciScheme
+    stringAt
 } from "./yamlNodes"
 
 /** Kustomize's `HelmDefaultHome`. */
@@ -106,7 +106,12 @@ function readHelmChart(
                       kind: "unresolved",
                       reason: `no repo specified for pull, no chart found at ${localDir}`
                   }
-                : { kind: "repository", repoURL: withoutOciScheme(repo), chart: name, version }
+                : {
+                      kind: "repository",
+                      repoURL: hasOciScheme(repo) ? helmRepository(repo).url : repo,
+                      chart: name,
+                      version
+                  }
 
     const appLine = lineOf(nodeAt(entry, "name"), at)
     const releaseName = stringAt(entry, "releaseName")

@@ -142,6 +142,13 @@ describe("helmRepository", () => {
             key: "https://charts.example.com"
         })
     })
+
+    it("splits an OCI chart URL into the registry path that helmRepository reads and the chart", async () => {
+        const { helmRepository, splitOciChart } = await import("../src/chart")
+        const split = splitOciChart("oci://registry.example.com/charts/web//")
+        expect(split).toEqual({ repoURL: "registry.example.com/charts", chart: "web" })
+        expect(helmRepository(split.repoURL).oci).toBe(true)
+    })
 })
 
 describe("a server that sends a web page in place of a chart", () => {

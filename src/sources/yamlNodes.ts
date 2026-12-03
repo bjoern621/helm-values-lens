@@ -303,15 +303,3 @@ function resourcesOf(file: WorkspaceFile): Resource[] {
     byPath.set(file.fsPath, resources)
     return resources
 }
-
-/** Splits an OCI chart URL such as `oci://ghcr.io/org/charts/app` into the registry path and the chart. */
-export function splitOciChart(url: string): { repoURL: string; chart: string } {
-    const path = withoutOciScheme(url).replace(/\/$/, "")
-    const slash = path.lastIndexOf("/")
-    return { repoURL: path.slice(0, Math.max(slash, 0)), chart: path.slice(slash + 1) }
-}
-
-/** `chartDir` reads a `repoURL` without a scheme as an OCI registry. */
-export function withoutOciScheme(url: string): string {
-    return url.replace(/^oci:\/\//, "")
-}

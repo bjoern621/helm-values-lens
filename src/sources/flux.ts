@@ -8,6 +8,7 @@ import {
     type Parameter,
     type ReleaseSpec
 } from "../argo"
+import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
 import { sha256 } from "../hash"
 import { isKustomizationFile } from "../kustomization"
 import { GIT_REPOSITORY_REF_FIELDS, type GitRevision, gitRepositoryRefProblem } from "../revision"
@@ -31,9 +32,7 @@ import {
     readWorkspaceText,
     type Resource,
     scalarAt,
-    splitOciChart,
-    stringAt,
-    withoutOciScheme
+    stringAt
 } from "./yamlNodes"
 
 /** Helm caps a release name at 53 characters. Flux shortens a longer default name with a hash. */
@@ -157,7 +156,7 @@ function chartOf(
 
 function ociChart(spec: YAMLMap | undefined): ResolvedChart {
     const url = stringAt(spec, "url") ?? ""
-    if (!url.startsWith("oci://")) return unresolved(`the OCIRepository has no oci:// URL`)
+    if (!hasOciScheme(url)) return unresolved("the OCIRepository names no OCI registry in spec.url")
     const ref = mapAt(spec, "ref")
     const version = stringAt(ref, "tag") ?? stringAt(ref, "semver") ?? ""
     return { chart: { kind: "repository", ...splitOciChart(url), version }, valuesFiles: [] }
@@ -199,12 +198,11 @@ function helmChart(
     const url = stringAt(mapAt(source.root, "spec"), "url") ?? ""
 
     if (kind === "HelmRepository") {
-        const oci =
-            stringAt(mapAt(source.root, "spec"), "type") === "oci" || url.startsWith("oci://")
+        const oci = stringAt(mapAt(source.root, "spec"), "type") === "oci" || hasOciScheme(url)
         return {
             chart: {
                 kind: "repository",
-                repoURL: oci ? withoutOciScheme(url) : url,
+                repoURL: oci ? helmRepository(url).url : url,
                 chart: chartName,
                 version: version === "*" ? "" : version
             },

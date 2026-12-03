@@ -12,6 +12,7 @@ import {
     type YAMLMap
 } from "../yaml"
 import type { ChartRef, LayerSource, Parameter, ReleaseSpec } from "../argo"
+import { hasOciScheme, helmRepository, splitOciChart } from "../chart"
 import { isPlainMap, sameValue } from "../coalesce"
 import { isFolder, sameFile } from "../paths"
 import { countOf } from "../text"
@@ -34,9 +35,7 @@ import {
     readWorkspaceText,
     scalarAt,
     scalarText,
-    splitOciChart,
-    textAt,
-    withoutOciScheme
+    textAt
 } from "./yamlNodes"
 
 const HELMFILE_NAME = /^helmfile\.ya?ml(\.gotmpl)?$/
@@ -1392,14 +1391,14 @@ function readRelease(state: State, inherited: Inherited, release: ReleaseFields)
 
 /**
  * Resolves a chart as helmfile does: a folder relative to the helmfile wins.
- * `oci://` names a registry. `repo/chart` names a chart from the repository that `repositories:` names.
+ * A URL with the OCI scheme names a registry. `repo/chart` names a chart from the repository that `repositories:` names.
  */
 function chartOf(state: State, chart: string, version: string): ChartRef {
     const unread = unrenderedIn(state, chart + version)
     if (unread !== undefined)
         return { kind: "unresolved", reason: `the chart holds ${described(unread)}` }
     if (chart === "") return { kind: "unresolved", reason: "the release names no chart" }
-    if (chart.startsWith("oci://")) return { kind: "repository", ...splitOciChart(chart), version }
+    if (hasOciScheme(chart)) return { kind: "repository", ...splitOciChart(chart), version }
     const dir = normalize(isAbsolute(chart) ? chart : join(state.dir, chart))
     if (existsSync(dir)) return { kind: "directory", dir }
     const parts = chart.split("/")
@@ -1412,7 +1411,7 @@ function chartOf(state: State, chart: string, version: string): ChartRef {
     if (repository !== undefined)
         return {
             kind: "repository",
-            repoURL: repository.oci ? withoutOciScheme(repository.url) : repository.url,
+            repoURL: repository.oci ? helmRepository(repository.url).url : repository.url,
             chart: parts[1]!,
             version
         }

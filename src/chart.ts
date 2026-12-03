@@ -208,6 +208,21 @@ export function helmRepository(repoURL: string): HelmRepository {
 }
 
 /**
+ * Tells whether `url` opens on `oci://`, the way helmfile, kustomize and Flux name an OCI registry.
+ * Argo CD names one without a scheme, which `helmRepository` reads as well.
+ */
+export function hasOciScheme(url: string): boolean {
+    return url.startsWith("oci://")
+}
+
+/** Splits an OCI chart URL such as `oci://ghcr.io/org/charts/app` into the registry path and the chart. */
+export function splitOciChart(url: string): { repoURL: string; chart: string } {
+    const path = helmRepository(url).url
+    const slash = path.lastIndexOf("/")
+    return { repoURL: path.slice(0, Math.max(slash, 0)), chart: path.slice(slash + 1) }
+}
+
+/**
  * Gets each call of `helm pull` with the chart and its version, such as `web 1.2.0`. A chart in the cache or a remembered failure calls none.
  * A range gets `resolving` and its name as written, such as `web ^1.2.0` or `web (latest)`, since helm resolves it and downloads in one call.
  */
