@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs"
+import { type Dirent, readdirSync, readFileSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import {
@@ -18,7 +18,7 @@ import { buildRelease, type ReadText, readFromDisk, type Release } from "./relea
 import { remotesOf, shortCommit } from "./git"
 import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
-import { isInside, pathFrom, sameFile } from "./paths"
+import { filesUnder, isInside, pathFrom, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
 import { errorLines, messageOf } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
@@ -251,17 +251,10 @@ function workspaceChart(dir: string, names: string[]): WorkspaceChart {
 
 /** Whether a template of the chart or of one of its dependencies holds an Argo CD Application. */
 export function rendersApplications(chart: LoadedChart): boolean {
-    const walk = (folder: string): boolean => {
-        if (!existsSync(folder)) return false
-        for (const entry of readdirSync(folder, { withFileTypes: true })) {
-            const path = join(folder, entry.name)
-            if (entry.isDirectory() ? walk(path) : holdsApplication(readFileSync(path, "utf8")))
-                return true
-        }
-        return false
-    }
     return [chart.dir, ...chart.dependencies.map((dependency) => dependency.dir)].some((dir) =>
-        walk(join(dir, "templates"))
+        filesUnder(join(dir, "templates")).some((path) =>
+            holdsApplication(readFileSync(path, "utf8"))
+        )
     )
 }
 

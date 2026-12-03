@@ -1,4 +1,3 @@
-import { existsSync, readdirSync, statSync } from "node:fs"
 import { basename, dirname, join, sep } from "node:path"
 import * as vscode from "vscode"
 import { releaseTitle } from "../hints"
@@ -10,7 +9,7 @@ import type { Indexer } from "./indexer"
 import type { LensState } from "./state"
 import type { VirtualDocs } from "./virtualDocs"
 import type { WorkingFile } from "./workingFile"
-import { pathFrom, sameFile } from "../paths"
+import { filesUnder, isFile, pathFrom, sameFile } from "../paths"
 
 /** Registers the commands of the palette, the CodeLens and the status bar. */
 export function registerCommands(
@@ -242,15 +241,6 @@ function nearness(fsPath: string, dir: string): number {
 
 /** Lists the values file and the templates of a chart folder, without the charts that it depends on. */
 function chartFiles(dir: string): string[] {
-    const files = existsSync(join(dir, "values.yaml")) ? [join(dir, "values.yaml")] : []
-    const walk = (folder: string) => {
-        if (!existsSync(folder)) return
-        for (const name of readdirSync(folder).sort()) {
-            const path = join(folder, name)
-            if (statSync(path).isDirectory()) walk(path)
-            else files.push(path)
-        }
-    }
-    walk(join(dir, "templates"))
-    return files
+    const values = join(dir, "values.yaml")
+    return [...(isFile(values) ? [values] : []), ...filesUnder(join(dir, "templates"))]
 }

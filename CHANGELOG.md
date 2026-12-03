@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- A chart whose `templates` folder holds a link to a folder loads, with each linked folder read once (failed with `EISDIR: illegal operation on a directory`, or with `ELOOP` for a link back up the chart).
+
 ## v1.19.1 (2026-12-03)
 
 ### Fixed

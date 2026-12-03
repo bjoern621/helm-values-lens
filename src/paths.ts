@@ -1,4 +1,4 @@
-import { statSync } from "node:fs"
+import { readdirSync, realpathSync, statSync } from "node:fs"
 import { readdir, realpath, stat } from "node:fs/promises"
 import { join, posix, win32 } from "node:path"
 
@@ -75,6 +75,32 @@ export function fromSharedFolder(
         shared++
     const base = (folders[0] ?? []).slice(0, shared).join(path.sep) || path.sep
     return files.map((file) => pathFrom(base, file, platform))
+}
+
+/**
+ * Lists each file under `dir` in the order of the names, following links into folders once.
+ * A missing `dir` gives an empty list.
+ */
+export function filesUnder(dir: string): string[] {
+    const files: string[] = []
+    const visited = new Set<string>()
+    const walk = (folder: string): void => {
+        let real: string
+        try {
+            real = realpathSync(folder)
+        } catch {
+            return
+        }
+        if (visited.has(real)) return
+        visited.add(real)
+        for (const name of readdirSync(folder).sort()) {
+            const path = join(folder, name)
+            if (isFolder(path)) walk(path)
+            else if (isFile(path)) files.push(path)
+        }
+    }
+    walk(dir)
+    return files
 }
 
 /**

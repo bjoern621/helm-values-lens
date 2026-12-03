@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { LayerSource, ReleaseSpec } from "./argo"
 import type { Dependency, LoadedChart } from "./chart"
 import { mergeMaps, parametersData } from "./strvals"
 import { coalesce, isPlainMap, type Layer, type Trace, valueAt } from "./coalesce"
-import { isFolder } from "./paths"
+import { filesUnder, isFolder } from "./paths"
 import { type SchemaError, schemaErrors, type SchemaField, schemaField, schemaKeys } from "./schema"
 import { parseValues, pathKey, splitPathKey, startsWith, type ValuePath } from "./yamlPaths"
 
@@ -234,12 +234,7 @@ function templateReads(chart: LoadedChart): Set<string> {
 
 /** Lists the YAML, `.tpl`, `.txt` and JSON files under `dir`, in every folder below it. */
 export function templateFiles(dir: string): string[] {
-    if (!existsSync(dir)) return []
-    return readdirSync(dir).flatMap((name) => {
-        const path = join(dir, name)
-        if (statSync(path).isDirectory()) return templateFiles(path)
-        return /\.(ya?ml|tpl|txt|json)$/.test(name) ? [path] : []
-    })
+    return filesUnder(dir).filter((path) => /\.(ya?ml|tpl|txt|json)$/.test(path))
 }
 
 /**

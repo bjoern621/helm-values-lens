@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { fromSharedFolder, isInside, pathFrom, sameFile, tildePath, treeStamp } from "../src/paths"
+import {
+    filesUnder,
+    fromSharedFolder,
+    isInside,
+    pathFrom,
+    sameFile,
+    tildePath,
+    treeStamp
+} from "../src/paths"
 
 describe("two paths of one file", () => {
     it("match on Windows whatever the case of the drive letter and the names", () => {
@@ -124,5 +132,34 @@ describe("treeStamp", () => {
 
     it("lists nothing for a folder that does not exist", async () => {
         expect(await treeStamp(join(root, "gone"))).toEqual([])
+    })
+})
+
+describe("filesUnder", () => {
+    const root = mkdtempSync(join(tmpdir(), "files-under-test-"))
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    it("lists each file in the order of the names, following a link into a folder once", () => {
+        const chart = join(root, "web")
+        const shared = join(root, "shared")
+        mkdirSync(join(chart, "templates"), { recursive: true })
+        mkdirSync(shared, { recursive: true })
+        writeFileSync(join(chart, "values.yaml"), "")
+        writeFileSync(join(chart, "templates", "b.yaml"), "")
+        writeFileSync(join(chart, "templates", "a.yaml"), "")
+        writeFileSync(join(shared, "_helpers.tpl"), "")
+        symlinkSync(shared, join(chart, "lib"), "junction")
+        symlinkSync(chart, join(chart, "templates", "loop"), "junction")
+        symlinkSync(join(root, "gone"), join(chart, "broken"), "junction")
+        expect(filesUnder(chart)).toEqual([
+            join(chart, "lib", "_helpers.tpl"),
+            join(chart, "templates", "a.yaml"),
+            join(chart, "templates", "b.yaml"),
+            join(chart, "values.yaml")
+        ])
+    })
+
+    it("lists nothing for a folder that does not exist", () => {
+        expect(filesUnder(join(root, "gone"))).toEqual([])
     })
 })
