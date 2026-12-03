@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { mkdir, readdir, readFile, stat, utimes } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
 import { type CheckoutOf, normalizeRepoURL } from "./argo"
 import { PULL_RETRY_DELAY_MS, safeName } from "./chart"
@@ -7,7 +7,7 @@ import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { isInside } from "./paths"
 import { clock, durationSince, type Log, SILENT } from "./log"
-import { writeIntoPlace } from "./diskCache"
+import { pruneUnread, touch, writeIntoPlace } from "./diskCache"
 import { removeTree } from "./move"
 import { ProgramError, ProgramMissingError, ProgramTimeoutError, runProgram } from "./process"
 import { messageOf } from "./text"
@@ -249,21 +249,7 @@ export class GitCache {
                 await removeTree(dir)
                 continue
             }
-            const commits = join(dir, "commits")
-            let names: string[]
-            try {
-                names = await readdir(commits)
-            } catch {
-                continue
-            }
-            for (const name of names) {
-                const path = join(commits, name)
-                try {
-                    if ((await stat(path)).mtimeMs < cutoff) await removeTree(path)
-                } catch {
-                    // Another window deleted it meanwhile.
-                }
-            }
+            await pruneUnread(join(dir, "commits"), GIT_UNUSED_LIFETIME_MS, this.now())
         }
         this.writeStates()
     }
@@ -438,10 +424,7 @@ export class GitCache {
                 onExport(work)
             }
             await work
-        } else if (!this.touched.has(commitDir)) {
-            const now = new Date(this.now())
-            await utimes(commitDir, now, now).catch(() => undefined)
-        }
+        } else if (!this.touched.has(commitDir)) touch(commitDir, this.now())
         this.touched.add(commitDir)
     }
 

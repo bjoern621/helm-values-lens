@@ -1,10 +1,11 @@
-import { existsSync } from "node:fs"
-import { mkdir } from "node:fs/promises"
-import { dirname } from "node:path"
+import { existsSync, utimesSync } from "node:fs"
+import { mkdir, readdir, stat } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import {
     dropStalePartials,
     moveIfFree,
     moveIntoPlace,
+    PARTIAL_SUFFIX,
     partialPath,
     removeTree,
     TargetTakenError
@@ -44,6 +45,48 @@ export async function placeInto(
     } catch (error) {
         await removeTree(from)
         if (!(error instanceof TargetTakenError) || isComplete?.(target) !== true) throw error
+    }
+}
+
+/**
+ * Marks an entry of the cache as read for `pruneUnread`, which goes by the modification time.
+ * Another window may have deleted the entry meanwhile.
+ */
+export function touch(path: string, now = Date.now()): void {
+    const time = new Date(now)
+    try {
+        utimesSync(path, time, time)
+    } catch {
+        return
+    }
+}
+
+/**
+ * Deletes each entry in `dir` that nobody wrote or touched for `lifetimeMs`.
+ * `among` limits the prune to the entries whose name it accepts.
+ * A partial stays for `dropStalePartials`.
+ * An entry that another window deletes or replaces meanwhile gets skipped.
+ */
+export async function pruneUnread(
+    dir: string,
+    lifetimeMs: number,
+    now = Date.now(),
+    among: (name: string) => boolean = () => true
+): Promise<void> {
+    let names: string[]
+    try {
+        names = await readdir(dir)
+    } catch {
+        return
+    }
+    for (const name of names) {
+        if (name.endsWith(PARTIAL_SUFFIX) || !among(name)) continue
+        const path = join(dir, name)
+        try {
+            if ((await stat(path)).mtimeMs < now - lifetimeMs) await removeTree(path)
+        } catch {
+            continue
+        }
     }
 }
 

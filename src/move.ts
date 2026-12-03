@@ -141,6 +141,9 @@ export function removeTree(path: string): Promise<void> {
 /** Marks the partials of this load of the module, apart from those of another window or of a test that loads it afresh. */
 const WRITER = `${process.pid}-${randomBytes(3).toString("hex")}`
 
+/** Ends the name of each partial, which `dropStalePartials` looks for. */
+export const PARTIAL_SUFFIX = ".partial"
+
 let partials = 0
 
 /**
@@ -151,7 +154,7 @@ let partials = 0
  */
 export function partialPath(target: string): string {
     partials += 1
-    return `${target}.${WRITER}-${partials}.partial`
+    return `${target}.${WRITER}-${partials}${PARTIAL_SUFFIX}`
 }
 
 /** Removes each partial download or write in `dir` older than `PARTIAL_LIFETIME_MS`. A partial that another window removes meanwhile gets skipped. */
@@ -163,7 +166,7 @@ export async function dropStalePartials(dir: string, now = Date.now()): Promise<
         return
     }
     for (const name of names) {
-        if (!name.endsWith(".partial")) continue
+        if (!name.endsWith(PARTIAL_SUFFIX)) continue
         const path = join(dir, name)
         try {
             if ((await stat(path)).mtimeMs < now - PARTIAL_LIFETIME_MS) await removeTree(path)

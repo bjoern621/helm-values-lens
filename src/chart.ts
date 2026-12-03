@@ -5,10 +5,9 @@ import {
     readFileSync,
     rmSync,
     statSync,
-    utimesSync,
     writeFileSync
 } from "node:fs"
-import { copyFile, cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises"
 import {
     basename,
     dirname,
@@ -25,7 +24,7 @@ import type { Layer } from "./coalesce"
 import { sha256 } from "./hash"
 import { HelmNotFoundError } from "./helmBinary"
 import { clock, type Log, SILENT, durationSince } from "./log"
-import { freshPartial, placeInto, writeIntoPlace } from "./diskCache"
+import { freshPartial, placeInto, pruneUnread, touch, writeIntoPlace } from "./diskCache"
 import { removeTree } from "./move"
 import { isInside, treeStamp } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
@@ -972,16 +971,6 @@ function hashOf(text: string): string {
     return sha256(text, 16)
 }
 
-/** Marks a build as read for `dropUnreadBuilds`, which goes by the modification time. Another window may have deleted it meanwhile. */
-function touch(folder: string): void {
-    const now = new Date()
-    try {
-        utimesSync(folder, now, now)
-    } catch {
-        return
-    }
-}
-
 /**
  * Builds the dependencies of the chart in `dir` into `target` with `helm dependency build`.
  * The build runs in a copy of the Chart.yaml and the Chart.lock, which keeps the digest of the lock valid.
@@ -1085,22 +1074,10 @@ async function copyLocalDependency(source: string, mirror: string, partial: stri
 }
 
 /** Deletes each build of dependencies in `buildsDir` that no window read for `BUILD_UNREAD_LIFETIME_MS`. */
-async function dropUnreadBuilds(buildsDir: string, now = Date.now()): Promise<void> {
-    let names: string[]
-    try {
-        names = await readdir(buildsDir)
-    } catch {
-        return
-    }
-    for (const each of names) {
-        if (!each.startsWith(BUILD_PREFIX) || each.endsWith(".partial")) continue
-        const path = join(buildsDir, each)
-        try {
-            if ((await stat(path)).mtimeMs < now - BUILD_UNREAD_LIFETIME_MS) await removeTree(path)
-        } catch {
-            continue
-        }
-    }
+function dropUnreadBuilds(buildsDir: string, now = Date.now()): Promise<void> {
+    return pruneUnread(buildsDir, BUILD_UNREAD_LIFETIME_MS, now, (name) =>
+        name.startsWith(BUILD_PREFIX)
+    )
 }
 
 /**

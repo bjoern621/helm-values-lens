@@ -1,7 +1,7 @@
-import { readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs"
-import { readdir, rm, stat, writeFile } from "node:fs/promises"
+import { readFileSync, realpathSync, rmSync, statSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { writeIntoPlace } from "./diskCache"
+import { pruneUnread, touch, writeIntoPlace } from "./diskCache"
 import { sha256 } from "./hash"
 import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
@@ -120,22 +120,8 @@ export class RenderCache {
      * Deletes each render unread for `RENDER_UNREAD_LIFETIME_MS`, such as one whose Application got removed.
      * A file that another window deletes or replaces meanwhile gets skipped.
      */
-    async prune(now = Date.now()): Promise<void> {
-        let names: string[]
-        try {
-            names = await readdir(this.dir)
-        } catch {
-            return
-        }
-        for (const name of names) {
-            const path = join(this.dir, name)
-            try {
-                if ((await stat(path)).mtimeMs < now - RENDER_UNREAD_LIFETIME_MS)
-                    await rm(path, { force: true })
-            } catch {
-                continue
-            }
-        }
+    prune(now = Date.now()): Promise<void> {
+        return pruneUnread(this.dir, RENDER_UNREAD_LIFETIME_MS, now)
     }
 
     private fileOf(release: Release): string {
@@ -182,16 +168,6 @@ function fileName(release: Release): string {
         ...release.spec.layers.map((layer) => layer.fsPath)
     ]
     return `${sha256(JSON.stringify(key), 32)}.json`
-}
-
-/** Marks a render as read for `prune`, which goes by the modification time. Another window may have deleted it meanwhile. */
-function touch(file: string): void {
-    const now = new Date()
-    try {
-        utimesSync(file, now, now)
-    } catch {
-        return
-    }
 }
 
 /**

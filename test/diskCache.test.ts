@@ -12,7 +12,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeEach, describe, expect, it } from "vitest"
-import { freshPartial, writeIntoPlace } from "../src/diskCache"
+import { freshPartial, pruneUnread, touch, writeIntoPlace } from "../src/diskCache"
 import { PARTIAL_LIFETIME_MS, partialPath } from "../src/move"
 
 const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-disk-cache-"))
@@ -97,5 +97,45 @@ describe("writeIntoPlace", () => {
         writeFileSync(join(target, "values.yaml"), "")
         await writeIntoPlace(target, (partial) => chartAt(partial, "web"), hasChart)
         expect(readdirSync(target)).toEqual(["Chart.yaml"])
+    })
+})
+
+describe("pruneUnread", () => {
+    const lifetime = 60_000
+    const now = Date.now()
+    const longAgo = new Date(now - 2 * lifetime)
+
+    /** Writes the entries `names` into `dir`, a name ending in `/` as a folder, each last read long ago. */
+    function oldEntries(...names: string[]): void {
+        mkdirSync(dir, { recursive: true })
+        for (const name of names) {
+            const path = join(dir, name)
+            if (name.endsWith("/")) mkdirSync(join(path, "templates"), { recursive: true })
+            else writeFileSync(path, "")
+            utimesSync(path, longAgo, longAgo)
+        }
+    }
+
+    it("deletes each file and folder unread for the lifetime", async () => {
+        oldEntries("0123.json", "web/")
+        await pruneUnread(dir, lifetime, now)
+        expect(readdirSync(dir)).toEqual([])
+    })
+
+    it("keeps an entry that touch marked as read", async () => {
+        oldEntries("0123.json", "web/")
+        touch(join(dir, "web"), now)
+        await pruneUnread(dir, lifetime, now)
+        expect(readdirSync(dir)).toEqual(["web"])
+    })
+
+    it("keeps a partial and each entry that among refuses", async () => {
+        oldEntries("deps_web/", "deps_web.4242-1.partial/", "failed-pulls.json")
+        await pruneUnread(dir, lifetime, now, (name) => name.startsWith("deps_"))
+        expect(readdirSync(dir).sort()).toEqual(["deps_web.4242-1.partial", "failed-pulls.json"])
+    })
+
+    it("leaves a missing folder alone", async () => {
+        await expect(pruneUnread(join(dir, "missing"), lifetime, now)).resolves.toBeUndefined()
     })
 })
