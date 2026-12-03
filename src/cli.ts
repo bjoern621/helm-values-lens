@@ -2,8 +2,9 @@
 // RENDER=1 renders each release as well.
 
 import { homedir } from "node:os"
-import { join, relative } from "node:path"
+import { join } from "node:path"
 import { isPlainMap } from "./coalesce"
+import { pathFrom } from "./paths"
 import { releaseTitle } from "./hints"
 import { unknownKeys } from "./release"
 import { renderRelease } from "./render"
@@ -12,6 +13,7 @@ import { discover } from "./workspace"
 import { countOf, indented, loggedHelmError } from "./text"
 
 const [root = ".", only] = process.argv.slice(2)
+const workspacePath = (fsPath: string) => pathFrom(root, fsPath)
 const cacheDir = join(homedir(), ".cache", "helm-values-lens")
 
 const show = (value: unknown) => {
@@ -21,7 +23,7 @@ const show = (value: unknown) => {
 
 async function main(): Promise<void> {
     const discovery = await discover([root], cacheDir, "helm", {
-        workspacePath: (fsPath) => relative(root, fsPath)
+        workspacePath
     })
     const wanted = (name: string) => only === undefined || name === only
     for (const failure of discovery.failures) {
@@ -35,9 +37,9 @@ async function main(): Promise<void> {
         if (!wanted(spec.name)) continue
         const layers = release.trace.layers
         console.log(
-            `\n${releaseTitle(spec)} [${spec.origin}] (${relative(root, spec.appFile)}:${spec.appLine + 1})`
+            `\n${releaseTitle(spec)} [${spec.origin}] (${workspacePath(spec.appFile)}:${spec.appLine + 1})`
         )
-        console.log(`  chart ${release.chart.name} at ${release.chart.dir}`)
+        console.log(`  chart ${release.chart.name} at ${workspacePath(release.chart.dir)}`)
         layers.forEach((layer, index) => console.log(`  ${index}. ${layer.label}`))
         for (const problem of release.problems) console.log(`  problem: ${problem}`)
         const renderError = discovery.renderErrors.get(spec.id)
