@@ -3,6 +3,8 @@ import { join } from "node:path"
 import { deserialize, serialize } from "node:v8"
 import { pruneUnread, touch, writeIntoPlace } from "./diskCache"
 import { sha256 } from "./hash"
+import { type Log, SILENT } from "./log"
+import { messageOf } from "./text"
 import type { Discovery } from "./workspace"
 
 /**
@@ -36,15 +38,20 @@ export class ReleaseSnapshots {
     ) {}
 
     /** The snapshot of the workspace of `roots`. Undefined where none exists, it cannot be read or it has another schema. */
-    async read(roots: readonly string[]): Promise<Snapshot | undefined> {
+    async read(roots: readonly string[], log: Log = SILENT): Promise<Snapshot | undefined> {
         const file = this.fileOf(roots)
         let stored: Stored
         try {
             stored = deserialize(await readFile(file)) as Stored
-        } catch {
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+                log.debug(`Could not read the releases of the last start: ${messageOf(error)}`)
             return undefined
         }
-        if (stored?.schema !== this.schema) return undefined
+        if (stored?.schema !== this.schema) {
+            log.debug("Skipped the releases of the last start, since another version of the extension kept them")
+            return undefined
+        }
         if (JSON.stringify(stored.roots) !== JSON.stringify(roots)) return undefined
         touch(file)
         return stored.discovery
