@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import {
     type CheckoutOf,
+    type GitCacheReads,
     type LayerSource,
     normalizeRepoURL,
     readApplications,
@@ -119,10 +120,12 @@ export interface DiscoveryOptions {
     /** Whether to compare the revision that a source names with the HEAD of its checkout. On unless false. */
     checkRevisions?: boolean
     /**
-     * Where a source reads a Git repository that the workspace lacks, or a revision that its checkout does not hold.
+     * Where a source reads a Git repository that the workspace lacks, or under `cache` a revision that its checkout does not hold.
      * Without it, every source reads the checkout as it stands.
      */
     gitCache?: GitCache
+    /** Which sources read `gitCache`: `cache` unless set. */
+    gitCacheReads?: GitCacheReads
     /** Whether a branch read from the Git cache fetches once its mirror is older than `GIT_FETCH_INTERVAL_MS`. */
     refreshGit?: boolean
 }
@@ -396,6 +399,7 @@ function discoverSpecs(
             : cachedCheckouts(
                   base,
                   options.gitCache,
+                  options.gitCacheReads ?? "cache",
                   (checkout) => checkoutHead(checkout, headCacheOf(index)),
                   options.refreshGit ?? false,
                   () => pending++

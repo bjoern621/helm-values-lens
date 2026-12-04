@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { missingCheckoutReason, readApplications } from "../src/argo"
+import { type GitCacheReads, missingCheckoutReason, readApplications } from "../src/argo"
 import { readApplicationSetsWithSkips } from "../src/sources/applicationSet"
 import { readFluxHelmReleases } from "../src/sources/flux"
 import { checkoutsOf, findReleases, loadRelease } from "../src/workspace"
@@ -168,19 +168,26 @@ describe("targetRevision against the checkout", () => {
         readApplications(join(root, "app.yaml"), text, checkoutsOf(index, { [URL]: checkout }))[0]!
             .problems ?? []
 
-    it("names the setting for the Git cache only while the cache is off", () => {
-        const cached = Object.assign(checkoutsOf(index, { [URL]: web }), {
-            gitCache: true as const
-        })
+    it("names the setting for the Git cache only where the cache does not read that source", () => {
+        const reading = (gitCache: GitCacheReads) =>
+            Object.assign(checkoutsOf(index, { [URL]: web }), { gitCache })
         expect(
-            readApplications(join(root, "app.yaml"), application("v1.0.0"), cached)[0]!.problems
+            readApplications(join(root, "app.yaml"), application("v1.0.0"), reading("cache"))[0]!
+                .problems
         ).toEqual(["targetRevision v1.0.0 differs from the branch main checked out in web"])
         expect(
-            missingCheckoutReason(cached, "https://example.com/api.git", {
-                tool: "argo",
-                revision: ""
-            })
-        ).toBe("https://example.com/api.git is not checked out in the workspace")
+            readApplications(join(root, "app.yaml"), application("v1.0.0"), reading("missing"))[0]!
+                .problems
+        ).toEqual([
+            "targetRevision v1.0.0 differs from the branch main checked out in web. To render that revision, set helmValuesLens.gitSources to cache."
+        ])
+        for (const gitCache of ["missing", "cache"] as const)
+            expect(
+                missingCheckoutReason(reading(gitCache), "https://example.com/api.git", {
+                    tool: "argo",
+                    revision: ""
+                })
+            ).toBe("https://example.com/api.git is not checked out in the workspace")
     })
 
     it("names no problem where the revision names what the checkout holds", () => {

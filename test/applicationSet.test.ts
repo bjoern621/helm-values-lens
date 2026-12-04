@@ -146,7 +146,7 @@ describe("a git directories generator with goTemplate", () => {
         )
         expect(reading.releases).toEqual([])
         expect(messages(reading)).toEqual([
-            `ApplicationSet services, generator 0: https://example.com/fixtures.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.`
+            `ApplicationSet services, generator 0: https://example.com/fixtures.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to missing.`
         ])
     })
 })

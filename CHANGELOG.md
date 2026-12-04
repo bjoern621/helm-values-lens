@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- `helmValuesLens.gitSources` set to `missing` loads a Git source whose repository the workspace lacks from the Git cache, while a checkout in the workspace keeps its hints as you edit on a branch other than the one that the source names.
+
+### Changed
+
+- A release whose repository the workspace lacks names `helmValuesLens.gitSources` with the value `missing`, such as `https://git.example.com/acme/web.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to missing.` (named `cache`).
+
 ## v1.19.2 (2026-12-03)
 
 ### Fixed

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { PULL_RETRY_DELAY_MS, safeName } from "../src/diskCache"
-import { normalizeRepoURL } from "../src/argo"
+import { type GitCacheReads, normalizeRepoURL } from "../src/argo"
 import {
     GIT_FETCH_INTERVAL_MS,
     GIT_LOCK_RETRY_DELAY_MS,
@@ -518,17 +518,43 @@ spec:
         )
     }
 
-    const run = (gitCache: GitCache | undefined) =>
+    const run = (gitCache: GitCache | undefined, gitCacheReads: GitCacheReads = "cache") =>
         discover([join(root, "workspace")], join(root, "helm-cache"), NO_HELM, {
-            ...(gitCache === undefined ? {} : { gitCache })
+            ...(gitCache === undefined ? {} : { gitCache, gitCacheReads })
         })
 
     it("leaves a repository outside the workspace unloaded without the Git cache", async () => {
         writeApplication("v1.0.0", "next")
         const discovery = await run(undefined)
         expect(discovery.failures.map((failure) => failure.reason)).toEqual([
-            `${url} is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.`
+            `${url} is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to missing.`
         ])
+    })
+
+    it("reads a repository outside the workspace from the cache under missing", async () => {
+        writeApplication("v1.0.0", "next")
+        const gitCache = new GitCache(join(root, "git"))
+        const discovery = await run(gitCache, "missing")
+        expect(discovery.failures).toEqual([])
+        expect(gitCache.commitOf(discovery.releases[0]!.chart.dir)?.commit).toBe(v1)
+    })
+
+    it("keeps reading a checkout on another revision under missing, and names the setting that reads the revision", async () => {
+        const checkout = join(root, "workspace", "web")
+        git(root, "clone", "-q", url, checkout)
+        try {
+            writeApplication("v1.0.0", "main")
+            const discovery = await run(new GitCache(join(root, "git")), "missing")
+            const [release] = discovery.releases
+            expect(release!.chart.dir).toBe(join(checkout, "chart"))
+            expect(release!.spec.problems).toContainEqual(
+                expect.stringMatching(
+                    /^targetRevision v1\.0\.0 differs from .*\. To render that revision, set helmValuesLens\.gitSources to cache\.$/
+                )
+            )
+        } finally {
+            rmSync(checkout, { recursive: true, force: true })
+        }
     })
 
     it("reads the chart and a ref source of a repository outside the workspace, each at its own revision", async () => {

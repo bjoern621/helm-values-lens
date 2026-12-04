@@ -55,7 +55,7 @@ export class Indexer implements vscode.Disposable {
         private readonly output: vscode.LogOutputChannel,
         private readonly cacheDir: string,
         private readonly renderCache: RenderCache | undefined,
-        /** The Git sources that read another revision than their checkout. Discovery reads it while `gitSources` says `cache`. */
+        /** The Git sources of a repository that the workspace lacks, or of another revision than their checkout. Discovery reads it unless `gitSources` says `workspace`. */
         private readonly gitCache: GitCache
     ) {}
 
@@ -181,7 +181,9 @@ export class Indexer implements vscode.Disposable {
                 workspacePath,
                 repositories: settings.repositories,
                 checkRevisions: settings.revisionCheck,
-                gitCache: settings.gitSources === "cache" ? this.gitCache : undefined,
+                ...(settings.gitSources === "workspace"
+                    ? {}
+                    : { gitCache: this.gitCache, gitCacheReads: settings.gitSources }),
                 refreshGit: render,
                 // Rendering each chart that renders Applications on every keystroke would keep helm busy, so typing reuses the renders of the last save.
                 renders: render ? undefined : this.renderedSoFar(),

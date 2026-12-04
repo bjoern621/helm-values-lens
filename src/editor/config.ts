@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import type { GitCacheReads } from "../argo"
 import { resolvedReleases, resolvedRepositories, type SettingBases } from "../settingPaths"
 import type { ConfiguredRelease } from "../workspace"
 import { localFolders } from "./folders"
@@ -40,7 +41,7 @@ export interface Settings {
     diagnostics: boolean
     revisionCheck: boolean
     /** Where a Git source of another revision, or of a repository outside the workspace, reads its files. */
-    gitSources: "workspace" | "cache"
+    gitSources: "workspace" | GitCacheReads
 }
 
 /**
@@ -66,8 +67,16 @@ export function readSettings(): Settings {
         completion: config.get("completion.enabled", true),
         diagnostics: config.get("diagnostics.enabled", true),
         revisionCheck: config.get("diagnostics.revision", true),
-        gitSources: config.get("gitSources") === "cache" ? "cache" : "workspace"
+        gitSources: gitSourcesOf(config.get("gitSources"))
     }
+}
+
+/**
+ * The value of `gitSources`.
+ * A value outside the enum of `package.json` reads as `workspace`, which clones nothing.
+ */
+function gitSourcesOf(value: unknown): Settings["gitSources"] {
+    return value === "missing" || value === "cache" ? value : "workspace"
 }
 
 /** The folders of the workspace on the local disk and its saved `.code-workspace` file, which the paths of the settings start from. */

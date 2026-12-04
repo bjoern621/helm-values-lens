@@ -231,12 +231,15 @@ A Flux HelmRelease with its chart from a GitRepository warns the same way where 
 The extension weighs the fields of `spec.ref` as source-controller does: `commit`, then `name`, `tag`, `semver` and `branch`.
 A GitRepository without `spec.ref` takes the branch `master`.
 The setting `helmValuesLens.diagnostics.revision` turns the warning off.
-While `helmValuesLens.gitSources` stays at `workspace`, the warning and the reason of a repository that the workspace lacks name that setting, which reads the revision itself.
+Until `helmValuesLens.gitSources` reads the revision itself, the warning names that setting with the value `cache`.
+While the setting stays at `workspace`, the reason of a repository that the workspace lacks names it with the value `missing`.
 
 ### Read another revision from Git
 
-With `helmValuesLens.gitSources` set to `cache`, a source reads the revision that it names from a copy in the extension's storage.
-That happens where its checkout holds another revision or the workspace lacks its repository.
+With `helmValuesLens.gitSources` set to `missing`, a source whose repository the workspace lacks reads the revision that it names from a copy in the extension's storage.
+A checkout in the workspace shows its files as they stand, whatever branch you work on.
+With `cache`, a source whose checkout holds another revision reads that copy as well.
+The hints of a values file in that checkout then leave out each release that reads another revision, such as `main` while you edit the file on a feature branch.
 This covers the `targetRevision` of each Argo CD source, `$values` ref sources included, the `revision` of a git generator and the `spec.ref` of a Flux GitRepository.
 The extension clones each such repository once with `git clone --mirror`.
 It writes out the files of each commit that a release reads into a folder of their own.
@@ -295,21 +298,21 @@ These stay out of the trace:
 
 ## Settings
 
-| Setting                               | Default     | Effect                                                                                                                                                                 |
-| ------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `helmValuesLens.helmPath`             | `helm`      | The binary that downloads remote charts and renders the releases.                                                                                                      |
-| `helmValuesLens.hover.enabled`        | `true`      | Shows the layers of a key, a `.Values` read or a release in the hover.                                                                                                 |
-| `helmValuesLens.hover.showAllLayers`  | `true`      | Lists every values layer of the release in the hover, the ones that leave the key alone included.                                                                      |
-| `helmValuesLens.inlayHints.enabled`   | `true`      | Shows the final value next to each key and each `.Values` read.                                                                                                        |
-| `helmValuesLens.codeLens.enabled`     | `true`      | Shows the code lens above each release.                                                                                                                                |
-| `helmValuesLens.completion.enabled`   | `true`      | Suggests keys and values in values files and the keys after `.Values` in a template.                                                                                   |
-| `helmValuesLens.diagnostics.enabled`  | `true`      | Marks unread keys, schema errors and releases that failed to load or render.                                                                                           |
-| `helmValuesLens.diagnostics.revision` | `true`      | Marks a release whose `targetRevision`, GitRepository `spec.ref` or git generator `revision` names another revision than its checkout holds.                           |
-| `helmValuesLens.gitSources`           | `workspace` | `cache` reads the revision that a Git source names from a clone in the extension's storage where the checkout holds another one or the workspace lacks the repository. |
-| `helmValuesLens.exclude`              | `[]`        | Folders that the search for releases skips, as globs relative to a workspace folder, such as `archive` or `**/old-charts`.                                             |
-| `helmValuesLens.renderOnSave`         | `true`      | Renders each release with `helm template` once the workspace opens and after each save.                                                                                |
-| `helmValuesLens.releases`             | `[]`        | Releases that no deployment file describes, each a chart folder with its values files, lowest first.                                                                   |
-| `helmValuesLens.repositories`         | `{}`        | Repository URLs mapped to folders, for a checkout whose remote and path name neither URL.                                                                              |
+| Setting                               | Default     | Effect                                                                                                                                                                                      |
+| ------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `helmValuesLens.helmPath`             | `helm`      | The binary that downloads remote charts and renders the releases.                                                                                                                           |
+| `helmValuesLens.hover.enabled`        | `true`      | Shows the layers of a key, a `.Values` read or a release in the hover.                                                                                                                      |
+| `helmValuesLens.hover.showAllLayers`  | `true`      | Lists every values layer of the release in the hover, the ones that leave the key alone included.                                                                                           |
+| `helmValuesLens.inlayHints.enabled`   | `true`      | Shows the final value next to each key and each `.Values` read.                                                                                                                             |
+| `helmValuesLens.codeLens.enabled`     | `true`      | Shows the code lens above each release.                                                                                                                                                     |
+| `helmValuesLens.completion.enabled`   | `true`      | Suggests keys and values in values files and the keys after `.Values` in a template.                                                                                                        |
+| `helmValuesLens.diagnostics.enabled`  | `true`      | Marks unread keys, schema errors and releases that failed to load or render.                                                                                                                |
+| `helmValuesLens.diagnostics.revision` | `true`      | Marks a release whose `targetRevision`, GitRepository `spec.ref` or git generator `revision` names another revision than its checkout holds.                                                |
+| `helmValuesLens.gitSources`           | `workspace` | `missing` reads a Git source whose repository the workspace lacks from a clone in the extension's storage. `cache` reads a source whose checkout holds another revision from there as well. |
+| `helmValuesLens.exclude`              | `[]`        | Folders that the search for releases skips, as globs relative to a workspace folder, such as `archive` or `**/old-charts`.                                                                  |
+| `helmValuesLens.renderOnSave`         | `true`      | Renders each release with `helm template` once the workspace opens and after each save.                                                                                                     |
+| `helmValuesLens.releases`             | `[]`        | Releases that no deployment file describes, each a chart folder with its values files, lowest first.                                                                                        |
+| `helmValuesLens.repositories`         | `{}`        | Repository URLs mapped to folders, for a checkout whose remote and path name neither URL.                                                                                                   |
 
 A path in `helmValuesLens.releases` or `helmValuesLens.repositories` takes one of these forms:
 

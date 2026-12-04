@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { mkdir, readFile } from "node:fs/promises"
 import { join, relative, sep } from "node:path"
-import { type CheckoutOf, normalizeRepoURL } from "./argo"
+import { type CheckoutOf, type GitCacheReads, normalizeRepoURL } from "./argo"
 import { shortCommit } from "./git"
 import type { CheckoutHead } from "./gitHead"
 import { isFile, isInside } from "./paths"
@@ -499,7 +499,8 @@ export class GitCache {
 }
 
 /**
- * Wraps `checkoutOf` so that a source reads its files from the Git cache where the workspace lacks its repository or holds it at another revision.
+ * Wraps `checkoutOf` so that a source reads its files from the Git cache where the workspace lacks its repository.
+ * Under `cache`, a checkout on another revision reads the cache as well.
  * A source whose checkout holds the revision, or where the checkout cannot tell, keeps reading the workspace.
  * A revision that the cache has not answered yet calls `onPending` and gets the checkout, or undefined, until `fetchPending` ends.
  * A revision that failed keeps its checkout as well, and `fetchFailure` names the failure.
@@ -507,6 +508,7 @@ export class GitCache {
 export function cachedCheckouts(
     base: CheckoutOf,
     cache: GitCache,
+    reads: GitCacheReads,
     headOf: (checkout: string) => CheckoutHead | undefined,
     refresh: boolean,
     onPending: () => void
@@ -516,6 +518,7 @@ export function cachedCheckouts(
         const checkout = base(repoURL)
         if (revision === undefined) return checkout
         if (checkout !== undefined) {
+            if (reads === "missing") return checkout
             const head = headOf(checkout)
             if (head === undefined || !differsFromCheckout(revision, head)) return checkout
         }
@@ -527,7 +530,7 @@ export function cachedCheckouts(
     }
     return Object.assign(lookup, {
         ...(base.headOf === undefined ? {} : { headOf: base.headOf }),
-        gitCache: true as const,
+        gitCache: reads,
         fetchFailure: (repoURL: string, revision: GitRevision) =>
             failures.get(failureKey(repoURL, revision))
     })

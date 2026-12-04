@@ -96,8 +96,15 @@ export interface ReleaseSpec {
 }
 
 /**
+ * Which Git sources read the Git cache, as `helmValuesLens.gitSources` names them.
+ * `missing` covers a repository that the workspace lacks.
+ * `cache` covers a checkout on another revision as well.
+ */
+export type GitCacheReads = "missing" | "cache"
+
+/**
  * Maps a `repoURL` of a source to the folder that holds its files, or undefined for a repository outside the workspace.
- * With `revision`, the folder may come from the Git cache, where the checkout lacks the revision or the workspace lacks the repository.
+ * With `revision`, the folder may come from the Git cache, where the workspace lacks the repository or, under `cache`, the checkout lacks the revision.
  */
 export interface CheckoutOf {
     (repoURL: string, revision?: GitRevision): string | undefined
@@ -105,8 +112,8 @@ export interface CheckoutOf {
     headOf?: (checkout: string) => CheckoutHead | undefined
     /** Why the Git cache holds no files of the repository at `revision`. Undefined where it holds them or never tried. */
     fetchFailure?: (repoURL: string, revision: GitRevision) => string | undefined
-    /** Set where a source reads the revision that it names from the Git cache once its checkout lacks it. */
-    gitCache?: true
+    /** Which sources read the Git cache. Undefined while every source reads the workspace. */
+    gitCache?: GitCacheReads
 }
 
 /** The revision of an Argo CD source: `targetRevision`, with the `tagPrefix` that a version constraint matches tags with. */
@@ -120,7 +127,7 @@ export function argoRevision(source: YAMLMap): GitRevision & { tool: "argo"; tag
 
 /**
  * Why a source finds no files of its repository: the failure of the Git cache, else the missing checkout.
- * With the Git cache off, the reason names the setting that turns it on.
+ * With the Git cache off, the reason names the setting that turns it on for a missing repository.
  */
 export function missingCheckoutReason(
     checkoutOf: CheckoutOf,
@@ -130,16 +137,16 @@ export function missingCheckoutReason(
     const failure = checkoutOf.fetchFailure?.(repoURL, revision)
     if (failure !== undefined) return failure
     const missing = `${repoURL} is not checked out in the workspace`
-    if (checkoutOf.gitCache) return missing
-    return `${missing}. Open its checkout in the workspace, or set helmValuesLens.gitSources to cache.`
+    if (checkoutOf.gitCache !== undefined) return missing
+    return `${missing}. Open its checkout in the workspace, or set helmValuesLens.gitSources to missing.`
 }
 
-/** Adds the setting that renders the revision itself to a problem of a checkout on another revision, where the Git cache is off. */
+/** Adds the setting that renders the revision itself to a problem of a checkout on another revision, where the checkout keeps being read. */
 export function withCacheHint(
     checkoutOf: CheckoutOf,
     problem: string | undefined
 ): string | undefined {
-    if (problem === undefined || checkoutOf.gitCache) return problem
+    if (problem === undefined || checkoutOf.gitCache === "cache") return problem
     return `${problem}. To render that revision, set helmValuesLens.gitSources to cache.`
 }
 
