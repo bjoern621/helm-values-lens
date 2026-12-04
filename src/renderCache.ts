@@ -17,6 +17,7 @@ import { countOf, messageOf } from "./text"
  * Raise it with a change to what an entry holds or to how it gets read, such as a new field of `Entry` or another step between helm and `manifests`.
  * Every render kept under another value then counts as changed.
  * A change to the arguments of helm needs no raise, since the fingerprint holds them.
+ * Neither does a field that an older entry lacks and that a read fills in.
  */
 export const RENDER_CACHE_SCHEMA = 1
 
@@ -32,6 +33,8 @@ const SCRATCH_PLACEHOLDER = "<scratch>"
 interface Entry {
     fingerprint: string
     manifests: string
+    /** The resources of `Rendered`, kept since naming them takes a YAML parse of every document. An entry of 1.20.0 or before lacks them. */
+    resources?: [string, string][]
 }
 
 /**
@@ -51,13 +54,19 @@ export class RenderCache {
 
     /** Hands back the render kept for the release, or undefined once an input changed since. */
     async get(release: Release, helmPath: string): Promise<Rendered | undefined> {
-        const entry = readJson<Entry>(this.fileOf(release))
+        const file = this.fileOf(release)
+        const entry = readJson<Entry>(file)
         if (entry === undefined) return undefined
         if (entry.fingerprint !== (await fingerprint(release, helmPath, this.schema)))
             return undefined
-        touch(this.fileOf(release))
         this.use(release)
-        return { manifests: entry.manifests, resources: resourcesOf(entry.manifests) }
+        if (entry.resources !== undefined) {
+            touch(file)
+            return { manifests: entry.manifests, resources: new Map(entry.resources) }
+        }
+        const resources = resourcesOf(entry.manifests)
+        await writeEntry(file, { ...entry, resources: [...resources] }).catch(() => touch(file))
+        return { manifests: entry.manifests, resources }
     }
 
     /**
@@ -72,12 +81,11 @@ export class RenderCache {
     ): Promise<void> {
         const entry: Entry = {
             fingerprint: await fingerprint(release, helmPath, this.schema),
-            manifests: rendered.manifests
+            manifests: rendered.manifests,
+            resources: [...rendered.resources]
         }
         try {
-            await writeIntoPlace(this.fileOf(release), (partial) =>
-                writeFile(partial, JSON.stringify(entry))
-            )
+            await writeEntry(this.fileOf(release), entry)
         } catch (error) {
             log.warn(
                 `${releaseTitle(release.spec)}: could not keep the render on disk: ${messageOf(error)}`
@@ -125,6 +133,10 @@ export class RenderCache {
     private fileOf(release: Release): string {
         return join(this.dir, fileName(release))
     }
+}
+
+function writeEntry(file: string, entry: Entry): Promise<void> {
+    return writeIntoPlace(file, (partial) => writeFile(partial, JSON.stringify(entry)))
 }
 
 /**

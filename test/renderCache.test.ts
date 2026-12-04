@@ -4,6 +4,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readdirSync,
+    readFileSync,
     rmSync,
     utimesSync,
     writeFileSync
@@ -26,7 +27,8 @@ import { FIXTURES } from "./fixtures"
 const scratch = mkdtempSync(join(tmpdir(), "helm-values-lens-cache-"))
 const copy = join(scratch, "repo")
 const cacheDir = join(scratch, "renders")
-const rendered = { manifests: "kind: ConfigMap\nmetadata:\n  name: web\n", resources: new Map() }
+const manifests = "kind: ConfigMap\nmetadata:\n  name: web\n"
+const rendered = { manifests, resources: resourcesOf(manifests) }
 
 let release: Release
 
@@ -55,6 +57,17 @@ describe("RenderCache", () => {
         const kept = await new RenderCache(cacheDir).get(await demoRelease(), "helm")
         expect(kept?.manifests).toBe(rendered.manifests)
         expect([...kept!.resources.keys()]).toEqual(["ConfigMap/web"])
+    })
+
+    it("names the resources of an entry that an older version kept without them, and keeps them", async () => {
+        await new RenderCache(cacheDir).put(release, "helm", rendered)
+        const [name] = readdirSync(cacheDir)
+        const file = join(cacheDir, name!)
+        const { resources: _, ...older } = JSON.parse(readFileSync(file, "utf8"))
+        writeFileSync(file, JSON.stringify(older))
+        const kept = await new RenderCache(cacheDir).get(release, "helm")
+        expect([...kept!.resources.keys()]).toEqual(["ConfigMap/web"])
+        expect(JSON.parse(readFileSync(file, "utf8")).resources).toEqual([...rendered.resources])
     })
 
     it("drops a render once a values file of the release changes on disk", async () => {
