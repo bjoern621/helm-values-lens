@@ -8,6 +8,7 @@ import type { SourceNote } from "../src/sources/types"
 import type { SetSyntax } from "../src/strvals"
 import { valueFileLinks } from "../src/navigation"
 import { helmArgs } from "../src/render"
+import { revisionName } from "../src/revision"
 import { hasHelm, oursAndHelms } from "./helmValues"
 import { loadRelease } from "../src/workspace"
 
@@ -70,9 +71,25 @@ spec:
         })
     })
 
+    it("keeps the targetRevision of a source whose folder holds the chart", () => {
+        const [tagged] = readApplications(
+            APP,
+            text.replace("path: ./", "path: ./\n    targetRevision: v1.2.*"),
+            checkoutOf
+        )
+        const chart = tagged!.chart
+        expect(chart.kind === "directory" && chart.revision && revisionName(chart.revision)).toBe(
+            "v1.2.*"
+        )
+        const [head] = readApplications(APP, text, checkoutOf)
+        expect(head!.chart.kind === "directory" && revisionName(head!.chart.revision!)).toBe("HEAD")
+    })
+
     it("reads path: . as the root of the checkout", () => {
         const [root] = readApplications(APP, text.replace("path: ./", "path: ."), checkoutOf)
-        expect(root!.chart).toEqual({ kind: "directory", dir: "/repos/web" })
+        expect(root!.chart).toEqual(
+            expect.objectContaining({ kind: "directory", dir: "/repos/web" })
+        )
     })
 
     it("reads a null field as a missing one, as Kubernetes drops it", () => {
@@ -86,7 +103,7 @@ spec:
             checkoutOf
         )
         expect(spec).toMatchObject({
-            chart: { kind: "directory", dir: "/repos/web" },
+            chart: expect.objectContaining({ kind: "directory", dir: "/repos/web" }),
             releaseName: "web"
         })
     })
@@ -162,8 +179,8 @@ describe("an Application with several Helm sources", () => {
     it("reads one release per Helm source", () => {
         expect(specs.map((spec) => spec.name)).toEqual(["web/web", "web/api"])
         expect(specs.map((spec) => spec.chart)).toEqual([
-            { kind: "directory", dir: "/repos/web" },
-            { kind: "directory", dir: "/repos/api" }
+            expect.objectContaining({ kind: "directory", dir: "/repos/web" }),
+            expect.objectContaining({ kind: "directory", dir: "/repos/api" })
         ])
     })
 
@@ -197,7 +214,9 @@ describe("an Application with several Helm sources", () => {
             "  sources: []\n  source:\n      repoURL"
         ).split("    - repoURL: https://git.example.com/api.git")[0]!
         const specs = readApplications(APP, text, checkoutOf)
-        expect(specs.map((spec) => spec.chart)).toEqual([{ kind: "directory", dir: "/repos/web" }])
+        expect(specs.map((spec) => spec.chart)).toEqual([
+            expect.objectContaining({ kind: "directory", dir: "/repos/web" })
+        ])
     })
 })
 
@@ -260,7 +279,7 @@ describe("a source whose folder holds a chart", () => {
         const [spec] = readApplications(APP, application("    path: web\n"), inRepo)
         expect(spec).toMatchObject({
             name: "web",
-            chart: { kind: "directory", dir: join(repo, "web") },
+            chart: expect.objectContaining({ kind: "directory", dir: join(repo, "web") }),
             layers: []
         })
     })
@@ -289,7 +308,7 @@ spec:
             { files: [], checkoutOf: inRepo }
         )
         expect(specs.map((spec) => [spec.name, spec.chart])).toEqual([
-            ["web", { kind: "directory", dir: join(repo, "web") }]
+            ["web", expect.objectContaining({ kind: "directory", dir: join(repo, "web") })]
         ])
     })
 

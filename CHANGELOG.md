@@ -9,6 +9,7 @@
 
 ### Changed
 
+- The release picker and the hover of a release name the revision of a chart that comes from a folder of a Git source, such as `web 0.0.0 @ v1.2.*` (showed `web 0.0.0`).
 - A map in a hint and in the hover shows its first keys, such as `{web, api, 3 more}` (showed `{5 keys}`).
   The hover of a map or a list shows its final value as YAML.
 - A release whose repository the workspace lacks names `helmValuesLens.gitSources` with the value `missing`, such as `https://git.example.com/acme/web.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to missing.` (named `cache`).

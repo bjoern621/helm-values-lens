@@ -93,6 +93,8 @@ One values file often feeds several releases, such as one chart deployed to stag
 The status bar names the release whose values the hints show, with the number of releases that read the file.
 To pick another release or all of them, click it or run `Helm Values Lens: Select Release for Hints`.
 The picker marks "All releases" as not recommended, since it puts a hint per release on each line.
+Each entry names the chart and its version.
+A chart from a folder of a Git source adds the revision that the source names, such as `web 0.0.0 @ v1.2.*`, since such a chart often keeps one version for every revision.
 Releases of the same name carry the folder that tells them apart, such as `platform (staging) > web` and `platform (production) > web`.
 An Application that a chart renders, such as `platform (staging) > web`, shares the entry of `platform (staging)` whenever both read the file.
 Picking that entry shows the values of both.

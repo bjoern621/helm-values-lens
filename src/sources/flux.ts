@@ -241,7 +241,7 @@ function helmChart(
                   gitRepositoryRefProblem(fields, head, name, basename(checkout))
               ))
     return {
-        chart: { kind: "directory", dir: normalize(join(checkout, chartName)) },
+        chart: { kind: "directory", dir: normalize(join(checkout, chartName)), revision },
         valuesFiles: layers,
         ...(problem === undefined ? {} : { problems: [problem] })
     }

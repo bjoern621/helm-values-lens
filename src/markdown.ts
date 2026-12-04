@@ -2,7 +2,15 @@ import { CHART_FILE } from "./chartFile"
 import { join } from "node:path"
 import type { Layer, Setting } from "./coalesce"
 import { explain, isPlainMap, sameValue, settingOf } from "./coalesce"
-import { fileLink, layerName, preview, releaseTitle, siteLink, type WorkspacePath } from "./hints"
+import {
+    chartTitle,
+    fileLink,
+    layerName,
+    preview,
+    releaseTitle,
+    siteLink,
+    type WorkspacePath
+} from "./hints"
 import { isUnknownKey, type Release } from "./release"
 import { type SchemaField, schemaField } from "./schema"
 import type { Rendered } from "./render"
@@ -230,7 +238,7 @@ export function releaseMarkdown(
     const { chart } = release
     const lines = [
         `**${markdownText(releaseTitle(release.spec))}** · ${release.spec.origin}`,
-        `$(package) Chart [${markdownText(`${chart.name} ${chart.version}`)}](${fileLink(join(chart.dir, CHART_FILE))})`
+        `$(package) Chart [${markdownText(chartTitle(release))}](${fileLink(join(chart.dir, CHART_FILE))})`
     ]
     release.trace.layers.forEach((layer, layerIndex) => {
         if (layerIndex < release.firstUserLayer - 1) return

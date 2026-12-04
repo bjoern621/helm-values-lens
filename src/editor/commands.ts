@@ -1,7 +1,7 @@
 import { CHART_FILE } from "../chartFile"
 import { basename, dirname, join, sep } from "node:path"
 import * as vscode from "vscode"
-import { releaseTitle } from "../hints"
+import { chartTitle, releaseTitle } from "../hints"
 import type { Release } from "../release"
 import { pathForSetting } from "../settingPaths"
 import { addConfiguredRelease, ALL_RELEASES, settingBases } from "./config"
@@ -58,7 +58,7 @@ type ReleaseItem = vscode.QuickPickItem & { id: string }
 function releaseItem(release: Release): ReleaseItem {
     return {
         label: releaseTitle(release.spec),
-        description: `${release.chart.name} ${release.chart.version}`,
+        description: chartTitle(release),
         detail: `${release.spec.origin} in ${where(release.spec)}`,
         id: release.spec.id
     }

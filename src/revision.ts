@@ -145,9 +145,20 @@ function described(head: CheckoutHead): string {
 export type GitRevision =
     { tool: "argo"; revision: string; tagPrefix?: string } | { tool: "flux"; ref: GitRepositoryRef }
 
+/** Names a revision by its value alone, such as `v1.2.0`, `main` or a short commit. */
+export function revisionName(revision: GitRevision): string {
+    if (revision.tool === "argo") return revision.revision.trim() || "HEAD"
+    const field = GIT_REPOSITORY_REF_FIELDS.find(
+        (name) => (revision.ref[name]?.trim() ?? "") !== ""
+    )
+    if (field === undefined) return FLUX_DEFAULT_BRANCH
+    const value = revision.ref[field]!.trim()
+    return field === "commit" ? shortCommit(value) : value
+}
+
 /** Names a revision in a log line or a message, such as `v1.2.0` or `spec.ref.branch main`. */
 export function revisionText(revision: GitRevision): string {
-    if (revision.tool === "argo") return revision.revision.trim() || "HEAD"
+    if (revision.tool === "argo") return revisionName(revision)
     const field = GIT_REPOSITORY_REF_FIELDS.find(
         (name) => (revision.ref[name]?.trim() ?? "") !== ""
     )

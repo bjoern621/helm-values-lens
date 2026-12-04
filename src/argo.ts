@@ -21,7 +21,12 @@ import { type SetSyntax, settingPath } from "./strvals"
 /** Where the chart of a release comes from. */
 export type ChartRef =
     | { kind: "repository"; repoURL: string; chart: string; version: string }
-    | { kind: "directory"; dir: string }
+    | {
+          kind: "directory"
+          dir: string
+          /** The revision that the deployment file names for the Git repository of the chart. Undefined for a chart that no Git source names. */
+          revision?: GitRevision
+      }
     | { kind: "unresolved"; reason: string }
 
 /** A value that the command line of helm sets, as `--set`, `--set-string` or `--set-file`. */
@@ -364,7 +369,7 @@ export function readRelease(
                       kind: "unresolved",
                       reason: missingCheckoutReason(checkoutOf, repoURL, argoRevision(source))
                   }
-                : { kind: "directory", dir: chartDir }
+                : { kind: "directory", dir: chartDir, revision: argoRevision(source) }
     } else {
         chart = { kind: "unresolved", reason: "the source names neither a chart nor a path" }
     }

@@ -57,7 +57,7 @@ describe("a list generator with fasttemplate", () => {
         expect(releases.map((release) => release.name)).toEqual(["envs-prod", "envs-staging"])
         expect(prod!.origin).toBe("Argo CD ApplicationSet")
         expect(prod!.namespace).toBe("prod")
-        expect(prod!.chart).toEqual({ kind: "directory", dir: CHART })
+        expect(prod!.chart).toEqual(expect.objectContaining({ kind: "directory", dir: CHART }))
     })
 
     it("gives each Application an id of its own on the line of template.metadata.name", () => {
@@ -169,7 +169,7 @@ describe("a matrix of git files and a list", () => {
         expect(layer(usBackend, "inline").text).toBe(
             'replicas: 3\npodAnnotations:\n  region: "us-east-1"\n'
         )
-        expect(usBackend.chart).toEqual({ kind: "directory", dir: CHART })
+        expect(usBackend.chart).toEqual(expect.objectContaining({ kind: "directory", dir: CHART }))
     })
 })
 
@@ -226,7 +226,9 @@ describe("a template read as Argo CD reads it, with go-yaml v2", () => {
           - name: web
 ${template("{{name}}", "charts/app").replace('path: "charts/app"', "path: .")}`
         const [release] = readText(text).releases
-        expect(release?.chart).toEqual({ kind: "directory", dir: FIXTURES })
+        expect(release?.chart).toEqual(
+            expect.objectContaining({ kind: "directory", dir: FIXTURES })
+        )
     })
 })
 
@@ -271,7 +273,9 @@ describe("a clusters generator", () => {
             "api-staging"
         ])
         expect(messages(reading)).toEqual([])
-        expect(byName.get("web-prod")!.chart).toEqual({ kind: "directory", dir: CHART })
+        expect(byName.get("web-prod")!.chart).toEqual(
+            expect.objectContaining({ kind: "directory", dir: CHART })
+        )
     })
 
     it("fills name, nameNormalized, server, the labels and the values under goTemplate", () => {

@@ -15,7 +15,7 @@ import {
 } from "../src/gitCache"
 import type { Log } from "../src/log"
 import { ProgramMissingError, ProgramTimeoutError } from "../src/process"
-import { type MirrorRefs, resolveRevision } from "../src/revision"
+import { type MirrorRefs, resolveRevision, revisionName } from "../src/revision"
 import { discover } from "../src/workspace"
 
 const NO_HELM = "/nonexistent/helm"
@@ -736,5 +736,18 @@ spec:
                 gitCache.commitOf(release.chart.dir)?.commit
             ])
         ).toEqual([["chart", next]])
+    })
+})
+
+describe("the name of a revision", () => {
+    it("names the first field of a Flux ref that Flux checks out by, a commit cut short", () => {
+        expect(revisionName({ tool: "flux", ref: { branch: "main", tag: "v1.0.0" } })).toBe(
+            "v1.0.0"
+        )
+        expect(revisionName({ tool: "flux", ref: { commit: "0123456789abcdef" } })).toBe("0123456")
+    })
+
+    it("names the default branch of Flux for an empty ref", () => {
+        expect(revisionName({ tool: "flux", ref: {} })).toBe("master")
     })
 })

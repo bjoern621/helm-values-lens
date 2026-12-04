@@ -3,6 +3,7 @@ import type { ReleaseSpec } from "./argo"
 import { isPlainMap, type Layer, sameValue, settingOf, settingsAt, valueAt } from "./coalesce"
 import { chartDefault, isUnknownKey, type Release, VALUES_READ } from "./release"
 import { countOf } from "./text"
+import { revisionName } from "./revision"
 import {
     type KeySite,
     pathKey,
@@ -341,6 +342,18 @@ export function layerName(
 export function releaseTitle(spec: { name: string; parent?: ReleaseSpec; place?: string }): string {
     const own = spec.place === undefined ? spec.name : `${spec.name} (${spec.place})`
     return spec.parent === undefined ? own : `${releaseTitle(spec.parent)} > ${own}`
+}
+
+/**
+ * Names the chart of a release with its version, such as `web 1.2.0`.
+ * A chart from a folder of a Git source adds the revision that the source names, such as `web 0.0.0 @ v1.2.*`, since a chart in Git often keeps one version for every revision.
+ */
+export function chartTitle(release: Release): string {
+    const own = `${release.chart.name} ${release.chart.version}`
+    const ref = release.spec.chart
+    return ref.kind === "directory" && ref.revision !== undefined
+        ? `${own} @ ${revisionName(ref.revision)}`
+        : own
 }
 
 /** How many renders lie between a release and the release at the top of its chain. */
