@@ -82,7 +82,9 @@ spec:
             "v1.2.*"
         )
         const [head] = readApplications(APP, text, checkoutOf)
-        expect(head!.chart.kind === "directory" && revisionName(head!.chart.revision!)).toBe("HEAD")
+        expect(
+            head!.chart.kind === "directory" && revisionName(head!.chart.revision!)
+        ).toBeUndefined()
     })
 
     it("reads path: . as the root of the checkout", () => {

@@ -747,7 +747,8 @@ describe("the name of a revision", () => {
         expect(revisionName({ tool: "flux", ref: { commit: "0123456789abcdef" } })).toBe("0123456")
     })
 
-    it("names the default branch of Flux for an empty ref", () => {
-        expect(revisionName({ tool: "flux", ref: {} })).toBe("master")
+    it("names nothing for a ref or a targetRevision that names nothing", () => {
+        expect(revisionName({ tool: "flux", ref: { tag: " " } })).toBeUndefined()
+        expect(revisionName({ tool: "argo", revision: "" })).toBeUndefined()
     })
 })
