@@ -49,7 +49,9 @@ export class ReleaseSnapshots {
             return undefined
         }
         if (stored?.schema !== this.schema) {
-            log.debug("Skipped the releases of the last start, since another version of the extension kept them")
+            log.debug(
+                "Skipped the releases of the last start, since another version of the extension kept them"
+            )
             return undefined
         }
         if (JSON.stringify(stored.roots) !== JSON.stringify(roots)) return undefined
