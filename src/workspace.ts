@@ -11,6 +11,7 @@ import {
 } from "./argo"
 import { buildDependencies, chartDir, loadChart, localRepository, type OnDownload } from "./chart"
 import type { LoadedChart } from "./chart"
+import { renderedDocuments, sourceFile } from "./manifests"
 import { CHART_FILE, type ChartFile, chartNameLine, readChartFile } from "./chartFile"
 import { backedOff, cacheFolders } from "./diskCache"
 import { HelmNotFoundError } from "./helmBinary"
@@ -920,9 +921,8 @@ export function renderedApplications(
     const setLines = new Map<string, number[]>()
     const countPerTemplate = new Map<string, number>()
     const setsPerTemplate = new Map<string, number>()
-    for (const body of manifests.split(/^---\s*$/m)) {
+    for (const { text: body, templatePath: source } of renderedDocuments(manifests)) {
         if (!holdsApplication(body)) continue
-        const source = /^# Source: [^/\n]+\/(.+)$/m.exec(body)?.[1]
         const templateFile =
             source === undefined ? parent.spec.appFile : sourceFile(parent.chart, source)
         if (/kind:\s*ApplicationSet\b/.test(body)) {
@@ -992,22 +992,6 @@ function templateSetLines(templateFile: string, readText: ReadText): number[] {
     } catch {
         return []
     }
-}
-
-/**
- * Finds the template file that a `# Source:` line names, by its path below the chart, such as `charts/argo/templates/web.yaml`.
- * Helm names a dependency by its alias or its name.
- * A dependency of a dependency gets a path such as `charts/argo/charts/web/templates/web.yaml`.
- * The folder of a dependency may sit in the cache, unpacked from `charts/*.tgz`, or in `charts/` under another name.
- */
-function sourceFile(chart: LoadedChart, source: string): string {
-    let owner: { dir: string; rest: string } = { dir: chart.dir, rest: source }
-    for (const dependency of chart.dependencies) {
-        const prefix = dependency.path.map((key) => `charts/${key}/`).join("")
-        if (source.startsWith(prefix) && source.length - prefix.length < owner.rest.length)
-            owner = { dir: dependency.dir, rest: source.slice(prefix.length) }
-    }
-    return join(owner.dir, owner.rest)
 }
 
 function templateApplications(templateFile: string, readText: ReadText): ReleaseSpec[] {

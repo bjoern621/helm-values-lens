@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { parse } from "./yaml"
 import { HelmNotFoundError } from "./helmBinary"
+import { renderedDocuments } from "./manifests"
 import { removeTree } from "./move"
 import { isFolder } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm } from "./process"
@@ -191,8 +192,7 @@ export async function renderRelease(
 
 export function resourcesOf(manifests: string): Map<string, string> {
     const resources = new Map<string, string>()
-    for (const body of manifests.split(/^---\s*$/m)) {
-        if (body.trim() === "") continue
+    for (const { text: body, source } of renderedDocuments(manifests)) {
         let name: string | undefined
         try {
             const data = parse(body, "goYamlV2") as {
@@ -201,7 +201,7 @@ export function resourcesOf(manifests: string): Map<string, string> {
             } | null
             if (data?.kind !== undefined) name = `${data.kind}/${data.metadata?.name ?? "?"}`
         } catch {
-            name = /^# Source: (.+)$/m.exec(body)?.[1]
+            name = source
         }
         if (name !== undefined) resources.set(name, body.trim())
     }
