@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.21.3 (2026-12-04)
+
 ### Fixed
 
 - A packaged dependency in `charts/` unpacks on Windows (failed with `tar: could not chdir to` where the path in the cache passed 260 characters).
