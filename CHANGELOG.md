@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- A template action beside a `.Values` read on one line shows the text that the render wrote, such as `{{ .Release.Name }}` in `key: tenants/{{ .Values.env.cluster }}/{{ .Release.Name }}/token` (showed nothing).
+
 ## v1.21.0 (2026-12-04)
 
 ### Added

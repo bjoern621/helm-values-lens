@@ -26,6 +26,7 @@ metadata:
 data:
   policy: {{ include "web.pullPolicy" . | quote }}
   replicas: {{ .Values.replicas | quote }}
+  path: tenants/{{ .Values.replicas }}/{{ .Release.Name }}/token
   joined: {{ "a" }}-{{ "b" }}
   {{- range list "one" "two" }}
   item: {{ . }}
@@ -82,6 +83,10 @@ describe.skipIf(!hasHelm)("the values of template actions", () => {
 
     it("takes the namespace that helm used where the release names none", () => {
         expect(valuesOn(found, "namespace:")).toEqual(["default"])
+    })
+
+    it("finds the value of an action beside a .Values read on its line, and none for the read", () => {
+        expect(valuesOn(found, "path: tenants/")).toEqual(["api"])
     })
 
     it("takes the release name and the namespace of the release", () => {

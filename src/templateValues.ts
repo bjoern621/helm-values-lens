@@ -70,7 +70,6 @@ export function actionValues(
         const onLine = byLine.get(index)
         if (onLine === undefined || defined.has(index)) return
         if (index > 0 && /-\s*\}\}\s*$/.test(lines[index - 1]!)) return
-        if (new RegExp(VALUES_READ.source).test(line)) return
         if (
             onLine.some(
                 (action) =>
@@ -92,6 +91,8 @@ export function actionValues(
         onLine.forEach((action, at) => {
             const value = found[at]
             if (value === undefined) return
+            // The read of `.Values` has its hint from `templateHints`. It still takes part in the match of the line.
+            if (new RegExp(VALUES_READ.source).test(action.body)) return
             values.push({ line: index, column: action.end, value })
             const variable = /^\$\w+$/.exec(action.body)?.[0]
             if (variable !== undefined && !uses.has(variable)) uses.set(variable, value)

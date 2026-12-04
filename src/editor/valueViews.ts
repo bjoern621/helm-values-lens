@@ -65,7 +65,10 @@ function inlayHints(state: LensState, document: vscode.TextDocument): vscode.Inl
         ...valueHints(fsPath, shown, workspacePath, text),
         ...otherHints.filter((hint) => !covered.has(place(hint.start)))
     ].filter((hint) => hint.kind !== "unknown")
-    const hinted = new Set(hints.map((hint) => hint.position.line))
+    // The hint of a key in a values block shows what an action on its line printed. A read of `.Values` describes no other action.
+    const hinted = new Set(
+        hints.filter((hint) => hint.on === "key").map((hint) => hint.position.line)
+    )
     const actions = document.isDirty ? [] : actionHints(state, fsPath, text, shown)
     const prefixed = new Set(actions.map((action) => action.release)).size > 1
     return [
