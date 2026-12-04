@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.21.2 (2026-12-04)
+
 ### Fixed
 
 - Reading the releases takes seconds while other extensions keep VS Code busy (took minutes, such as 154 s for the walk over 493 folders).
