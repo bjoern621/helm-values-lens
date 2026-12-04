@@ -16,6 +16,10 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
   The hover of each release that ignores it names its chart.
 - Next to each `.Values` read in a chart template: the final value of the release.
   A map shows its first keys, such as `{web, api, 3 more}`.
+- Next to each other template action, such as `{{ .Release.Name }}` or `{{ include "web.fullname" . }}`: the text that the last render of the picked release wrote there.
+  An assignment such as `{{ $name := include "web.fullname" . }}` shows `$name = web-production`, taken from the first use of `$name`.
+  An action shows nothing where the render leaves its text open, such as in a `range` whose items differ or in an `if` that rendered nothing.
+  It shows nothing either in a `define`, beside a trim marker such as `{{-`, in output over several lines and in a file with unsaved edits.
 - On hover over a key or a `.Values` read: every layer of each release that reads the file, lowest first, each linked to its line.
   The hover covers the one path under the cursor, in a values file, in the values block of an Application and in a template alike.
   The hover of a `.Values` read names the release that renders the template, such as `platform (staging) renders this template with web.replicas = 3`.

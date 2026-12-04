@@ -4,6 +4,8 @@
 
 ### Added
 
+- A template action other than a `.Values` read shows the text that the render wrote, such as `web-production` after `{{ .Release.Name }}`.
+  An assignment shows the value of its variable, such as `$name = web-production`.
 - `helmValuesLens.gitSources` set to `missing` loads a Git source whose repository the workspace lacks from the Git cache, while a checkout in the workspace keeps its hints as you edit on a branch other than the one that the source names.
 - The hover marks a values file that a release lists again after its chart defaults, such as the chart's own `values.yaml` under `valueFiles`, with "also the chart defaults".
 

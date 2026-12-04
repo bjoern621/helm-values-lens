@@ -1,14 +1,19 @@
 import * as vscode from "vscode"
 import {
     type Hint,
+    preview,
+    releaseTitle,
     settingSites,
     type Target,
     type TargetSpot,
     targetsAt,
     templateHints,
+    templatePrefix,
     valueHints
 } from "../hints"
-import { pathMarkdown, releaseMarkdown } from "../markdown"
+import { actionMarkdown, pathMarkdown, releaseMarkdown } from "../markdown"
+import type { Rendered } from "../render"
+import { type ActionValue, releaseActionValues } from "../templateValues"
 import type { Release } from "../release"
 import { agreeing, countOf } from "../text"
 import type { Position, ValuePath } from "../yamlPaths"
@@ -19,13 +24,18 @@ import { sameFile } from "../paths"
 
 /**
  * Shows the values of the releases in the editor: an inlay hint after each key and `.Values` read, and a hover over each.
+ * In a template, each other action that the render of a picked release wrote shows its value as well.
  * The hover of a key and the tooltip of its hint show the same text.
  * A place that no shown release covers, such as the block of another Application in the same file, shows the releases that cover it.
  */
 export function registerValueViews(state: LensState): vscode.Disposable[] {
     return [
         vscode.languages.registerInlayHintsProvider(DOCUMENT_SELECTOR, {
-            onDidChangeInlayHints: state.onDidChange,
+            onDidChangeInlayHints: (listener, thisArgs, disposables) =>
+                vscode.Disposable.from(
+                    state.onDidChange(listener, thisArgs, disposables),
+                    state.onDidRender(() => listener.call(thisArgs), undefined, disposables)
+                ),
             provideInlayHints: (document) => inlayHints(state, document)
         }),
         vscode.languages.registerHoverProvider(DOCUMENT_SELECTOR, {
@@ -50,24 +60,92 @@ function inlayHints(state: LensState, document: vscode.TextDocument): vscode.Inl
         ...templateHints(fsPath, text, others),
         ...valueHints(fsPath, others, workspacePath, text)
     ]
-    return [
+    const hints = [
         ...shownReads,
         ...valueHints(fsPath, shown, workspacePath, text),
         ...otherHints.filter((hint) => !covered.has(place(hint.start)))
+    ].filter((hint) => hint.kind !== "unknown")
+    const hinted = new Set(hints.map((hint) => hint.position.line))
+    const actions = document.isDirty ? [] : actionHints(state, fsPath, text, shown)
+    const prefixed = new Set(actions.map((action) => action.release)).size > 1
+    return [
+        ...hints.map((hint) => inlayHint(document, hint)),
+        ...actions
+            .filter((action) => !hinted.has(action.value.line))
+            .map((action) => actionInlay(document, action, prefixed))
     ]
-        .filter((hint) => hint.kind !== "unknown")
-        .map((hint) => inlayHint(document, hint))
+}
+
+interface ActionHint {
+    release: Release
+    value: ActionValue
+}
+
+/** The values of template actions, per render and template file, kept with the text that they came from. */
+const actionCache = new WeakMap<Rendered, Map<string, { text: string; values: ActionValue[] }>>()
+
+/**
+ * Finds what the render of each release in `shown` wrote for the template actions of the file.
+ * A file with edits that are not saved gets none, since its lines may no longer match the render.
+ */
+function actionHints(
+    state: LensState,
+    fsPath: string,
+    text: string,
+    shown: readonly Release[]
+): ActionHint[] {
+    return shown.flatMap((release) => {
+        if (templatePrefix(fsPath, release) === undefined) return []
+        const rendered = state.rendered(release.spec.id)
+        if (rendered === undefined) return []
+        let files = actionCache.get(rendered)
+        if (files === undefined) {
+            files = new Map()
+            actionCache.set(rendered, files)
+        }
+        let kept = files.get(fsPath)
+        if (kept === undefined || kept.text !== text) {
+            kept = { text, values: releaseActionValues(release, rendered.manifests, fsPath, text) }
+            files.set(fsPath, kept)
+        }
+        return kept.values.map((value) => ({ release, value }))
+    })
+}
+
+function actionInlay(
+    document: vscode.TextDocument,
+    { release, value }: ActionHint,
+    prefixed: boolean
+): vscode.InlayHint {
+    const name = prefixed ? `${releaseTitle(release.spec)}: ` : ""
+    const shown = preview(value.value)
+    const label = name + (value.variable === undefined ? shown : `${value.variable} = ${shown}`)
+    return inlayAt(document, value, label, hoverMarkdown(actionMarkdown(release, value)))
 }
 
 function inlayHint(document: vscode.TextDocument, hint: Hint): vscode.InlayHint {
-    const line = Math.min(hint.position.line, document.lineCount - 1)
+    return inlayAt(
+        document,
+        hint.position,
+        hint.label,
+        describe(hint.release, hint.path, hint.on, document.uri.fsPath)
+    )
+}
+
+function inlayAt(
+    document: vscode.TextDocument,
+    position: Position,
+    label: string,
+    tooltip: vscode.MarkdownString
+): vscode.InlayHint {
+    const line = Math.min(position.line, document.lineCount - 1)
     const text = document.lineAt(line).text
-    const column = Math.min(hint.position.column, text.length)
+    const column = Math.min(position.column, text.length)
     // Every hint sits right after its key or read with the same padding, so that the gap matches at the end of a line and inside a template expression.
-    const inlay = new vscode.InlayHint(new vscode.Position(line, column), hint.label)
+    const inlay = new vscode.InlayHint(new vscode.Position(line, column), label)
     inlay.paddingLeft = true
     inlay.paddingRight = column < text.length && !/\s/.test(text.charAt(column))
-    inlay.tooltip = describe(hint.release, hint.path, hint.on, document.uri.fsPath)
+    inlay.tooltip = tooltip
     return inlay
 }
 

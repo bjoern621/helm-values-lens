@@ -15,6 +15,7 @@ import {
 import { isUnknownKey, type Release } from "./release"
 import { type SchemaField, schemaField } from "./schema"
 import type { Rendered } from "./render"
+import type { ActionValue } from "./templateValues"
 import { countOf } from "./text"
 import { stringify } from "./yaml"
 import { dottedPath, type ValuePath } from "./yamlPaths"
@@ -31,6 +32,14 @@ export function markdownText(text: string): string {
         .replace(/^(\s*)([#+=-]|\d+\.)/gm, "$1\\$2")
         .replace(/\b(https?|ftp):/gi, "$1\\:")
         .replace(/\bwww\./gi, "www\\.")
+}
+
+/** Says what the render of `release` wrote for a template action, such as `**platform (staging)** renders \`web-api\` here`. */
+export function actionMarkdown(release: Release, action: ActionValue): string {
+    const title = `**${markdownText(releaseTitle(release.spec))}**`
+    return action.variable === undefined
+        ? `${title} renders ${codeSpan(action.value)} here`
+        : `${title} sets ${codeSpan(action.variable)} to ${codeSpan(action.value)}, the value of its first use`
 }
 
 /** Wraps `text` in a code span whose fence of backticks outlasts each run of backticks inside it. */
