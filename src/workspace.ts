@@ -19,7 +19,7 @@ import { buildRelease, type ReadText, readFromDisk, type Release } from "./relea
 import { remotesOf, shortCommit } from "./git"
 import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
-import { filesUnder, isInside, pathFrom, sameFile } from "./paths"
+import { filesUnder, isInside, pathFrom, sameFile, TreeStamps } from "./paths"
 import { offThread } from "./offThread"
 import { publishedBy } from "./publisher"
 import { errorLines, messageOf } from "./text"
@@ -718,6 +718,7 @@ export async function discover(
     const readText = options.readText ?? readFromDisk
     const charts = options.charts ?? new Map<string, LoadedChart>()
     const { timings } = options
+    const stamps = new TreeStamps()
     let read = timedSync(timings, "Release file reads", "", () => discoverSpecs(roots, options))
     const { index } = read
     const { specs, notes, logs } = read
@@ -784,7 +785,8 @@ export async function discover(
                     placeReleases(known)
                     track({ kind: "render", name: releaseTitle(spec) }, render)
                 },
-                timings
+                timings,
+                stamps
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true

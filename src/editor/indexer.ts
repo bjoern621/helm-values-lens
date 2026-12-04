@@ -31,7 +31,7 @@ import {
 import { roots, where, workspacePath } from "./folders"
 import type { LensState } from "./state"
 import { chartsHolding } from "./refresh"
-import { sameFile } from "../paths"
+import { sameFile, TreeStamps } from "../paths"
 
 /** How often the event loop delay of a read gets sampled. */
 const LOOP_DELAY_RESOLUTION_MS = 20
@@ -342,9 +342,11 @@ export class Indexer implements vscode.Disposable {
         const started = Date.now()
         const pending = this.state.releases.filter((release) => !skipped.has(release.spec.id))
         const releases: Release[] = []
+        const stamps = new TreeStamps()
+        await stamps.prefetch(pending.map((release) => release.chart.dir))
         // One look at a time: looks run at once pile up their reads and hold the extension host longer than one look.
         for (const release of pending) {
-            const render = await this.renderCache?.get(release, helmPath)
+            const render = await this.renderCache?.get(release, helmPath, stamps)
             if (render === undefined) releases.push(release)
             else this.store(release, render)
         }

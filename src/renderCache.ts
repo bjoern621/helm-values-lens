@@ -7,7 +7,7 @@ import { stringify } from "./yaml"
 import { releaseTitle } from "./hints"
 import { type Log, SILENT, durationSince } from "./log"
 import { removeTreeSync } from "./move"
-import { mtimeOf, treeStampOffThread } from "./paths"
+import { mtimeOf, TreeStamps } from "./paths"
 import { programPath } from "./process"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
@@ -80,17 +80,24 @@ export class RenderCache {
         private readonly schema: number = RENDER_CACHE_SCHEMA
     ) {}
 
-    /** Hands back the render kept for the release, or undefined once an input changed since. */
-    async get(release: Release, helmPath: string): Promise<Rendered | undefined> {
-        return (await this.lookUp(release, helmPath)).rendered
+    /**
+     * Hands back the render kept for the release, or undefined once an input changed since.
+     * `stamps` holds the chart folders stamped in this pass over the releases.
+     */
+    async get(
+        release: Release,
+        helmPath: string,
+        stamps = new TreeStamps()
+    ): Promise<Rendered | undefined> {
+        return (await this.lookUp(release, helmPath, stamps)).rendered
     }
 
     /** Like `get`, telling a render of other inputs apart from none. */
-    async lookUp(release: Release, helmPath: string): Promise<Lookup> {
+    async lookUp(release: Release, helmPath: string, stamps = new TreeStamps()): Promise<Lookup> {
         const file = this.fileOf(release)
         const entry = readJson<Entry>(file)
         if (entry === undefined) return { rendered: undefined, outcome: "missing" }
-        const current = await fingerprint(release, helmPath, this.schema)
+        const current = await fingerprint(release, helmPath, this.schema, stamps)
         if (entry.fingerprint !== current.hash)
             return {
                 rendered: undefined,
@@ -122,7 +129,7 @@ export class RenderCache {
         rendered: Rendered,
         log: Log = SILENT
     ): Promise<void> {
-        const current = await fingerprint(release, helmPath, this.schema)
+        const current = await fingerprint(release, helmPath, this.schema, new TreeStamps())
         const entry: Entry = {
             fingerprint: current.hash,
             inputs: current.inputs,
@@ -187,6 +194,7 @@ function writeEntry(file: string, entry: Entry): Promise<void> {
 /**
  * Renders a release, reading the render from `cache` where its inputs stayed the same.
  * `onRender` gets the call of helm, where the cache holds no render.
+ * `stamps` holds the chart folders stamped in this pass over the releases.
  */
 export async function cachedRender(
     release: Release,
@@ -194,12 +202,13 @@ export async function cachedRender(
     cache: RenderCache | undefined,
     log: Log = SILENT,
     onRender?: (render: Promise<Rendered>) => void,
-    timings?: Timings
+    timings?: Timings,
+    stamps = new TreeStamps()
 ): Promise<Rendered> {
     const name = () => releaseTitle(release.spec)
     if (cache !== undefined) {
         const lookup = await timed(timings, "Render cache lookups", name, () =>
-            cache.lookUp(release, helmPath)
+            cache.lookUp(release, helmPath, stamps)
         )
         timings?.tally("Renders on disk", lookup.outcome)
         if (lookup.rendered !== undefined) return lookup.rendered
@@ -238,7 +247,8 @@ function fileName(release: Release): string {
 export async function fingerprint(
     release: Release,
     helmPath: string,
-    schema: number
+    schema: number,
+    stamps: TreeStamps
 ): Promise<Fingerprint> {
     const layers = release.trace.layers.slice(release.firstUserLayer).map((layer) => {
         if (layer.kind !== "file") return stringify(layer.data ?? {}, "yaml12")
@@ -256,7 +266,7 @@ export async function fingerprint(
         call.args,
         [...call.files],
         layers,
-        await treeStampOffThread(release.chart.dir),
+        await stamps.of(release.chart.dir),
         (release.chart.built ?? []).map((entry) => `${entry}:${mtimeOf(entry)}`)
     ]
     const names = [...new Set(FINGERPRINT_PARTS)]

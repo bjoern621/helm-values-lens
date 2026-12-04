@@ -9,7 +9,8 @@ import {
     pathFrom,
     sameFile,
     tildePath,
-    treeStamp
+    treeStamp,
+    TreeStamps
 } from "../src/paths"
 
 describe("two paths of one file", () => {
@@ -132,6 +133,28 @@ describe("treeStamp", () => {
 
     it("lists nothing for a folder that does not exist", () => {
         expect(treeStamp(join(root, "gone"))).toEqual([])
+    })
+})
+
+describe("TreeStamps", () => {
+    const root = mkdtempSync(join(tmpdir(), "tree-stamps-test-"))
+    const web = join(root, "web")
+    const api = join(root, "api")
+    afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+    it("walks each folder once per pass, so that a change during the pass shows in the next pass", async () => {
+        mkdirSync(web)
+        mkdirSync(api)
+        writeFileSync(join(web, "values.yaml"), "a: 1\n")
+        writeFileSync(join(api, "values.yaml"), "a: 1\n")
+        const pass = new TreeStamps()
+        await pass.prefetch([web, api, web])
+        const before = await pass.of(web)
+        writeFileSync(join(web, "values.yaml"), "a: 12\n")
+        expect(await pass.of(web)).toEqual(before)
+        expect(await pass.of(api)).toEqual(treeStamp(api))
+        expect(await new TreeStamps().of(web)).toEqual(treeStamp(web))
+        expect(treeStamp(web)).not.toEqual(before)
     })
 })
 

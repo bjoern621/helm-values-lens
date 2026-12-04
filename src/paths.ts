@@ -114,7 +114,7 @@ export function filesUnder(dir: string): string[] {
 
 /**
  * Lists each file under `dir` with its size and modification time, in the order of the names, following links into folders once.
- * Blocks until the walk ends. The extension host stamps through `treeStampOffThread`.
+ * Blocks until the walk ends. The extension host stamps through `treeStampOffThread` or `TreeStamps`.
  */
 export function treeStamp(dir: string): string[] {
     const stamps: string[] = []
@@ -144,6 +144,45 @@ export function treeStamp(dir: string): string[] {
 }
 
 /** Like `treeStamp`, in the worker of `offThread` where one runs. */
-export function treeStampOffThread(dir: string): Promise<string[]> {
-    return offThread.run("treeStamp", { dir }, () => treeStamp(dir))
+export async function treeStampOffThread(dir: string): Promise<string[]> {
+    const [stamp = []] = await treeStampsOffThread([dir])
+    return stamp
+}
+
+/** Like `treeStamp` for each folder of `dirs`, all in one job of the worker of `offThread` where one runs. */
+function treeStampsOffThread(dirs: readonly string[]): Promise<string[][]> {
+    return offThread.run("treeStamps", { dirs: [...dirs] }, () => dirs.map(treeStamp))
+}
+
+/**
+ * Stamps folders for one pass over the releases, such as one read or one round of renders.
+ * Each folder gets walked once per pass. A change to a folder during the pass shows in the next pass.
+ * A job of the worker waits two turns of the event loop of the extension host, which other extensions can stretch to seconds each.
+ */
+export class TreeStamps {
+    private readonly stamps = new Map<string, Promise<string[]>>()
+
+    /** Walks each folder of `dirs` that the pass has not walked yet, all in one job. */
+    async prefetch(dirs: Iterable<string>): Promise<void> {
+        const missing = [...new Set(dirs)].filter((dir) => !this.stamps.has(dir))
+        if (missing.length === 0) return
+        const walked = treeStampsOffThread(missing)
+        missing.forEach((dir, index) => {
+            const stamp = walked.then((stamps) => stamps[index] ?? [])
+            // A failed walk rejects at `of`, for the folders that the pass asks for.
+            stamp.catch(() => undefined)
+            this.stamps.set(dir, stamp)
+        })
+        await walked
+    }
+
+    /** The stamp of `dir`, walked at the first request of the pass. */
+    of(dir: string): Promise<string[]> {
+        let stamp = this.stamps.get(dir)
+        if (stamp === undefined) {
+            stamp = treeStampOffThread(dir)
+            this.stamps.set(dir, stamp)
+        }
+        return stamp
+    }
 }

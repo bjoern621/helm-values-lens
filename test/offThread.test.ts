@@ -25,21 +25,23 @@ describe("OffThread", () => {
     afterEach(() => pool.stop())
 
     it("runs a job on the calling thread where no worker started", async () => {
-        expect(await pool.run("treeStamp", { dir: "web" }, () => ["here"])).toEqual(["here"])
+        expect(await pool.run("treeStamps", { dirs: ["web"] }, () => [["here"]])).toEqual([
+            ["here"]
+        ])
     })
 
     it("hands each job the answer to its own request, whatever order the answers come in", async () => {
-        pool.start(workerFile("echo", "({ id, args }) => ({ id, result: [args.dir] })"), SILENT)
-        const web = pool.run("treeStamp", { dir: "web" }, () => [])
-        const api = pool.run("treeStamp", { dir: "api" }, () => [])
-        expect(await Promise.all([web, api])).toEqual([["web"], ["api"]])
+        pool.start(workerFile("echo", "({ id, args }) => ({ id, result: [args.dirs] })"), SILENT)
+        const web = pool.run("treeStamps", { dirs: ["web"] }, () => [])
+        const api = pool.run("treeStamps", { dirs: ["api"] }, () => [])
+        expect(await Promise.all([web, api])).toEqual([[["web"]], [["api"]]])
     })
 
     it("rejects a job with the error that the worker answered", async () => {
         pool.start(workerFile("fails", "({ id }) => ({ id, error: 'ENOTDIR: web' })"), SILENT)
         const outcomes = await Promise.allSettled([
-            pool.run("treeStamp", { dir: "web" }, () => []),
-            pool.run("treeStamp", { dir: "api" }, () => [])
+            pool.run("treeStamps", { dirs: ["web"] }, () => []),
+            pool.run("treeStamps", { dirs: ["api"] }, () => [])
         ])
         expect(outcomes.map((outcome) => outcome.status)).toEqual(["rejected", "rejected"])
         expect(String((outcomes[0] as PromiseRejectedResult).reason)).toContain("ENOTDIR: web")
@@ -51,13 +53,19 @@ describe("OffThread", () => {
             ...SILENT,
             warn: (message) => warnings.push(message)
         })
-        expect(await pool.run("treeStamp", { dir: "web" }, () => ["here"])).toEqual(["here"])
-        expect(await pool.run("treeStamp", { dir: "api" }, () => ["later"])).toEqual(["later"])
+        expect(await pool.run("treeStamps", { dirs: ["web"] }, () => [["here"]])).toEqual([
+            ["here"]
+        ])
+        expect(await pool.run("treeStamps", { dirs: ["api"] }, () => [["later"]])).toEqual([
+            ["later"]
+        ])
         expect(warnings).toHaveLength(1)
     })
 
     it("runs a job on the calling thread where the worker file does not exist", async () => {
         pool.start(join(scratch, "missing.cjs"), SILENT)
-        expect(await pool.run("treeStamp", { dir: "web" }, () => ["here"])).toEqual(["here"])
+        expect(await pool.run("treeStamps", { dirs: ["web"] }, () => [["here"]])).toEqual([
+            ["here"]
+        ])
     })
 })

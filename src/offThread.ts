@@ -9,7 +9,7 @@ export interface Jobs {
         args: { roots: readonly string[]; exclude: readonly string[] }
         result: WorkspaceIndex
     }
-    treeStamp: { args: { dir: string }; result: string[] }
+    treeStamps: { args: { dirs: string[] }; result: string[][] }
 }
 
 export type JobKind = keyof Jobs

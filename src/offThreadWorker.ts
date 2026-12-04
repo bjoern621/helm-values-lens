@@ -6,7 +6,7 @@ import { indexWorkspace } from "./workspace"
 
 const JOBS: { [K in keyof Jobs]: (args: Jobs[K]["args"]) => Jobs[K]["result"] } = {
     walk: ({ roots, exclude }) => indexWorkspace(roots, exclude),
-    treeStamp: ({ dir }) => treeStamp(dir)
+    treeStamps: ({ dirs }) => dirs.map(treeStamp)
 }
 
 const port = parentPort
