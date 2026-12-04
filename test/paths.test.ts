@@ -134,6 +134,17 @@ describe("treeStamp", () => {
     it("lists nothing for a folder that does not exist", () => {
         expect(treeStamp(join(root, "gone"))).toEqual([])
     })
+
+    it("leaves out the files of git, which git status rewrites", () => {
+        const checkout = join(root, "checkout")
+        mkdirSync(join(checkout, ".git"), { recursive: true })
+        writeFileSync(join(checkout, "Chart.yaml"), "name: web\n")
+        writeFileSync(join(checkout, ".git", "index"), "before")
+        const before = treeStamp(checkout)
+        writeFileSync(join(checkout, ".git", "index"), "after a git status")
+        expect(treeStamp(checkout)).toEqual(before)
+        expect(before).toHaveLength(1)
+    })
 })
 
 describe("TreeStamps", () => {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- A chart at the root of a Git checkout takes its renders from disk after a restart (ran helm on every start, 32 s on one PC).
+  The check for changed chart files skips the `.git` folder, which each `git status` may rewrite.
+
 ## v1.21.3 (2026-12-04)
 
 ### Fixed

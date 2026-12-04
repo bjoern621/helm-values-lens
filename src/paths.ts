@@ -114,6 +114,9 @@ export function filesUnder(dir: string): string[] {
 
 /**
  * Lists each file under `dir` with its size and modification time, in the order of the names, following links into folders once.
+ * Leaves out each `.git` entry, since `git status` rewrites the index after the time of a tracked file moved and a fetch writes beside it.
+ * A chart at the root of a checkout otherwise counted as changed after each start of VS Code.
+ * A template that reads `.git` through `.Files` keeps its render until another file of the chart changes.
  * Blocks until the walk ends. The extension host stamps through `treeStampOffThread` or `TreeStamps`.
  */
 export function treeStamp(dir: string): string[] {
@@ -129,6 +132,7 @@ export function treeStamp(dir: string): string[] {
         if (visited.has(real)) return
         visited.add(real)
         for (const name of readdirSync(folder).sort()) {
+            if (name === ".git") continue
             let each: Stats
             try {
                 each = statSync(join(folder, name))
