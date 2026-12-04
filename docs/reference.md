@@ -73,6 +73,11 @@ The extension finds the releases, loads their charts and renders each one with `
 Each render stays on disk in the extension's storage, shared by every window that holds the release.
 After a restart, a save or an update of the extension, helm renders the releases whose values files, chart or helm arguments changed.
 Every other release takes its render from disk.
+A change inside the `.git` folder of a chart counts as no change of the chart.
+The Git support of VS Code runs `git status` on each start, which rewrites the index in that folder after a file of the checkout got a new modification time.
+Counted as a change, it would render a chart at the root of a Git repository again on many starts.
+A template that reads `.git` through `.Files`, such as to print the commit, keeps its old render until another file of the chart changes.
+No known chart reads its own `.git` folder.
 A render that no window read for 30 days gets deleted.
 Hints update while you type.
 The status bar names the resources that a save changed.

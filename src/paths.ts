@@ -117,6 +117,7 @@ export function filesUnder(dir: string): string[] {
  * Leaves out each `.git` entry, since `git status` rewrites the index after the time of a tracked file moved and a fetch writes beside it.
  * A chart at the root of a checkout otherwise counted as changed after each start of VS Code.
  * A template that reads `.git` through `.Files` keeps its render until another file of the chart changes.
+ * No known chart reads its own `.git` folder.
  * Blocks until the walk ends. The extension host stamps through `treeStampOffThread` or `TreeStamps`.
  */
 export function treeStamp(dir: string): string[] {
