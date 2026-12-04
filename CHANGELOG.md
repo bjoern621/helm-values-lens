@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.21.0 (2026-12-04)
+
 ### Added
 
 - A start shows the releases of the last start at once, with their hints, while the releases get read again in the background.
