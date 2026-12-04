@@ -452,7 +452,8 @@ async function loggedDownload(
         }
         const failure = { at: Date.now(), message }
         failedPulls.set(target, failure)
-        log.warn(failedTryLine(failure, started))
+        // The summary after the read warns once per release that this chart failed.
+        log.info(failedTryLine(failure, started))
         throw error
     }
 }
