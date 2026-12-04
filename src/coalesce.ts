@@ -1,10 +1,4 @@
-import {
-    type KeySite,
-    type Offset,
-    pathKey,
-    splitPathKey,
-    type ValuePath
-} from "./yamlPaths"
+import { type KeySite, type Offset, pathKey, splitPathKey, type ValuePath } from "./yamlPaths"
 
 export type LayerKind = "chart" | "subchart" | "file" | "inline" | "object" | "parameters"
 
