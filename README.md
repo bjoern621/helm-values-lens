@@ -38,9 +38,7 @@ Helm Values Lens reports each value that the chart's `values.schema.json` reject
 
 ## Complete keys and values with IntelliSense
 
-![Typing pul under image suggests pullPolicy with its schema description, then the values Always, IfNotPresent and Never from the schema](docs/completion.gif)
-
-![In a template, typing {{ . suggests Values, then each dot suggests the keys below, down to image.tag with its final value 1.28 and the layers that set it](docs/completion-template.gif)
+![Suggestions for pullPolicy and its schema values Always, IfNotPresent and Never in values-production.yaml, then for .Values.image.pullPolicy in the Deployment template with its final value Always](docs/completion.gif)
 
 Type a key or a value to get suggestions from the chart defaults, its templates and its schema.
 Type `.Values.` in a template to get the keys that each values file of your releases sets.
