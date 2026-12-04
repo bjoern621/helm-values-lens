@@ -97,7 +97,3 @@ The [reference](docs/reference.md) lists every feature, command and setting, the
 Open the output channel `Helm Values Lens` to see each release found and each chart that failed to load.
 Helm Values Lens shows hints only in a values file that a release reads.
 To add a release for a file without hints, run `Helm Values Lens: Add Release from a Chart and Values Files`.
-
-## License
-
-MIT
