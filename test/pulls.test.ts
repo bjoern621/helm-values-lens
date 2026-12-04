@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import type { ChartRef } from "../src/argo"
+import type { RangeRefresh } from "../src/chart"
 import { hasHelm } from "./helmValues"
 
 const cacheDir = mkdtempSync(join(tmpdir(), "helm-values-lens-pulls-"))
@@ -317,26 +318,51 @@ describe.skipIf(!hasHelm)("a Helm repository that asks for credentials", () => {
             expect(requests).toBe(before)
         })
 
-        it("resolves again a day later", async () => {
+        /** The next refresh of a range behind its old version. */
+        const nextRefresh = (chart: typeof import("../src/chart")) =>
+            new Promise<RangeRefresh>((resolve) => {
+                const stop = chart.onRangeRefreshed((refresh) => {
+                    stop()
+                    resolve(refresh)
+                })
+            })
+
+        it("resolves again a day later, behind the version that it resolved to before", async () => {
             vi.useFakeTimers({ toFake: ["Date"] })
             vi.setSystemTime(Date.now() + 25 * 60 * 60_000)
             const chart = await freshChartModule()
+            const refreshed = nextRefresh(chart)
+            expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.2.0")
+            expect(await refreshed).toEqual({ name: "web 1.*", moved: true })
             expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.3.0")
             vi.useRealTimers()
         })
 
-        it("resolves again after Reload Releases", async () => {
+        it("resolves again after Reload Releases, behind the version that it resolved to before", async () => {
             publish("1.4.0")
             const chart = await freshChartModule()
             chart.forgetFailedPulls(cacheDir)
+            const refreshed = nextRefresh(chart)
+            expect(versionIn(await chart.chartDir(range(""), cacheDir, "helm"))).toBe("1.2.0")
+            expect(await refreshed).toEqual({ name: "web (latest)", moved: true })
             expect(versionIn(await chart.chartDir(range(""), cacheDir, "helm"))).toBe("1.4.0")
+        })
+
+        it("tells a refresh that found the version that the range resolved to before", async () => {
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            const refreshed = nextRefresh(chart)
+            expect(versionIn(await chart.chartDir(range(""), cacheDir, "helm"))).toBe("1.4.0")
+            expect(await refreshed).toEqual({ name: "web (latest)", moved: false })
         })
 
         it("keeps the last resolved version where the repository refuses the download", async () => {
             listRepository("wrong")
             const chart = await freshChartModule()
             chart.forgetFailedPulls(cacheDir)
+            const refreshed = nextRefresh(chart)
             expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.3.0")
+            expect(await refreshed).toEqual({ name: "web 1.*", moved: false })
             const before = requests
             expect(versionIn(await chart.chartDir(range("1.*"), cacheDir, "helm"))).toBe("1.3.0")
             expect(requests).toBe(before)

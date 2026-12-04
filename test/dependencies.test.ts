@@ -18,7 +18,13 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { buildDependencies, loadChart, unpackedName } from "../src/chart"
+import {
+    buildDependencies,
+    loadChart,
+    onRangeRefreshed,
+    type RangeRefresh,
+    unpackedName
+} from "../src/chart"
 import { helmCall, linkChart, renderRelease } from "../src/render"
 import { findReleases, loadRelease } from "../src/workspace"
 import { hasHelm, oursAndHelms } from "./helmValues"
@@ -368,14 +374,25 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
         utimesSync(dir, then, then)
     }
 
-    it("builds a version range again a day after its build, however recent its last read", async () => {
+    /** The next build of a version range behind its last build. */
+    const nextRefresh = () =>
+        new Promise<RangeRefresh>((resolve) => {
+            const stop = onRangeRefreshed((refresh) => {
+                stop()
+                resolve(refresh)
+            })
+        })
+
+    it("builds a version range again a day after its build, however recent its last read, behind the last build", async () => {
         listRepository("secret")
         const ranged = writeRangeChart("ranged")
         const first = await buildDependencies(ranged, cacheDir, "helm")
         if (first.folder === undefined) throw new Error("the range did not build")
         age(first.folder, 2)
         const before = requests.length
-        await buildDependencies(ranged, cacheDir, "helm")
+        const refreshed = nextRefresh()
+        expect((await buildDependencies(ranged, cacheDir, "helm")).folder).toBe(first.folder)
+        expect(await refreshed).toEqual({ name: "ranged dependencies", moved: false })
         expect(requests.length).toBeGreaterThan(before)
         const after = requests.length
         await buildDependencies(ranged, cacheDir, "helm")
@@ -392,7 +409,9 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
         refusing = true
         try {
             const before = requests.length
+            const refreshed = nextRefresh()
             const build = await buildDependencies(ranged, cacheDir, "helm")
+            expect(await refreshed).toEqual({ name: "ranged-old dependencies", moved: false })
             expect(requests.length).toBeGreaterThan(before)
             expect(build.folder).toBe(first.folder)
             expect(existsSync(join(first.folder, "cache-1.0.0.tgz"))).toBe(true)

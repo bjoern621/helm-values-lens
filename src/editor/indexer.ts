@@ -1,6 +1,6 @@
 import { monitorEventLoopDelay } from "node:perf_hooks"
 import * as vscode from "vscode"
-import { forgetFailedPulls, type LoadedChart } from "../chart"
+import { forgetFailedPulls, type LoadedChart, onRangeRefreshed } from "../chart"
 import { cacheFolders } from "../diskCache"
 import type { GitCache } from "../gitCache"
 import { HelmNotFoundError } from "../helmBinary"
@@ -69,7 +69,19 @@ export class Indexer implements vscode.Disposable {
         private readonly snapshots: ReleaseSnapshots | undefined
     ) {}
 
+    /**
+     * Reads the releases again once a version range resolves to other versions behind the ones that the last read took.
+     * A build of dependencies keeps its folder.
+     * Each chart loads anew to read the archives in it.
+     */
+    private readonly stopRangeRefreshes = onRangeRefreshed(({ name, moved }) => {
+        if (!moved) return
+        this.charts.clear()
+        this.scheduleReindex(true, `a refresh of ${name}`)
+    })
+
     dispose(): void {
+        this.stopRangeRefreshes()
         clearTimeout(this.reindexTimer)
         clearTimeout(this.renderTimer)
     }

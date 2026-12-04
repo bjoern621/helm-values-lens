@@ -167,12 +167,30 @@ const resolutions = new FolderRecords<Resolution>("resolved-versions.json")
 /** The resolutions in flight by download folder, so that releases that ask for one range at once share one download. */
 const resolving = new Map<string, Promise<string>>()
 
+/** A version range that resolved again behind the versions that a read took: `moved` where it resolved to other versions. */
+export interface RangeRefresh {
+    /** The chart and the range, such as `web 1.*`, or the chart whose dependencies got built, such as `web dependencies`. */
+    name: string
+    moved: boolean
+}
+
+const rangeRefreshListeners = new Set<(refresh: RangeRefresh) => void>()
+
+/**
+ * Calls `listener` after each refresh of a version range behind the versions that it resolved to before: a chart of a range and a build of dependencies with a range.
+ * Hands back the call that stops it.
+ */
+export function onRangeRefreshed(listener: (refresh: RangeRefresh) => void): () => void {
+    rangeRefreshListeners.add(listener)
+    return () => rangeRefreshListeners.delete(listener)
+}
+
 /**
  * Returns the folder of a chart, pulling a chart from a Helm repository into `cacheDir` once per version.
  * An OCI registry takes a `repoURL` without a scheme, as Argo CD writes it, or with `oci://`.
  * Releases that ask for one chart at once share one download.
  * A failed download fails again without a retry for `PULL_RETRY_DELAY_MS`, or until `forgetFailedPulls`.
- * A version range resolves again after `RANGE_REFRESH_DURATION_MS`, and keeps the version that it resolved to before where that fails.
+ * A version range takes the version that it resolved to before and resolves again behind it after `RANGE_REFRESH_DURATION_MS` (`onRangeRefreshed`).
  */
 export async function chartDir(
     ref: ChartRef,
@@ -327,25 +345,33 @@ async function rangeChartDir(
         known === undefined
             ? undefined
             : downloadedChart(cacheDir, { ...ref, version: known.version })
-    if (
-        known !== undefined &&
-        knownDir !== undefined &&
-        Date.now() - known.at < RANGE_REFRESH_DURATION_MS
-    )
-        return knownDir
     const failed = failedPulls.get(target)
-    if (backedOff(failed)) {
-        if (knownDir !== undefined) return knownDir
-        throw new Error(retryText(failed!))
+    if (known !== undefined && knownDir !== undefined) {
+        if (Date.now() - known.at >= RANGE_REFRESH_DURATION_MS && !backedOff(failed))
+            void refreshBehind(rangeName(ref), () =>
+                shared(resolving, target, () =>
+                    resolveRange(ref, target, helmPath, log, onDownload)
+                ).then(() => resolutions.get(target)?.version !== known.version)
+            )
+        return knownDir
     }
-    try {
-        return await shared(resolving, target, () =>
-            resolveRange(ref, target, helmPath, log, onDownload)
-        )
-    } catch (error) {
-        if (knownDir !== undefined) return knownDir
-        throw error
-    }
+    if (backedOff(failed)) throw new Error(retryText(failed!))
+    return shared(resolving, target, () => resolveRange(ref, target, helmPath, log, onDownload))
+}
+
+/**
+ * Resolves a version range again while each read takes the versions that it resolved to before, which a slow repository would otherwise hold for a minute.
+ * `refresh` resolves whether the versions moved.
+ * A failure stays in the log and in `failedPulls`.
+ */
+async function refreshBehind(name: string, refresh: () => Promise<boolean>): Promise<void> {
+    const moved = await refresh().catch(() => false)
+    for (const listener of rangeRefreshListeners) listener({ name, moved })
+}
+
+/** The chart and its range, such as `web 1.*` or `web (latest)`. */
+function rangeName(ref: RepositoryChart): string {
+    return `${ref.chart} ${ref.version === "" ? "(latest)" : ref.version}`
 }
 
 /** Pulls the newest version of a chart that a range allows and moves it to the folder of that version. */
@@ -361,12 +387,7 @@ async function resolveRange(
         target,
         () => pullRange(ref, target, helmPath),
         log,
-        (download) =>
-            onDownload?.(
-                `${ref.chart} ${ref.version === "" ? "(latest)" : ref.version}`,
-                download,
-                true
-            )
+        (download) => onDownload?.(rangeName(ref), download, true)
     )
     const cacheDir = dirname(target)
     resolutions.set(target, { version, at: Date.now() })
@@ -473,7 +494,7 @@ async function loggedDownload(
 
 /**
  * Lets the next `chartDir` for each chart in `cacheDir` download it again, failed before or not.
- * Each version range resolves again and keeps the version that it resolved to before where that fails.
+ * Each version range resolves again behind the version that it resolved to before.
  */
 export function forgetFailedPulls(cacheDir: string): void {
     forgotten.set(cacheDir, Date.now())
@@ -842,28 +863,34 @@ export async function buildDependencies(
     if (built && (pinned || builtAt(target) >= refreshedSince(buildsDir)))
         return { folder: target, sources }
     const failed = failedPulls.get(target)
-    if (backedOff(failed))
-        return built
-            ? { folder: target, sources }
-            : {
-                  sources,
-                  failure: { ...failed!, message: retryText(failed!), helmMissing: false }
-              }
-    try {
-        await shared(builds, target, () =>
+    const label = `${meta.name ?? basename(dir)} dependencies`
+    const build = () =>
+        shared(builds, target, () =>
             loggedDownload(
                 name,
                 "their repositories",
                 target,
                 () => runDependencyBuild(dir, declared, name, target, helmPath),
                 log,
-                (download) =>
-                    onDownload?.(`${meta.name ?? basename(dir)} dependencies`, download, false)
+                (download) => onDownload?.(label, download, false)
             )
         )
+    if (built) {
+        if (!backedOff(failed)) {
+            const before = entriesOf(target)
+            void refreshBehind(label, () => build().then(() => entriesOf(target) !== before))
+        }
+        return { folder: target, sources }
+    }
+    if (backedOff(failed))
+        return {
+            sources,
+            failure: { ...failed!, message: retryText(failed!), helmMissing: false }
+        }
+    try {
+        await build()
         return { folder: target, sources }
     } catch (error) {
-        if (built) return { folder: target, sources }
         return {
             sources,
             failure: {
@@ -875,6 +902,15 @@ export async function buildDependencies(
                 helmMissing: error instanceof HelmNotFoundError
             }
         }
+    }
+}
+
+/** The names in `folder` as one text, such as the archives of a build of dependencies, which name their versions. */
+function entriesOf(folder: string): string {
+    try {
+        return readdirSync(folder).sort().join("\n")
+    } catch {
+        return ""
     }
 }
 

@@ -9,6 +9,9 @@
 - An archive that does not unpack names its file and the words of tar (showed `Command failed: tar -xzf …`).
 - The renders kept on disk show up sooner after a read on a busy VS Code (took 21.5 s for 109 renders).
   Each chart folder gets checked for changes once per read, all folders in one go.
+- A chart of a version range such as `1.*` shows up at the version that it resolved to before, on `Reload Releases` and on the first read of a day (waited for the repository: 140 s on one PC).
+  The range resolves again behind it, as does a build of dependencies with a range.
+  A newer version reads the releases again.
 
 ## v1.21.2 (2026-12-04)
 
