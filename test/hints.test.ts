@@ -4,7 +4,7 @@ import { join, relative } from "node:path"
 import { beforeAll, describe, expect, it } from "vitest"
 import { explain } from "../src/coalesce"
 import { annotatedFinalValues } from "../src/finalValues"
-import { fileLink, layerName, targetsAt, templateHints, valueHints } from "../src/hints"
+import { fileLink, layerName, preview, targetsAt, templateHints, valueHints } from "../src/hints"
 import { chainMarkdown, readsChartDefaults } from "../src/markdown"
 import type { Release } from "../src/release"
 import { findReleases, loadRelease } from "../src/workspace"
@@ -122,7 +122,7 @@ describe("the hints", () => {
         const labels = templateHints(file, readFileSync(file, "utf8"), [release]).map(
             (hint) => hint.label
         )
-        expect(labels).toEqual(["myrepo", "2.0", "3", "{1 key}", "eu"])
+        expect(labels).toEqual(["myrepo", "2.0", "3", "{cpu}", "eu"])
     })
 
     it("span the whole .Values path in a template and the whole setting in a values file", () => {
@@ -287,5 +287,24 @@ describe("the link to a file in a hover", () => {
 
     it("keeps a POSIX path absolute", () => {
         expect(fileLink("/repos/web/a b#c.yaml", "/")).toBe("file:///repos/web/a%20b%23c.yaml")
+    })
+})
+
+describe("the preview of a map", () => {
+    it("names its keys where they fit", () => {
+        expect(preview({ web: 1, api: 2 })).toBe("{web, api}")
+    })
+
+    it("counts the keys that do not fit", () => {
+        expect(preview({ alpha: 1, beta: 2, gamma: 3, delta: 4 }, 21)).toBe("{alpha, beta, 2 more}")
+        expect(preview({ alpha: 1, beta: 2, gamma: 3, delta: 4 }, 20)).toBe("{alpha, 3 more}")
+    })
+
+    it("counts every key where the first one does not fit", () => {
+        expect(preview({ ["x".repeat(50)]: 1, web: 2 })).toBe("{2 keys}")
+    })
+
+    it("names an empty key in quotes", () => {
+        expect(preview({ "": 1 })).toBe('{""}')
     })
 })

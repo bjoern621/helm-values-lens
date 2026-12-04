@@ -192,7 +192,7 @@ describe("key completion after .Values", () => {
         const found = readKeys("{{ .Values.", TEMPLATE, [release, other])!
         expect(found.filter((c) => c.label === "replicas")).toHaveLength(1)
         expect(found.find((c) => c.label === "replicas")!.detail).toBe("2 values")
-        expect(found.find((c) => c.label === "image")!.detail).toBe("{2 keys}")
+        expect(found.find((c) => c.label === "image")!.detail).toBe("{repository, tag}")
     })
 })
 
@@ -211,9 +211,13 @@ describe("the Values field after a dot", () => {
         expect(typedValuesField("{{ .Cha")).toBeUndefined()
     })
 
-    it("offers Values in a template that a release renders, with the size of its values", () => {
+    it("offers Values in a template that a release renders, with the keys of its values", () => {
         const [values] = valuesFieldCompletion(SUB_TEMPLATE, 4, [release])
-        expect(values).toMatchObject({ label: "Values", replaceFrom: 4, detail: "{3 keys}" })
+        expect(values).toMatchObject({
+            label: "Values",
+            replaceFrom: 4,
+            detail: "{size, ttl, global}"
+        })
         expect(valuesFieldCompletion(join(FIXTURES, "envs/prod.yaml"), 4, [release])).toEqual([])
     })
 })

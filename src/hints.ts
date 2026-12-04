@@ -399,16 +399,30 @@ function distinctParts(starts: readonly { file: string; line: number }[]): strin
     })
 }
 
-/** Shows a value in one short line: a string bare, a map or a list by its size. */
+/** Shows a value in one short line: a string bare, a map by its first keys, a list by its size. */
 export function preview(value: unknown, width = 40): string {
     if (value === undefined) return "unset"
     if (Array.isArray(value))
         return value.length === 0 ? "[]" : `[${countOf(value.length, "item")}]`
     if (isPlainMap(value)) {
-        const keys = Object.keys(value).length
-        return keys === 0 ? "{}" : `{${countOf(keys, "key")}}`
+        const keys = Object.keys(value)
+        return keys.length === 0 ? "{}" : `{${keyList(keys, width - 2)}}`
     }
     const text = typeof value === "string" ? (value === "" ? '""' : value) : JSON.stringify(value)
     const line = text.split("\n")[0]!
     return line.length > width || line !== text ? line.slice(0, width - 1) + "…" : line
+}
+
+/**
+ * Names the first `keys` that fit in `room` characters and counts the ones it leaves out, such as `web, api, 3 more`.
+ * A first key too long for the room leaves the count of keys alone.
+ */
+function keyList(keys: readonly string[], room: number): string {
+    for (let shown = Math.min(keys.length, room); shown > 0; shown--) {
+        const rest = keys.length - shown
+        const names = keys.slice(0, shown).map((key) => (key === "" ? '""' : key))
+        const text = [...names, ...(rest > 0 ? [`${rest} more`] : [])].join(", ")
+        if (text.length <= room) return text
+    }
+    return countOf(keys.length, "key")
 }

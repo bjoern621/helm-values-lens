@@ -1,12 +1,13 @@
 import { CHART_FILE } from "./chartFile"
 import { join } from "node:path"
 import type { Layer, Setting } from "./coalesce"
-import { explain, sameValue, settingOf } from "./coalesce"
+import { explain, isPlainMap, sameValue, settingOf } from "./coalesce"
 import { fileLink, layerName, preview, releaseTitle, siteLink, type WorkspacePath } from "./hints"
 import { isUnknownKey, type Release } from "./release"
 import { type SchemaField, schemaField } from "./schema"
 import type { Rendered } from "./render"
 import { countOf } from "./text"
+import { stringify } from "./yaml"
 import { dottedPath, type ValuePath } from "./yamlPaths"
 import { sameFile } from "./paths"
 
@@ -29,6 +30,32 @@ export function codeSpan(text: string): string {
     const fence = "`".repeat(longest + 1)
     const pad = text.startsWith("`") || text.endsWith("`") ? " " : ""
     return `${fence}${pad}${text}${pad}${fence}`
+}
+
+/** Wraps `text` in a fenced code block whose fence of backticks outlasts each run of backticks inside it. */
+export function codeBlock(text: string, language: string): string {
+    const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((run) => run[0].length))
+    const fence = "`".repeat(Math.max(3, longest + 1))
+    return `${fence}${language}\n${text}\n${fence}`
+}
+
+/** How many lines of a final map or list the hover shows before it counts the rest. */
+const HOVER_YAML_LINES = 30
+
+/**
+ * Shows a final map or list as YAML, cut after `HOVER_YAML_LINES` lines with a comment that counts the rest.
+ * Undefined for a scalar and for an empty map or list, which the header shows whole.
+ */
+function finalYaml(final: unknown): string | undefined {
+    const empty = Array.isArray(final)
+        ? final.length === 0
+        : !isPlainMap(final) || Object.keys(final).length === 0
+    if (empty) return undefined
+    const lines = stringify(final, "goYamlV2", { lineWidth: 0 }).trimEnd().split("\n")
+    const rest = lines.length - HOVER_YAML_LINES
+    const shown =
+        rest > 0 ? [...lines.slice(0, HOVER_YAML_LINES), `# ${countOf(rest, "more line")}`] : lines
+    return codeBlock(shown.join("\n"), "yaml")
 }
 
 export interface PathDetails {
@@ -115,6 +142,8 @@ export function chainMarkdown(
             `${settingMark(setting, final)} · ${link}: ${codeSpan(preview(setting.value, 60))}`
         )
     })
+    const yaml = finalYaml(final)
+    if (yaml !== undefined) lines.push(yaml)
     return lines.join("\n\n")
 }
 

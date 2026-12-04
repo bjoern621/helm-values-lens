@@ -14,7 +14,7 @@ import {
     messageOf
 } from "../src/text"
 import { hasHelm } from "./helmValues"
-import { codeSpan, markdownText, schemaMarkdown } from "../src/markdown"
+import { codeBlock, codeSpan, markdownText, schemaMarkdown } from "../src/markdown"
 
 describe("a list of names", () => {
     it("joins the last two names with and", () => {
@@ -67,6 +67,11 @@ describe("text from a chart in a hover", () => {
         expect(codeSpan("a`b")).toBe("``a`b``")
         expect(codeSpan("`x`")).toBe("`` `x` ``")
         expect(codeSpan("plain")).toBe("`plain`")
+    })
+
+    it("fences a block whose text holds a fence with a longer one", () => {
+        expect(codeBlock("a: ```x```", "yaml")).toBe("````yaml\na: ```x```\n````")
+        expect(codeBlock("a: 1", "yaml")).toBe("```yaml\na: 1\n```")
     })
 })
 
