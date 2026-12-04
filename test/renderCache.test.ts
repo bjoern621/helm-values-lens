@@ -77,6 +77,15 @@ describe("RenderCache", () => {
         expect(await cache.get(release, "helm")).toBeUndefined()
     })
 
+    it("tells a render of other inputs apart from no render", async () => {
+        const cache = new RenderCache(cacheDir)
+        expect((await cache.lookUp(release, "helm")).outcome).toBe("missing")
+        await cache.put(release, "helm", rendered)
+        expect((await cache.lookUp(release, "helm")).outcome).toBe("taken")
+        appendFileSync(join(copy, "charts/app/values-base.yaml"), "\nextra: 1\n")
+        expect((await cache.lookUp(release, "helm")).outcome).toBe("with changed inputs")
+    })
+
     it("drops a render once a template of the chart changes", async () => {
         const cache = new RenderCache(cacheDir)
         await cache.put(release, "helm", rendered)
