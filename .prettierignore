@@ -1,3 +1,5 @@
 # The tests read line and column numbers off the fixtures. Helm templates fail to parse as YAML.
 test/fixtures/
 test/workspaces/
+# A copy of the shared release task, kept as its upstream writes it.
+taskfiles/
