@@ -17,7 +17,7 @@ import { type Timings, timed } from "./timings"
 /** What the cache held for a release: its render, a render of other inputs or nothing. */
 export type Lookup =
     | { rendered: Rendered; outcome: "taken" }
-    | { rendered: undefined; outcome: "with changed inputs" | "missing" }
+    | { rendered: undefined; outcome: `with changed ${string}` | "missing" }
 
 /**
  * Raise it with a change to what an entry holds or to how it gets read, such as a new field of `Entry` or another step between helm and `manifests`.
@@ -33,6 +33,26 @@ export const RENDER_CACHE_SCHEMA = 1
  */
 export const RENDER_UNREAD_LIFETIME_MS = 30 * 24 * 60 * 60_000
 
+/**
+ * Names each part of the fingerprint in its order, for the log line of a render whose inputs changed.
+ * Two parts may share a name. The hash of an entry covers the parts in this order, so a new part goes at the end.
+ */
+const FINGERPRINT_PARTS = [
+    "cache format",
+    "helm binary",
+    "helm arguments",
+    "helm arguments",
+    "values",
+    "chart files",
+    "dependency builds"
+]
+
+/** The hash of every input of `helm template` for a release, and a hash per named input. */
+export interface Fingerprint {
+    hash: string
+    inputs: Record<string, string>
+}
+
 /** Stands in for the folder that `renderRelease` writes inline values to, which changes with every render. */
 const SCRATCH_PLACEHOLDER = "<scratch>"
 
@@ -41,6 +61,8 @@ interface Entry {
     manifests: string
     /** The resources of `Rendered`, kept since naming them takes a YAML parse of every document. An entry of 1.20.0 or before lacks them. */
     resources?: [string, string][]
+    /** A hash per input of the fingerprint, to name the inputs that changed. An entry of 1.21.1 or before lacks them. */
+    inputs?: Record<string, string>
 }
 
 /**
@@ -68,16 +90,25 @@ export class RenderCache {
         const file = this.fileOf(release)
         const entry = readJson<Entry>(file)
         if (entry === undefined) return { rendered: undefined, outcome: "missing" }
-        if (entry.fingerprint !== (await fingerprint(release, helmPath, this.schema)))
-            return { rendered: undefined, outcome: "with changed inputs" }
+        const current = await fingerprint(release, helmPath, this.schema)
+        if (entry.fingerprint !== current.hash)
+            return {
+                rendered: undefined,
+                outcome: `with changed ${changedInputs(entry.inputs, current.inputs)}`
+            }
         this.use(release)
-        if (entry.resources !== undefined) {
+        if (entry.resources !== undefined && entry.inputs !== undefined) {
             touch(file)
             const resources = new Map(entry.resources)
             return { rendered: { manifests: entry.manifests, resources }, outcome: "taken" }
         }
-        const resources = resourcesOf(entry.manifests)
-        await writeEntry(file, { ...entry, resources: [...resources] }).catch(() => touch(file))
+        const resources =
+            entry.resources === undefined ? resourcesOf(entry.manifests) : new Map(entry.resources)
+        await writeEntry(file, {
+            ...entry,
+            inputs: current.inputs,
+            resources: [...resources]
+        }).catch(() => touch(file))
         return { rendered: { manifests: entry.manifests, resources }, outcome: "taken" }
     }
 
@@ -91,8 +122,10 @@ export class RenderCache {
         rendered: Rendered,
         log: Log = SILENT
     ): Promise<void> {
+        const current = await fingerprint(release, helmPath, this.schema)
         const entry: Entry = {
-            fingerprint: await fingerprint(release, helmPath, this.schema),
+            fingerprint: current.hash,
+            inputs: current.inputs,
             manifests: rendered.manifests,
             resources: [...rendered.resources]
         }
@@ -206,7 +239,7 @@ export async function fingerprint(
     release: Release,
     helmPath: string,
     schema: number
-): Promise<string> {
+): Promise<Fingerprint> {
     const layers = release.trace.layers.slice(release.firstUserLayer).map((layer) => {
         if (layer.kind !== "file") return stringify(layer.data ?? {}, "yaml12")
         if (layer.fsPath === undefined) return ""
@@ -217,17 +250,29 @@ export async function fingerprint(
         }
     })
     const call = helmCall(release, SCRATCH_PLACEHOLDER)
-    return sha256(
-        JSON.stringify([
-            schema,
-            helmStamp(helmPath),
-            call.args,
-            [...call.files],
-            layers,
-            await treeStampOffThread(release.chart.dir),
-            (release.chart.built ?? []).map((entry) => `${entry}:${mtimeOf(entry)}`)
+    const parts = [
+        schema,
+        helmStamp(helmPath),
+        call.args,
+        [...call.files],
+        layers,
+        await treeStampOffThread(release.chart.dir),
+        (release.chart.built ?? []).map((entry) => `${entry}:${mtimeOf(entry)}`)
+    ]
+    const names = [...new Set(FINGERPRINT_PARTS)]
+    const inputs = Object.fromEntries(
+        names.map((name) => [
+            name,
+            sha256(JSON.stringify(parts.filter((_, index) => FINGERPRINT_PARTS[index] === name)))
         ])
     )
+    return { hash: sha256(JSON.stringify(parts)), inputs }
+}
+
+/** Names the inputs that differ between a kept fingerprint and the current one, such as `chart files and values`. */
+function changedInputs(kept: Record<string, string> | undefined, current: Record<string, string>) {
+    const names = Object.keys(current).filter((name) => kept?.[name] !== current[name])
+    return kept === undefined || names.length === 0 ? "inputs" : names.join(" and ")
 }
 
 /**

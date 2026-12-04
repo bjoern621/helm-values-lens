@@ -1,4 +1,7 @@
+import type { IntervalHistogram } from "node:perf_hooks"
 import { duration } from "./log"
+
+const NANOSECONDS_PER_MS = 1_000_000
 
 type Span = [startMs: number, endMs: number]
 
@@ -125,6 +128,30 @@ function covered(spans: readonly Span[]): number {
         reach = end
     }
     return total
+}
+
+/**
+ * How long work held the event loop, in all and at the longest, from the samples of `monitorEventLoopDelay`.
+ * Each step that waits for the disk or a process waits as well while other work, such as another extension, holds the thread.
+ * `delays` samples every `resolutionMs` and counts that interval in each sample. Undefined where it took no sample.
+ */
+export function blockedTime(
+    delays: Pick<IntervalHistogram, "count" | "mean" | "max">,
+    resolutionMs: number
+): { totalMs: number; longestMs: number } | undefined {
+    if (delays.count === 0) return undefined
+    const meanMs = Math.max(0, delays.mean / NANOSECONDS_PER_MS - resolutionMs)
+    return {
+        totalMs: meanMs * delays.count,
+        longestMs: Math.max(0, delays.max / NANOSECONDS_PER_MS - resolutionMs)
+    }
+}
+
+/** The line of the breakdown on `blockedTime`, such as `Event loop blocked: 9.0 s in all, longest 290 ms`. */
+export function loopDelayLine(delays: IntervalHistogram, resolutionMs: number): string | undefined {
+    const blocked = blockedTime(delays, resolutionMs)
+    if (blocked === undefined) return undefined
+    return `Event loop blocked: ${duration(blocked.totalMs)} in all, longest ${duration(blocked.longestMs)}`
 }
 
 /** Runs `work`, adding its time to `step` of `timings` where a caller collects them. */

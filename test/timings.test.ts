@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Timings } from "../src/timings"
+import { blockedTime, Timings } from "../src/timings"
 
 /** Timings on a clock that reads 0 at the start and `state.at` after it. */
 function clocked() {
@@ -41,5 +41,23 @@ describe("Timings", () => {
             })
         ).toThrow("broken chart")
         expect(timings.stepTimes()[0]).toMatchObject({ count: 1, coveredMs: 5 })
+    })
+})
+
+describe("blockedTime", () => {
+    it("leaves out the interval between two samples", () => {
+        const ms = 1_000_000
+        expect(blockedTime({ count: 3, mean: 120 * ms, max: 300 * ms }, 20)).toEqual({
+            totalMs: 300,
+            longestMs: 280
+        })
+    })
+
+    it("counts an idle loop as blocked for no time", () => {
+        expect(blockedTime({ count: 50, mean: 19_900_000, max: 20_100_000 }, 20)?.totalMs).toBe(0)
+    })
+
+    it("gives nothing without a sample", () => {
+        expect(blockedTime({ count: 0, mean: NaN, max: 0 }, 20)).toBeUndefined()
     })
 })

@@ -83,7 +83,30 @@ describe("RenderCache", () => {
         await cache.put(release, "helm", rendered)
         expect((await cache.lookUp(release, "helm")).outcome).toBe("taken")
         appendFileSync(join(copy, "charts/app/values-base.yaml"), "\nextra: 1\n")
-        expect((await cache.lookUp(release, "helm")).outcome).toBe("with changed inputs")
+        expect((await cache.lookUp(release, "helm")).outcome).toBe(
+            "with changed values and chart files"
+        )
+    })
+
+    it("names the chart files as the input that changed after an edit of a template", async () => {
+        const cache = new RenderCache(cacheDir)
+        await cache.put(release, "helm", rendered)
+        writeFileSync(join(copy, "charts/app/templates/extra.yaml"), "kind: Secret\n")
+        expect((await cache.lookUp(release, "helm")).outcome).toBe("with changed chart files")
+    })
+
+    it("keeps the hash of an entry without named inputs, and names the inputs of the next change", async () => {
+        await new RenderCache(cacheDir).put(release, "helm", rendered)
+        const [name] = readdirSync(cacheDir)
+        const file = join(cacheDir, name!)
+        const { inputs: _, ...older } = JSON.parse(readFileSync(file, "utf8"))
+        writeFileSync(file, JSON.stringify(older))
+        const cache = new RenderCache(cacheDir)
+        expect((await cache.lookUp(release, "helm")).outcome).toBe("taken")
+        appendFileSync(join(copy, "charts/app/values-base.yaml"), "\nextra: 1\n")
+        expect((await cache.lookUp(release, "helm")).outcome).toBe(
+            "with changed values and chart files"
+        )
     })
 
     it("drops a render once a template of the chart changes", async () => {

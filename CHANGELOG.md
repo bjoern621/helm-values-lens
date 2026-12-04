@@ -7,6 +7,9 @@
 - Reading the releases takes seconds while other extensions keep VS Code busy (took minutes, such as 154 s for the walk over 493 folders).
   The walk over the workspace and the check of each chart's files for changes run beside VS Code in a thread of their own.
   The releases of the last start show up at once (took 9 s).
+- The Helm Values Lens output names what changed for a render that ran again, such as `Renders on disk: 2 with changed values` (said `with changed inputs`).
+- The times after a read name how long other work held VS Code, such as `Event loop blocked: 9.0 s in all, longest 290 ms`.
+- The line of the walk names the folders that it covered, such as `Workspace walk: 46 ms for 44 folders`.
 
 ## v1.21.1 (2026-12-04)
 

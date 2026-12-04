@@ -1,3 +1,4 @@
+import { monitorEventLoopDelay } from "node:perf_hooks"
 import * as vscode from "vscode"
 import { forgetFailedPulls, type LoadedChart } from "../chart"
 import { cacheFolders } from "../diskCache"
@@ -11,7 +12,7 @@ import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import type { ReleaseSnapshots } from "../releaseSnapshot"
 import { countOf, helmError, indented, loggedHelmError, messageOf, noteLine } from "../text"
-import { Timings } from "../timings"
+import { loopDelayLine, Timings } from "../timings"
 import {
     type Discovery,
     discover,
@@ -31,6 +32,9 @@ import { roots, where, workspacePath } from "./folders"
 import type { LensState } from "./state"
 import { chartsHolding } from "./refresh"
 import { sameFile } from "../paths"
+
+/** How often the event loop delay of a read gets sampled. */
+const LOOP_DELAY_RESOLUTION_MS = 20
 
 /**
  * Reads the releases of the workspace into the state and renders them.
@@ -173,6 +177,8 @@ export class Indexer implements vscode.Disposable {
         const current = () => generation === this.generation
         const started = Date.now()
         const timings = new Timings()
+        const delays = monitorEventLoopDelay({ resolution: LOOP_DELAY_RESOLUTION_MS })
+        delays.enable()
         // Typing reads the releases on each pause, which would fill the log at the info level.
         const note = (message: string) =>
             render ? this.output.info(message) : this.output.debug(message)
@@ -218,6 +224,8 @@ export class Indexer implements vscode.Disposable {
             )
             // A read of many seconds on another machine needs the step that took them, in the log that a user pastes.
             for (const line of timings.lines()) note(`  ${line}`)
+            const delayLine = loopDelayLine(delays, LOOP_DELAY_RESOLUTION_MS)
+            if (delayLine !== undefined) note(`  ${delayLine}`)
             if (discovery.helmMissing) this.warnHelmMissing(settings.helmPath)
             this.state.replace(discovery)
             for (const [id, rendered] of discovery.rendered) {
@@ -236,6 +244,7 @@ export class Indexer implements vscode.Disposable {
         } catch (error) {
             if (current()) this.output.error(`Could not read the releases: ${messageOf(error)}`)
         } finally {
+            delays.disable()
             if (current()) this.state.setProgress("reading", undefined)
         }
     }
@@ -271,8 +280,15 @@ export class Indexer implements vscode.Disposable {
     ): Promise<WorkspaceIndex> {
         const key = JSON.stringify([folders, exclude])
         if (!render && this.walk?.key === key) return this.walk.index
-        const index = await timings.time("Workspace walk", "", () =>
-            indexWorkspaceOffThread(folders, exclude)
+        const counted = { folders: 0 }
+        const index = await timings.time(
+            "Workspace walk",
+            () => countOf(counted.folders, "folder"),
+            async () => {
+                const walk = await indexWorkspaceOffThread(folders, exclude)
+                counted.folders = walk.dirs.length
+                return walk
+            }
         )
         this.walk = { key, index }
         return index
