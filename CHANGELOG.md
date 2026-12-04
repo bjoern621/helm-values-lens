@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Reading the releases on a start with every render on disk takes about half as long, such as 2.8 s for 21 repositories (took 5.3 s).
+
 ## v1.20.0 (2026-12-04)
 
 ### Added

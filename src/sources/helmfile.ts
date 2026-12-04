@@ -217,9 +217,17 @@ interface Caller {
 /** The entries of `helmfiles:` that each state file holds, across its runs, by its path. */
 const callerIndexes = new WeakMap<SourceContext, Map<string, Caller[]>>()
 
+/** The files of the workspace that hold `helmfiles:`, found once per discovery since every state file looks for its callers among them. */
+const holderLists = new WeakMap<readonly WorkspaceFile[], WorkspaceFile[]>()
+
 /** The `helmfiles:` entries of the workspace that name `file`, in each run of the state file that holds them. */
 function callersOf(file: WorkspaceFile, context: SourceContext, visiting: Set<string>): Caller[] {
-    return context.files
+    let holders = holderLists.get(context.files)
+    if (holders === undefined) {
+        holders = context.files.filter((holder) => holder.text.includes("helmfiles:"))
+        holderLists.set(context.files, holders)
+    }
+    return holders
         .filter((holder) => mayName(holder, file.fsPath))
         .flatMap((holder) => entriesOf(holder, context, visiting))
         .filter((caller) => names(caller.path, file.fsPath))
@@ -230,7 +238,6 @@ function callersOf(file: WorkspaceFile, context: SourceContext, visiting: Set<st
  * It keeps the search for the callers of one state file from running every other state file, which would then look for its own callers.
  */
 function mayName(holder: WorkspaceFile, fsPath: string): boolean {
-    if (!holder.text.includes("helmfiles:")) return false
     const dir = dirname(holder.fsPath)
     return writtenEntryPaths(holder).some(
         (raw) =>
