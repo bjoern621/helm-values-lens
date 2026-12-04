@@ -174,7 +174,7 @@ export function readCompletionsAt(
             if (!READ_KEY.test(name)) continue
             const path = templateReadPath(release, prefix, [...read.path, name])
             const value = valueAt(release.trace.final, path)
-            const doc = pathMarkdown(release, path, fsPath, details)
+            const doc = pathMarkdown(release, path, fsPath, { ...details, on: "read" })
             const known = found.get(name)
             if (known !== undefined) {
                 known.values.push(value)

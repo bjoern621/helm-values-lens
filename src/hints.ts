@@ -16,12 +16,16 @@ import { isInside, pathFrom, sameFile } from "./paths"
 
 export type HintKind = "overridden" | "deleted" | "replaced" | "default" | "unknown" | "final"
 
+/** Whether a hint or a hover describes a key that a layer sets or a `.Values` read of a template. */
+export type TargetSpot = "key" | "read"
+
 /** A note that the editor shows at one place in a file. */
 export interface Hint {
     /** Where the key or the `.Values` read that the hint describes begins. */
     start: Position
     position: Position
     kind: HintKind
+    on: TargetSpot
     label: string
     release: Release
     path: ValuePath
@@ -40,6 +44,7 @@ export interface SettingSite {
 export interface Target {
     release: Release
     path: ValuePath
+    on: TargetSpot
     start: Position
     end: Position
 }
@@ -124,6 +129,7 @@ export function valueHints(
                 start: site.key,
                 position: at,
                 kind,
+                on: "key",
                 label: prefix(release) + label,
                 release,
                 path
@@ -195,6 +201,7 @@ export function templateHints(
                     start: { line: lineIndex, column: match.index },
                     position: { line: lineIndex, column: match.index + match[0].length },
                     kind: "final",
+                    on: "read",
                     label: `${name}${preview(final)}`,
                     release,
                     path
@@ -231,12 +238,15 @@ export function targetsAt(
                 column: keyEnd(lineText, site.key.column) ?? valueEnd
             }
             add(
-                { release, path: site.path, start: site.key, end },
+                { release, path: site.path, on: "key", start: site.key, end },
                 { line: position.line, column: valueEnd }
             )
         }
         for (const hint of templateHints(fsPath, lineText, [release], position.line))
-            add({ release, path: hint.path, start: hint.start, end: hint.position }, hint.position)
+            add(
+                { release, path: hint.path, on: "read", start: hint.start, end: hint.position },
+                hint.position
+            )
     }
     const narrowest = Math.min(...found.map((entry) => entry.width))
     return found.filter((entry) => entry.width === narrowest).map((entry) => entry.target)

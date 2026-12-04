@@ -16,6 +16,8 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
   A map shows its first keys, such as `{web, api, 3 more}`.
 - On hover over a key or a `.Values` read: every layer of each release that reads the file, lowest first, each linked to its line.
   The hover covers the one path under the cursor, in a values file, in the values block of an Application and in a template alike.
+  The hover of a `.Values` read names the release that renders the template, such as `platform (staging) renders this template with web.replicas = 3`.
+  In a template that renders an Application, the keys of its values block belong to that Application, such as `platform (staging) > web`.
   A mark names what became of the layer's value: final, merged, same as final, overridden, replaced, deleted or not set.
   A map that several layers set shows merged at each of them, since each adds its keys to the final map.
   A final map or list follows as YAML, its first lines alone for a long one.

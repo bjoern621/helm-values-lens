@@ -278,6 +278,24 @@ describe.skipIf(!hasHelm)("discover", () => {
         expect(new Set(pathsAt(text.indexOf("replicas")))).toEqual(new Set(["replicas"]))
     })
 
+    it("tells a .Values read of the outer release from a key of the child release on one line", () => {
+        const template = join(GITOPS, "charts", "platform", "templates", "web.yaml")
+        const lines = readFileSync(template, "utf8").split("\n")
+        const line = lines.findIndex((text) => text.includes("replicas: {{"))
+        const text = lines[line]!
+        const spotsAt = (column: number) =>
+            targetsAt(template, text, { line, column }, releases).map((target) => [
+                target.on,
+                target.release.spec.parent === undefined ? "outer" : "child"
+            ])
+        expect(new Set(spotsAt(text.indexOf(".Values")).map(String))).toEqual(
+            new Set(["read,outer"])
+        )
+        expect(new Set(spotsAt(text.indexOf("replicas")).map(String))).toEqual(
+            new Set(["key,child"])
+        )
+    })
+
     it("agrees with the COMPUTED VALUES of helm for every release", () => {
         for (const release of releases) {
             const { ours, helm } = oursAndHelms(release)

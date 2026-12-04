@@ -3,6 +3,7 @@ import {
     type Hint,
     settingSites,
     type Target,
+    type TargetSpot,
     targetsAt,
     templateHints,
     valueHints
@@ -66,7 +67,7 @@ function inlayHint(document: vscode.TextDocument, hint: Hint): vscode.InlayHint 
     const inlay = new vscode.InlayHint(new vscode.Position(line, column), hint.label)
     inlay.paddingLeft = true
     inlay.paddingRight = column < text.length && !/\s/.test(text.charAt(column))
-    inlay.tooltip = describe(hint.release, hint.path, document.uri.fsPath)
+    inlay.tooltip = describe(hint.release, hint.path, hint.on, document.uri.fsPath)
     return inlay
 }
 
@@ -121,7 +122,9 @@ function targetHover(
     targets: readonly Target[],
     releases: FileReleases
 ): vscode.Hover {
-    const sections = targets.map((target) => markdownOf(target.release, target.path, fsPath))
+    const sections = targets.map((target) =>
+        markdownOf(target.release, target.path, target.on, fsPath)
+    )
     const hidden = releases.otherChoices.length
     const shownOnly = targets.every((target) => releases.shown.includes(target.release))
     if (hidden > 0 && shownOnly)
@@ -168,18 +171,24 @@ function releaseHover(
     )
 }
 
-function describe(release: Release, path: ValuePath, fsPath: string): vscode.MarkdownString {
-    return hoverMarkdown(markdownOf(release, path, fsPath))
+function describe(
+    release: Release,
+    path: ValuePath,
+    on: TargetSpot,
+    fsPath: string
+): vscode.MarkdownString {
+    return hoverMarkdown(markdownOf(release, path, on, fsPath))
 }
 
 function hoverMarkdown(text: string): vscode.MarkdownString {
     return new vscode.MarkdownString(text, true)
 }
 
-function markdownOf(release: Release, path: ValuePath, fsPath: string): string {
+function markdownOf(release: Release, path: ValuePath, on: TargetSpot, fsPath: string): string {
     return pathMarkdown(release, path, fsPath, {
         allLayers: readSettings().showAllLayers,
-        workspacePath
+        workspacePath,
+        on
     })
 }
 

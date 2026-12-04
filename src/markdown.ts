@@ -9,6 +9,7 @@ import {
     preview,
     releaseTitle,
     siteLink,
+    type TargetSpot,
     type WorkspacePath
 } from "./hints"
 import { isUnknownKey, type Release } from "./release"
@@ -71,6 +72,8 @@ export interface PathDetails {
     allLayers: boolean
     /** Names a values file from its workspace folder. */
     workspacePath?: WorkspacePath
+    /** A `.Values` read of a template names the release that renders the template. Undefined for a key. */
+    on?: TargetSpot
 }
 
 /**
@@ -84,7 +87,7 @@ export function pathMarkdown(
     details: PathDetails
 ): string {
     const sections = [
-        chainMarkdown(release, path, fromFile, details.allLayers, details.workspacePath)
+        chainMarkdown(release, path, fromFile, details.allLayers, details.workspacePath, details.on)
     ]
     if (isUnknownKey(release, path))
         sections.push(
@@ -118,11 +121,14 @@ export function chainMarkdown(
     path: ValuePath,
     fromFile: string,
     allLayers = false,
-    workspacePath?: WorkspacePath
+    workspacePath?: WorkspacePath,
+    on: TargetSpot = "key"
 ): string {
     const { final } = explain(release.trace, path)
+    // A template that a chart renders for a child release reads the values of the outer release, which the header names apart from the child.
+    const verb = on === "read" ? " renders this template with" : ""
     const lines = [
-        `**${markdownText(releaseTitle(release.spec))}** ${codeSpan(dottedPath(path))} = ${codeSpan(preview(final, 80))}`,
+        `**${markdownText(releaseTitle(release.spec))}**${verb} ${codeSpan(dottedPath(path))} = ${codeSpan(preview(final, 80))}`,
         ""
     ]
     const chartDefaults = release.firstUserLayer - 1
