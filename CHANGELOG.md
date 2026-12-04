@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- A start shows the releases of the last start at once, with their hints, while the releases get read again in the background.
+  Quick fixes and rename wait until that read ends, since a line may have moved since.
+
 ### Fixed
 
 - Reading the releases on a start with every render on disk takes about half as long, such as 2.8 s for 21 repositories (took 5.3 s).

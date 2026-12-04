@@ -30,6 +30,9 @@ function planAt(
     document: vscode.TextDocument,
     position: vscode.Position
 ): RenamePlan {
+    // A snapshot of the last start may place a key on a line that has moved since.
+    if (state.restored)
+        throw new Error("Helm Values Lens is still reading the releases. Rename once it is done.")
     const plan = planRename(renameContext(state), document.uri.fsPath, {
         line: position.line,
         column: position.character

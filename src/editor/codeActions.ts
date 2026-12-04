@@ -53,8 +53,9 @@ export function registerCodeActions(
     return vscode.languages.registerCodeActionsProvider(
         DOCUMENT_SELECTOR,
         {
+            // A snapshot of the last start may place a key on a line that has moved since, and a fix would edit the wrong line.
             provideCodeActions: (document, range, context) =>
-                cached(document.uri.fsPath)
+                state.restored || cached(document.uri.fsPath)
                     ? []
                     : codeActions(state, document, range, context, cached)
         },

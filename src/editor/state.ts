@@ -4,7 +4,8 @@ import type { RenderState } from "../markdown"
 import { outermost, type Release } from "../release"
 import { changedResources, type Rendered, type ResourceChanges } from "../render"
 import type { SourceNote } from "../sources/types"
-import type { Discovery, Failure, WorkspaceIndex } from "../workspace"
+import type { Snapshot } from "../releaseSnapshot"
+import type { Failure, WorkspaceIndex } from "../workspace"
 import { ALL_RELEASES, FOCUS_KEY } from "./config"
 import { sameFile } from "../paths"
 import { Steps } from "./steps"
@@ -38,6 +39,7 @@ export class LensState implements vscode.Disposable {
     private readonly renderErrors = new Map<string, string>()
     private readonly running = new Map<Progress["kind"], Progress>()
     private focus: string | undefined
+    private fromSnapshot = false
     private readonly changes = new vscode.EventEmitter<void>()
     private readonly progressChanges = new vscode.EventEmitter<void>()
     private readonly renderChanges = new vscode.EventEmitter<string>()
@@ -81,6 +83,11 @@ export class LensState implements vscode.Disposable {
         return this.workspaceIndex
     }
 
+    /** Whether the releases come from the snapshot of the last start, while the read runs again. Their positions may lag behind the files. */
+    get restored(): boolean {
+        return this.fromSnapshot
+    }
+
     get renderErrorCount(): number {
         return this.renderErrors.size
     }
@@ -115,8 +122,12 @@ export class LensState implements vscode.Disposable {
         this.progressChanges.fire()
     }
 
-    /** Takes the result of a discovery. Renders of releases that are gone get dropped. */
-    replace(discovery: Discovery): void {
+    /**
+     * Takes the result of a discovery. Renders of releases that are gone get dropped.
+     * `restored` marks a snapshot of an earlier read.
+     */
+    replace(discovery: Snapshot, restored = false): void {
+        this.fromSnapshot = restored
         this.releaseList = discovery.releases
         this.failureList = discovery.failures
         this.noteList = discovery.notes

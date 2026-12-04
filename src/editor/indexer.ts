@@ -9,8 +9,10 @@ import { clearParsedTexts } from "../yaml"
 import { forgetDiskTexts, readFromDisk, readIfFile, type Release } from "../release"
 import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
+import type { ReleaseSnapshots } from "../releaseSnapshot"
 import { countOf, helmError, indented, loggedHelmError, messageOf, noteLine } from "../text"
 import {
+    type Discovery,
     discover,
     inBatches,
     indexWorkspaceInBackground,
@@ -49,6 +51,8 @@ export class Indexer implements vscode.Disposable {
     private walk: { key: string; index: WorkspaceIndex } | undefined
     /** The helm paths that the missing-helm message named, to show it once per path. */
     private readonly warnedHelmPaths = new Set<string>()
+    /** Whether the next read shows the snapshot of the last start first, which holds for the first read alone. */
+    private restorable = true
 
     constructor(
         private readonly state: LensState,
@@ -56,7 +60,8 @@ export class Indexer implements vscode.Disposable {
         private readonly cacheDir: string,
         private readonly renderCache: RenderCache | undefined,
         /** The Git sources of a repository that the workspace lacks, or of another revision than their checkout. Discovery reads it unless `gitSources` says `workspace`. */
-        private readonly gitCache: GitCache
+        private readonly gitCache: GitCache,
+        private readonly snapshots: ReleaseSnapshots | undefined
     ) {}
 
     dispose(): void {
@@ -66,6 +71,7 @@ export class Indexer implements vscode.Disposable {
 
     /** Reads every release again and downloads each chart whose download failed before. */
     reload(): void {
+        this.restorable = false
         this.charts.clear()
         this.walk = undefined
         forgetFailedPulls(cacheFolders(this.cacheDir).charts)
@@ -171,6 +177,11 @@ export class Indexer implements vscode.Disposable {
         this.state.setProgress("reading", { done: 0, total: 0 })
         this.state.steps.reset()
         try {
+            if (this.restorable) {
+                this.restorable = false
+                await this.restore(folders)
+                if (!current()) return
+            }
             const index = await this.walked(folders, settings.exclude, render)
             if (!current()) return
             const discovery = await discover(folders, this.cacheDir, settings.helmPath, {
@@ -214,11 +225,35 @@ export class Indexer implements vscode.Disposable {
             ])
             this.logSummary(discovery.renderErrors)
             this.state.notify()
+            // Typing reads the unsaved text on each pause, which the next start would show as saved.
+            if (render) void this.keepSnapshot(folders, discovery)
             if (render && settings.renderOnSave) this.scheduleRender()
         } catch (error) {
             if (current()) this.output.error(`Could not read the releases: ${messageOf(error)}`)
         } finally {
             if (current()) this.state.setProgress("reading", undefined)
+        }
+    }
+
+    /**
+     * Shows the releases that the last start read, while the read runs again.
+     * Their charts stay out of `charts`, so that the read loads each chart anew.
+     */
+    private async restore(folders: readonly string[]): Promise<void> {
+        const snapshot = await this.snapshots?.read(folders)
+        if (snapshot === undefined || this.state.releases.length > 0) return
+        this.state.replace(snapshot, true)
+        this.output.info(
+            `Showing ${countOf(snapshot.releases.length, "release")} of the last start while reading them again`
+        )
+        this.state.notify()
+    }
+
+    private async keepSnapshot(folders: readonly string[], discovery: Discovery): Promise<void> {
+        try {
+            await this.snapshots?.write(folders, discovery)
+        } catch (error) {
+            this.output.warn(`Could not keep the releases on disk: ${messageOf(error)}`)
         }
     }
 

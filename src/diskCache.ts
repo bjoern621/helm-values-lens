@@ -24,7 +24,9 @@ export function cacheFolders(storage: string) {
         /** The output of `helm template` for each release. */
         renders: join(storage, "renders"),
         /** A mirror and the files of each commit read, per Git repository. */
-        git: join(storage, "git")
+        git: join(storage, "git"),
+        /** The releases that the last read found, per set of workspace folders. */
+        releases: join(storage, "releases")
     }
 }
 

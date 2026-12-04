@@ -19,6 +19,7 @@ import { WorkingFile } from "./editor/workingFile"
 import { cacheFolders } from "./diskCache"
 import { GitCache } from "./gitCache"
 import { removeTree } from "./move"
+import { ReleaseSnapshots } from "./releaseSnapshot"
 import { RenderCache } from "./renderCache"
 import { RELEASE_FILE } from "./workspace"
 
@@ -33,12 +34,15 @@ export function activate(context: vscode.ExtensionContext): void {
     if (context.storageUri !== undefined)
         void removeTree(join(context.storageUri.fsPath, "renders")).catch(() => undefined)
     const gitCache = new GitCache(caches.git)
+    const snapshots = new ReleaseSnapshots(caches.releases)
+    void snapshots.prune()
     const indexer = new Indexer(
         state,
         output,
         context.globalStorageUri.fsPath,
         renderCache,
-        gitCache
+        gitCache,
+        snapshots
     )
     const docs = new VirtualDocs(state)
     const workingFile = new WorkingFile()
