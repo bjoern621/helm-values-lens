@@ -356,6 +356,23 @@ describe.skipIf(!hasHelm)("a Helm repository that asks for credentials", () => {
             expect(await refreshed).toEqual({ name: "web (latest)", moved: false })
         })
 
+        it("refreshes a range once where several reads find it due at once", async () => {
+            const chart = await freshChartModule()
+            chart.forgetFailedPulls(cacheDir)
+            const refreshes: RangeRefresh[] = []
+            const stop = chart.onRangeRefreshed((refresh) => refreshes.push(refresh))
+            const refreshed = nextRefresh(chart)
+            const dirs = await Promise.all([
+                chart.chartDir(range(""), cacheDir, "helm"),
+                chart.chartDir(range(""), cacheDir, "helm")
+            ])
+            expect(dirs.map(versionIn)).toEqual(["1.4.0", "1.4.0"])
+            await refreshed
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            stop()
+            expect(refreshes).toEqual([{ name: "web (latest)", moved: false }])
+        })
+
         it("keeps the last resolved version where the repository refuses the download", async () => {
             listRepository("wrong")
             const chart = await freshChartModule()

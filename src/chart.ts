@@ -179,6 +179,8 @@ export interface RangeRefresh {
 
 const rangeRefreshListeners = new Set<(refresh: RangeRefresh) => void>()
 let refreshesRunning = 0
+/** The refreshes that wait or run by their folder, so that a read of a range during its refresh starts no second one. */
+const refreshesPending = new Set<string>()
 /** The refreshes that wait for one of `REFRESH_CONCURRENCY` slots, in the order that they asked. */
 const refreshesWaiting: (() => void)[] = []
 
@@ -354,7 +356,7 @@ async function rangeChartDir(
     const failed = failedPulls.get(target)
     if (known !== undefined && knownDir !== undefined) {
         if (Date.now() - known.at >= RANGE_REFRESH_DURATION_MS && !backedOff(failed))
-            void refreshBehind(rangeName(ref), () =>
+            void refreshBehind(target, rangeName(ref), () =>
                 shared(resolving, target, () =>
                     resolveRange(ref, target, helmPath, log, onDownload)
                 ).then(() => resolutions.get(target)?.version !== known.version)
@@ -369,17 +371,28 @@ async function rangeChartDir(
  * Resolves a version range again while each read takes the versions that it resolved to before, which a slow repository would otherwise hold for a minute.
  * `refresh` resolves whether the versions moved.
  * A failure stays in the log and in `failedPulls`.
+ * A refresh of `folder` that waits or runs takes the place of a second one.
  */
-async function refreshBehind(name: string, refresh: () => Promise<boolean>): Promise<void> {
-    while (refreshesRunning >= REFRESH_CONCURRENCY)
-        await new Promise<void>((resume) => refreshesWaiting.push(resume))
-    refreshesRunning++
+async function refreshBehind(
+    folder: string,
+    name: string,
+    refresh: () => Promise<boolean>
+): Promise<void> {
+    if (refreshesPending.has(folder)) return
+    refreshesPending.add(folder)
     let moved: boolean
     try {
-        moved = await refresh().catch(() => false)
+        while (refreshesRunning >= REFRESH_CONCURRENCY)
+            await new Promise<void>((resume) => refreshesWaiting.push(resume))
+        refreshesRunning++
+        try {
+            moved = await refresh().catch(() => false)
+        } finally {
+            refreshesRunning--
+            refreshesWaiting.shift()?.()
+        }
     } finally {
-        refreshesRunning--
-        refreshesWaiting.shift()?.()
+        refreshesPending.delete(folder)
     }
     for (const listener of rangeRefreshListeners) listener({ name, moved })
 }
@@ -900,7 +913,7 @@ export async function buildDependencies(
         )
     if (built) {
         if (!backedOff(failed))
-            void refreshBehind(label, () => rebuildBeside(folder, target, build))
+            void refreshBehind(target, label, () => rebuildBeside(folder, target, build))
         return { folder, sources }
     }
     if (backedOff(failed))
