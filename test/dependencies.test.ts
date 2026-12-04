@@ -18,7 +18,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { buildDependencies, loadChart } from "../src/chart"
+import { buildDependencies, loadChart, unpackedName } from "../src/chart"
 import { helmCall, linkChart, renderRelease } from "../src/render"
 import { findReleases, loadRelease } from "../src/workspace"
 import { hasHelm, oursAndHelms } from "./helmValues"
@@ -474,6 +474,24 @@ describe("a packaged dependency in charts/", () => {
         for (const chart of charts)
             expect(chart.dependencies.map((each) => each.key)).toEqual(["cache"])
         expect(readdirSync(unpacked).filter((name) => name.endsWith(".partial"))).toEqual([])
+    })
+})
+
+describe("unpackedName", () => {
+    it("keeps the name of an archive deep in the cache short, whatever the depth", () => {
+        const deep = join(
+            "/cache",
+            ...Array.from({ length: 12 }, () => "dependencies_web-1.0.0_folder")
+        )
+        const name = unpackedName(join(deep, "charts", "cache-1.0.0.tgz"), 1)
+        expect(name).toMatch(/^cache-1\.0\.0_[0-9a-f]{16}$/)
+    })
+
+    it("tells two archives of one file name apart, and one archive before and after a change", () => {
+        const web = unpackedName("/web/charts/cache-1.0.0.tgz", 1)
+        expect(unpackedName("/api/charts/cache-1.0.0.tgz", 1)).not.toBe(web)
+        expect(unpackedName("/web/charts/cache-1.0.0.tgz", 2)).not.toBe(web)
+        expect(unpackedName("/web/charts/cache-1.0.0.tgz", 1)).toBe(web)
     })
 })
 

@@ -41,7 +41,13 @@ import {
 } from "./diskCache"
 import { removeTree } from "./move"
 import { isFile, isFolder, isInside, mtimeOf, treeStampOffThread } from "./paths"
-import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
+import {
+    ProgramError,
+    ProgramFailedError,
+    ProgramTimeoutError,
+    runHelm,
+    runProgram
+} from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { displayURL, FileError, firstLine, helmError, inOneLine, messageOf } from "./text"
 import { parse } from "./yaml"
@@ -109,6 +115,13 @@ const HELM_ENV_TIMEOUT_MS = 10_000
 
 /** How long `tar` may take to unpack a packaged dependency, which holds the extension host meanwhile. */
 const UNPACK_TIMEOUT_MS = 30_000
+
+/**
+ * The longest part of an archive's file name that the folder of its unpacked chart keeps.
+ * tar of Windows fails on a path past 260 characters.
+ * The folder of the cache takes about 100 of them.
+ */
+const UNPACKED_STEM_LENGTH = 40
 
 /**
  * A build of the dependencies that no window read for this long gets deleted.
@@ -1045,13 +1058,24 @@ function nestedUnder(layer: Layer, path: ValuePath): Layer {
 async function unpackedDependency(archive: string, cacheDir: string): Promise<string> {
     const target = join(
         cacheFolders(cacheDir).dependencies,
-        safeName(`${archive}_${statSync(archive).mtimeMs}`)
+        unpackedName(archive, statSync(archive).mtimeMs)
     )
     if (existsSync(target)) return target
     await shared(unpacks, target, () =>
         writeIntoPlace(target, (partial) => untar(archive, partial), existsSync)
     )
     return target
+}
+
+/**
+ * Names the folder of an unpacked archive by the start of its file name and a hash of its path and modification time, such as `cache-1.0.0_3f2a9c0d1e4b5a6f`.
+ * The path of a dependency of a dependency leads through the folder of its parent, so a name holding the whole path would grow with each level.
+ */
+export function unpackedName(archive: string, mtimeMs: number): string {
+    const stem = basename(archive)
+        .replace(/\.tgz$/, "")
+        .slice(0, UNPACKED_STEM_LENGTH)
+    return safeName(`${stem}_${sha256(`${archive}_${mtimeMs}`, 16)}`)
 }
 
 /** The unpacks of archives in flight by target folder, so that releases of one chart that load at once unpack each archive once. */
@@ -1067,6 +1091,8 @@ async function untar(archive: string, into: string): Promise<void> {
     } catch (error) {
         if (error instanceof ProgramTimeoutError)
             throw new FileError(archive, `did not unpack: ${messageOf(error)}`)
+        if (error instanceof ProgramFailedError && error.stderr.trim() !== "")
+            throw new FileError(archive, `did not unpack:\n${error.stderr.trim()}`)
         throw error
     }
 }

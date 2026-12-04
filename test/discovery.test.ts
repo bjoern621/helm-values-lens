@@ -969,9 +969,9 @@ describe("a chart that does not load", () => {
         expect(failure.details).toEqual(["name: cache", "name: store", "^"])
     })
 
-    it("keeps the cause that tar prints below the command that failed", async () => {
+    it("names the archive that did not unpack and keeps the cause that tar prints below it", async () => {
         const { failure, unpacked } = await failureWith("cache-1.0.0.tgz", "not an archive")
-        expect(failure.reason).toMatch(/^Command failed: tar -xzf /)
+        expect(failure.reason).toMatch(/cache-1\.0\.0\.tgz did not unpack:$/)
         expect(failure.details.join("\n")).toMatch(/not in gzip format/)
         expect(readdirSync(unpacked)).toEqual([])
     })

@@ -449,6 +449,9 @@ export class GitCache {
                         [
                             "-c",
                             "core.autocrlf=false",
+                            // Git for Windows refuses a path past 260 characters without it. A deep chart in a deep repository reaches that.
+                            "-c",
+                            "core.longpaths=true",
                             "--git-dir",
                             mirror,
                             "--work-tree",
