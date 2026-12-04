@@ -1,5 +1,4 @@
 import {
-    isKeyBelow,
     type KeySite,
     type Offset,
     pathKey,
@@ -55,8 +54,7 @@ export interface Trace {
  */
 export function coalesce(layers: readonly Layer[]): Trace {
     const final: Record<string, unknown> = {}
-    /** The layer that set each scalar, list or null now in `final`, by `pathKey`. */
-    const origin = new Map<string, number>()
+    const origin = originTree()
     const settings = new Map<string, Setting[]>()
     const typeChanges: string[] = []
 
@@ -76,15 +74,15 @@ export function coalesce(layers: readonly Layer[]): Trace {
                 const scalarBefore = before !== undefined && before !== null && !isPlainMap(before)
                 if (scalarBefore) typeChanges.push(childKey)
                 // A null below this map keeps no say in the path once the map fills it.
-                if (scalarBefore || origin.has(childKey))
-                    replaceSubtree(origin, childKey, undefined)
+                if (scalarBefore || originAt(origin, childPath) !== undefined)
+                    replaceSubtree(origin, childPath, undefined)
                 const child = isPlainMap(before) ? before : {}
                 setOwn(target, key, child)
                 apply(layerIndex, child, value, childPath)
                 continue
             }
             if (isPlainMap(before) && value !== null) typeChanges.push(childKey)
-            replaceSubtree(origin, childKey, layerIndex)
+            replaceSubtree(origin, childPath, layerIndex)
             if (value === null) {
                 delete target[key]
                 continue
@@ -107,12 +105,42 @@ function record(settings: Map<string, Setting[]>, key: string, layerIndex: numbe
     list.push({ layerIndex, value, status: "wins", byLayerIndex: undefined })
 }
 
-/** Drops the origins inside `key` and gives `key` itself the layer that sets it, if any. */
-function replaceSubtree(origin: Map<string, number>, key: string, layerIndex: number | undefined) {
-    for (const known of origin.keys()) {
-        if (known === key || isKeyBelow(known, key)) origin.delete(known)
+/**
+ * The layer that set each scalar, list or null now in the final values.
+ * A tree of paths drops the origins below a key without a scan of every path.
+ */
+interface OriginNode {
+    layer: number | undefined
+    children: Map<string, OriginNode>
+}
+
+function originTree(): OriginNode {
+    return { layer: undefined, children: new Map() }
+}
+
+/** The layer that set `path` itself, if any. */
+function originAt(origin: OriginNode, path: ValuePath): number | undefined {
+    let node: OriginNode | undefined = origin
+    for (const segment of path) {
+        node = node.children.get(segment)
+        if (node === undefined) return undefined
     }
-    if (layerIndex !== undefined) origin.set(key, layerIndex)
+    return node.layer
+}
+
+/** Drops the origins inside `path` and gives `path` itself the layer that sets it, if any. */
+function replaceSubtree(origin: OriginNode, path: ValuePath, layerIndex: number | undefined) {
+    let node = origin
+    for (const segment of path) {
+        let child = node.children.get(segment)
+        if (child === undefined) {
+            child = originTree()
+            node.children.set(segment, child)
+        }
+        node = child
+    }
+    node.children.clear()
+    node.layer = layerIndex
 }
 
 /**
@@ -121,7 +149,7 @@ function replaceSubtree(origin: Map<string, number>, key: string, layerIndex: nu
  */
 function settle(
     settings: Map<string, Setting[]>,
-    origin: Map<string, number>,
+    origin: OriginNode,
     final: Record<string, unknown>
 ) {
     for (const [key, list] of settings) {
@@ -149,19 +177,22 @@ function settle(
             }
             if (decider === setting.layerIndex) continue
             if (!present) setting.status = "deleted"
-            else setting.status = origin.has(key) ? "overridden" : "replaced"
+            else setting.status = originAt(origin, path) !== undefined ? "overridden" : "replaced"
             setting.byLayerIndex = decider
         }
     }
 }
 
 /** The layer that set `path` itself or the nearest of its ancestors that holds a scalar, a list or a null. */
-function decidingLayer(origin: Map<string, number>, path: ValuePath): number | undefined {
-    for (let length = path.length; length > 0; length--) {
-        const layer = origin.get(pathKey(path.slice(0, length)))
-        if (layer !== undefined) return layer
+function decidingLayer(origin: OriginNode, path: ValuePath): number | undefined {
+    let found: number | undefined
+    let node: OriginNode | undefined = origin
+    for (const segment of path) {
+        node = node.children.get(segment)
+        if (node === undefined) break
+        found = node.layer ?? found
     }
-    return undefined
+    return found
 }
 
 /** The value under `path`. Undefined where a key is missing, a member that every object inherits such as `toString` included. */
