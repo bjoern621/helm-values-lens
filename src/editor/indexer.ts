@@ -69,14 +69,16 @@ export class Indexer implements vscode.Disposable {
         private readonly snapshots: ReleaseSnapshots | undefined
     ) {}
 
+    /** Whether a version range moved to other versions since the last read began, which the charts in `charts` may still name. */
+    private chartsMoved = false
+
     /**
      * Reads the releases again once a version range resolves to other versions behind the ones that the last read took.
-     * A build of dependencies keeps its folder.
-     * Each chart loads anew to read the archives in it.
+     * That read loads each chart anew, since a new build of dependencies sits in another folder.
      */
     private readonly stopRangeRefreshes = onRangeRefreshed(({ name, moved }) => {
         if (!moved) return
-        this.charts.clear()
+        this.chartsMoved = true
         this.scheduleReindex(true, `a refresh of ${name}`)
     })
 
@@ -184,6 +186,10 @@ export class Indexer implements vscode.Disposable {
     /** Reads every release of the workspace again, the unsaved text of open editors included. */
     private async reindex(render: boolean, reason: string): Promise<void> {
         const generation = ++this.generation
+        if (this.chartsMoved) {
+            this.chartsMoved = false
+            this.charts.clear()
+        }
         const folders = roots()
         const settings = readSettings()
         const current = () => generation === this.generation

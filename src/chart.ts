@@ -138,6 +138,9 @@ const BUILD_PREFIX = "deps_"
  */
 const BUILT_STAMP = ".built"
 
+/** How many version ranges resolve behind the reads at once, near the releases that discovery loads at once. */
+const REFRESH_CONCURRENCY = 4
+
 /** How long the check for a web page in place of a chart may take after a failed download. */
 const PAGE_CHECK_TIMEOUT_MS = 10_000
 
@@ -175,6 +178,9 @@ export interface RangeRefresh {
 }
 
 const rangeRefreshListeners = new Set<(refresh: RangeRefresh) => void>()
+let refreshesRunning = 0
+/** The refreshes that wait for one of `REFRESH_CONCURRENCY` slots, in the order that they asked. */
+const refreshesWaiting: (() => void)[] = []
 
 /**
  * Calls `listener` after each refresh of a version range behind the versions that it resolved to before: a chart of a range and a build of dependencies with a range.
@@ -365,7 +371,16 @@ async function rangeChartDir(
  * A failure stays in the log and in `failedPulls`.
  */
 async function refreshBehind(name: string, refresh: () => Promise<boolean>): Promise<void> {
-    const moved = await refresh().catch(() => false)
+    while (refreshesRunning >= REFRESH_CONCURRENCY)
+        await new Promise<void>((resume) => refreshesWaiting.push(resume))
+    refreshesRunning++
+    let moved: boolean
+    try {
+        moved = await refresh().catch(() => false)
+    } finally {
+        refreshesRunning--
+        refreshesWaiting.shift()?.()
+    }
     for (const listener of rangeRefreshListeners) listener({ name, moved })
 }
 
@@ -806,12 +821,15 @@ export function localRepository(chartDir: string, repository: unknown): string |
 /** The builds of dependencies in flight by folder, so that the releases of one chart that load at once share one build. */
 const builds = new Map<string, Promise<string>>()
 
+/** The folder of the newest build of a version range by the folder of its first build, read from and written to a file in their cache folder. */
+const laterBuilds = new FolderRecords<{ name: string }>("later-builds.json")
+
 /**
  * Runs `helm dependency build` for a chart whose Chart.yaml lists a dependency that its `charts/` folder lacks, as `helm template` would refuse it.
  * The build runs in a copy in `cacheDir`.
  * The folder of the chart stays as it is.
  * A build gets kept by its inputs: the dependencies in Chart.yaml or requirements.yaml, the Chart.lock or requirements.lock and the files of each `file://` dependency.
- * Without a lock, a version range builds again after `RANGE_REFRESH_DURATION_MS` or `forgetFailedPulls`, and keeps the last build where that fails.
+ * Without a lock, a version range builds again behind the last build after `RANGE_REFRESH_DURATION_MS` or `forgetFailedPulls` (`onRangeRefreshed`).
  * Each read of a build keeps it from `dropUnreadBuilds`.
  * A failed build fails again without a retry for `PULL_RETRY_DELAY_MS`, or until `forgetFailedPulls`.
  */
@@ -857,30 +875,33 @@ export async function buildDependencies(
     ])
     const target = join(buildsDir, `${BUILD_PREFIX}${hashOf(resolve(dir))}_${hashOf(inputs)}`)
     const name = `the dependencies of ${meta.name ?? basename(dir)}`
-    const built = existsSync(target)
+    const later = laterBuilds.get(target)
+    const folder =
+        later !== undefined && isFolder(join(buildsDir, later.name))
+            ? join(buildsDir, later.name)
+            : target
+    const built = existsSync(folder)
     // The read comes first, so that the prune of a refresh that fails spares the build that it falls back to.
-    if (built) touch(target)
-    if (built && (pinned || builtAt(target) >= refreshedSince(buildsDir)))
-        return { folder: target, sources }
+    if (built) touch(folder)
+    if (built && (pinned || builtAt(folder) >= refreshedSince(buildsDir)))
+        return { folder, sources }
     const failed = failedPulls.get(target)
     const label = `${meta.name ?? basename(dir)} dependencies`
-    const build = () =>
+    const build = (into: string) =>
         shared(builds, target, () =>
             loggedDownload(
                 name,
                 "their repositories",
                 target,
-                () => runDependencyBuild(dir, declared, name, target, helmPath),
+                () => runDependencyBuild(dir, declared, name, into, helmPath),
                 log,
                 (download) => onDownload?.(label, download, false)
             )
         )
     if (built) {
-        if (!backedOff(failed)) {
-            const before = entriesOf(target)
-            void refreshBehind(label, () => build().then(() => entriesOf(target) !== before))
-        }
-        return { folder: target, sources }
+        if (!backedOff(failed))
+            void refreshBehind(label, () => rebuildBeside(folder, target, build))
+        return { folder, sources }
     }
     if (backedOff(failed))
         return {
@@ -888,7 +909,7 @@ export async function buildDependencies(
             failure: { ...failed!, message: retryText(failed!), helmMissing: false }
         }
     try {
-        await build()
+        await build(target)
         return { folder: target, sources }
     } catch (error) {
         return {
@@ -903,6 +924,27 @@ export async function buildDependencies(
             }
         }
     }
+}
+
+/**
+ * Builds dependencies again into a folder beside `folder`, which the reads of the releases go on taking meanwhile.
+ * Resolves whether the new build holds other archives, which name their versions.
+ * Where it holds the same, `folder` takes its build time and the new folder goes.
+ */
+async function rebuildBeside(
+    folder: string,
+    target: string,
+    build: (into: string) => Promise<string>
+): Promise<boolean> {
+    const into = `${target}_${Date.now().toString(36)}`
+    await build(into)
+    if (entriesOf(into) === entriesOf(folder)) {
+        await writeFile(join(folder, BUILT_STAMP), "")
+        await removeTree(into)
+        return false
+    }
+    laterBuilds.set(target, { name: basename(into) })
+    return true
 }
 
 /** The names in `folder` as one text, such as the archives of a build of dependencies, which name their versions. */

@@ -420,6 +420,26 @@ describe.skipIf(!hasHelm)("a workspace chart whose charts/ folder lacks its depe
         }
     })
 
+    it("builds a newer version of a range into a folder of its own, while the reads keep the last build", async () => {
+        listRepository("secret")
+        const ranged = writeRangeChart("ranged-newer")
+        const first = await buildDependencies(ranged, cacheDir, "helm")
+        if (first.folder === undefined) throw new Error("the range did not build")
+        age(first.folder, 2)
+        const newer = join(home, "source-newer", "cache")
+        write(join(newer, "Chart.yaml"), "apiVersion: v2\nname: cache\nversion: 1.1.0\n")
+        write(join(newer, "values.yaml"), "size: 1\nttl: 90\n")
+        await helm("package", newer, "-d", packages)
+        await helm("repo", "index", packages, "--url", repoURL)
+        const refreshed = nextRefresh()
+        expect((await buildDependencies(ranged, cacheDir, "helm")).folder).toBe(first.folder)
+        expect(await refreshed).toEqual({ name: "ranged-newer dependencies", moved: true })
+        expect(existsSync(join(first.folder, "cache-1.0.0.tgz"))).toBe(true)
+        const next = await buildDependencies(ranged, cacheDir, "helm")
+        expect(next.folder).not.toBe(first.folder)
+        expect(existsSync(join(next.folder ?? "", "cache-1.1.0.tgz"))).toBe(true)
+    })
+
     it("builds from a repository that helm does not list", async () => {
         write(repositoriesFile, "repositories: []\n")
         const worker = writeChart("worker")
