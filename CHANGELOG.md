@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.21.4 (2026-12-04)
+
 ### Fixed
 
 - A chart at the root of a Git checkout takes its renders from disk after a restart (ran helm on every start, 32 s on one PC).
