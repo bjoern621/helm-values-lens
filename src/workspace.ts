@@ -24,6 +24,7 @@ import { filesUnder, isInside, pathFrom, sameFile } from "./paths"
 import { publishedBy } from "./publisher"
 import { errorLines, messageOf } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
+import { type Timings, timed, timedSync } from "./timings"
 import type { Rendered } from "./render"
 import { cachedRender, type RenderCache } from "./renderCache"
 import {
@@ -129,6 +130,8 @@ export interface DiscoveryOptions {
     gitCacheReads?: GitCacheReads
     /** Whether a branch read from the Git cache fetches once its mirror is older than `GIT_FETCH_INTERVAL_MS`. */
     refreshGit?: boolean
+    /** Takes the time of each step of discovery, for the breakdown after a read. */
+    timings?: Timings
 }
 
 /** How often discovery fetches what the files read in the Git cache name and reads them again, for a source in the cache that names another source. */
@@ -653,23 +656,32 @@ export async function loadRelease(
     readText: ReadText = readFromDisk,
     charts: Map<string, LoadedChart> = new Map(),
     log: Log = SILENT,
-    onDownload?: OnDownload
+    onDownload?: OnDownload,
+    timings?: Timings
 ): Promise<Release> {
-    const dir = await chartDir(spec.chart, cacheFolders(cacheDir).charts, helmPath, log, onDownload)
+    const title = () => releaseTitle(spec)
+    const dir = await timed(timings, "Chart lookups", title, () =>
+        chartDir(spec.chart, cacheFolders(cacheDir).charts, helmPath, log, onDownload)
+    )
     let chart = charts.get(dir)
     if (chart?.dependencyFailure !== undefined && !backedOff(chart.dependencyFailure))
         chart = undefined
     if (chart === undefined) {
-        const build = await buildDependencies(dir, cacheDir, helmPath, log, onDownload)
+        const build = await timed(timings, "Dependency builds", title, () =>
+            buildDependencies(dir, cacheDir, helmPath, log, onDownload)
+        )
         const started = Date.now()
-        chart = await loadChart(dir, cacheDir, build)
+        chart = await timed(timings, "Chart loads", title, () => loadChart(dir, cacheDir, build))
         // Installing helm or fixing the setting has to build at once.
         if (build.failure?.helmMissing !== true) charts.set(dir, chart)
         log.debug(
             `Read the chart ${chart.name} ${chart.version} from ${dir} in ${durationSince(started)}`
         )
     }
-    const release = buildRelease(spec, chart, readText)
+    const loaded = chart
+    const release = timedSync(timings, "Value merges", title, () =>
+        buildRelease(spec, loaded, readText)
+    )
     release.problems.unshift(...(spec.problems ?? []))
     const failure = chart.dependencyFailure
     if (failure !== undefined && !failure.helmMissing) release.problems.push(failure.message)
@@ -737,7 +749,8 @@ export async function discover(
 ): Promise<Discovery> {
     const readText = options.readText ?? readFromDisk
     const charts = options.charts ?? new Map<string, LoadedChart>()
-    let read = discoverSpecs(roots, options)
+    const { timings } = options
+    let read = timedSync(timings, "Release file reads", "", () => discoverSpecs(roots, options))
     const { index } = read
     const { specs, notes, logs } = read
     const discovery: Discovery = {
@@ -776,7 +789,8 @@ export async function discover(
                 charts,
                 options.log,
                 (name, download, resolving) =>
-                    track({ kind: resolving ? "resolve" : "download", name }, download)
+                    track({ kind: resolving ? "resolve" : "download", name }, download),
+                timings
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
@@ -801,7 +815,8 @@ export async function discover(
                     // The places get set again over the final list once every release has loaded.
                     placeReleases(known)
                     track({ kind: "render", name: releaseTitle(spec) }, render)
-                }
+                },
+                timings
             )
         } catch (error) {
             if (error instanceof HelmNotFoundError) discovery.helmMissing = true
@@ -812,11 +827,17 @@ export async function discover(
         const readRendered = () => {
             const current = read
             const before = current.pending()
-            const found = renderedApplications(
-                release,
-                rendered.manifests,
-                { files: current.context.files, checkoutOf: current.context.checkoutOf },
-                readText
+            const found = timedSync(
+                timings,
+                "Reads of rendered Applications",
+                () => releaseTitle(spec),
+                () =>
+                    renderedApplications(
+                        release,
+                        rendered.manifests,
+                        { files: current.context.files, checkoutOf: current.context.checkoutOf },
+                        readText
+                    )
             )
             return { ...found, waiting: current.pending() > before }
         }
@@ -830,9 +851,10 @@ export async function discover(
     }
     /** Clones, fetches and writes out what the lookups of the Git cache asked for. */
     const fetchGit = () =>
-        options.gitCache?.fetchPending(options.log, (name, work) =>
+        options.gitCache?.fetchPending(options.log, (name, work) => {
             track({ kind: "fetch", name }, work)
-        ) ?? Promise.resolve()
+            void timed(timings, "Git fetches", name, () => work).catch(() => {})
+        }) ?? Promise.resolve()
     /** Visits the releases that no earlier step visited, counting each for the progress. */
     const visitAll = async (items: readonly ReleaseSpec[], depth: number): Promise<void> => {
         const fresh: ReleaseSpec[] = []
@@ -858,7 +880,9 @@ export async function discover(
             // Each round reads the files again once the Git cache holds what the last round asked for.
             for (let round = 0; round < MAX_GIT_ROUNDS && read.waitingFiles > 0; round++) {
                 await fetchGit()
-                read = discoverSpecs(roots, { ...options, index })
+                read = timedSync(timings, "Release file reads", "", () =>
+                    discoverSpecs(roots, { ...options, index })
+                )
                 discovery.notes = read.notes
                 discovery.logs = read.logs
                 await visitAll(

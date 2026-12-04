@@ -6,8 +6,9 @@ import { registerCompletion } from "./editor/completion"
 import { registerNavigation } from "./editor/navigation"
 import { registerRename } from "./editor/rename"
 import { registerCommands } from "./editor/commands"
-import { DIAGNOSTIC_SOURCE, SETTINGS_SECTION } from "./editor/config"
+import { DIAGNOSTIC_SOURCE, readSettings, SETTINGS_SECTION } from "./editor/config"
 import { Diagnostics } from "./editor/diagnostics"
+import { workspacePath } from "./editor/folders"
 import { Indexer } from "./editor/indexer"
 import { CHART_FILES, WATCHED_FILES } from "./editor/refresh"
 import { ProblemsStatus } from "./editor/problemsStatus"
@@ -18,13 +19,20 @@ import { VirtualDocs } from "./editor/virtualDocs"
 import { WorkingFile } from "./editor/workingFile"
 import { cacheFolders } from "./diskCache"
 import { GitCache } from "./gitCache"
+import { HelmNotFoundError } from "./helmBinary"
 import { removeTree } from "./move"
+import { runHelm } from "./process"
 import { ReleaseSnapshots } from "./releaseSnapshot"
 import { RenderCache } from "./renderCache"
+import { messageOf } from "./text"
 import { RELEASE_FILE } from "./workspace"
+
+/** How long `helm version` may take. It reads nothing over the network. */
+const HELM_VERSION_TIMEOUT_MS = 10_000
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel(DIAGNOSTIC_SOURCE, { log: true })
+    void logVersions(context, output)
     const state = new LensState(context.workspaceState)
     const caches = cacheFolders(context.globalStorageUri.fsPath)
     const renderCache = new RenderCache(caches.renders)
@@ -49,7 +57,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const watcher = vscode.workspace.createFileSystemWatcher(WATCHED_FILES)
     const chartWatcher = vscode.workspace.createFileSystemWatcher(CHART_FILES)
     const chartFileChanged = (uri: vscode.Uri) => {
-        indexer.scheduleReindex(indexer.forgetChartsHolding(uri.fsPath))
+        indexer.scheduleReindex(
+            indexer.forgetChartsHolding(uri.fsPath),
+            `a change to ${workspacePath(uri.fsPath)} on disk`
+        )
     }
     context.subscriptions.push(
         output,
@@ -68,13 +79,13 @@ export function activate(context: vscode.ExtensionContext): void {
         registerRename(state),
         ...registerCommands(state, indexer, docs, workingFile),
         watcher,
-        watcher.onDidCreate(() => {
+        watcher.onDidCreate((uri) => {
             indexer.forgetWalk()
-            indexer.scheduleReindex(false)
+            indexer.scheduleReindex(false, `${workspacePath(uri.fsPath)} got created`)
         }),
-        watcher.onDidDelete(() => {
+        watcher.onDidDelete((uri) => {
             indexer.forgetWalk()
-            indexer.scheduleReindex(false)
+            indexer.scheduleReindex(false, `${workspacePath(uri.fsPath)} got deleted`)
         }),
         chartWatcher,
         chartWatcher.onDidCreate(chartFileChanged),
@@ -82,18 +93,25 @@ export function activate(context: vscode.ExtensionContext): void {
         chartWatcher.onDidDelete(chartFileChanged),
         vscode.workspace.onDidChangeTextDocument((event) => {
             if (event.contentChanges.length > 0 && isWatched(event.document))
-                indexer.scheduleReindex(false)
+                indexer.scheduleReindex(
+                    false,
+                    `an edit of ${workspacePath(event.document.uri.fsPath)}`
+                )
         }),
         vscode.workspace.onDidSaveTextDocument((document) => {
             const chartChanged = indexer.forgetChartsHolding(document.uri.fsPath)
-            if (chartChanged || isWatched(document)) indexer.scheduleReindex(true)
+            if (chartChanged || isWatched(document))
+                indexer.scheduleReindex(true, `a save of ${workspacePath(document.uri.fsPath)}`)
         }),
-        vscode.workspace.onDidChangeWorkspaceFolders(() => indexer.scheduleReindex(true)),
+        vscode.workspace.onDidChangeWorkspaceFolders(() =>
+            indexer.scheduleReindex(true, "a change of the workspace folders")
+        ),
         vscode.workspace.onDidChangeConfiguration((event) => {
-            if (event.affectsConfiguration(SETTINGS_SECTION)) indexer.scheduleReindex(true)
+            if (event.affectsConfiguration(SETTINGS_SECTION))
+                indexer.scheduleReindex(true, "a change of the settings")
         })
     )
-    indexer.requestReindex(true)
+    indexer.requestReindex(true, "the start")
 }
 
 export function deactivate(): void {}
@@ -103,4 +121,17 @@ function isWatched(document: vscode.TextDocument): boolean {
     if (document.uri.scheme !== "file") return false
     const name = basename(document.uri.fsPath)
     return RELEASE_FILE.test(name) || name.endsWith(".tpl")
+}
+
+/** Names the versions in the log, so that a log pasted from another machine tells a bug of this extension from a change in helm. */
+async function logVersions(context: vscode.ExtensionContext, output: vscode.LogOutputChannel) {
+    const helm = await runHelm(readSettings().helmPath, ["version", "--short"], {
+        timeoutMs: HELM_VERSION_TIMEOUT_MS
+    }).then(
+        ({ stdout }) => `helm ${stdout.trim()}`,
+        (error) =>
+            error instanceof HelmNotFoundError ? "no helm" : `no helm version: ${messageOf(error)}`
+    )
+    const version = (context.extension.packageJSON as { version: string }).version
+    output.info(`Helm Values Lens ${version} in VS Code ${vscode.version} with ${helm}`)
 }

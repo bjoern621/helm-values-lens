@@ -13,8 +13,12 @@ export const SILENT: Log = { info() {}, warn() {}, debug() {} }
 
 /** The time passed since `start`, a `Date.now()` value, such as `85 ms` or `1.4 s`. */
 export function durationSince(start: number): string {
-    const ms = Date.now() - start
-    return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
+    return duration(Date.now() - start)
+}
+
+/** A time in milliseconds, such as `85 ms` or `1.4 s`. */
+export function duration(ms: number): string {
+    return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
 }
 
 /** The local time of day of a `Date.now()` value, such as `14:05`. */

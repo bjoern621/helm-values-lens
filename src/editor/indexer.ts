@@ -11,6 +11,7 @@ import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import type { ReleaseSnapshots } from "../releaseSnapshot"
 import { countOf, helmError, indented, loggedHelmError, messageOf, noteLine } from "../text"
+import { Timings } from "../timings"
 import {
     type Discovery,
     discover,
@@ -40,8 +41,8 @@ export class Indexer implements vscode.Disposable {
     private renderTimer: NodeJS.Timeout | undefined
     private generation = 0
     private running = false
-    /** The reindex asked for while one ran, with whether it renders. */
-    private pending: boolean | undefined
+    /** The reindex asked for while one ran, with whether it renders and what asked for it last. */
+    private pending: { render: boolean; reason: string } | undefined
     /** The ids of the releases that the last discovery rendered, which the render after a save skips. */
     private freshRenders = new Set<string>()
     private lastSummary = ""
@@ -79,7 +80,7 @@ export class Indexer implements vscode.Disposable {
         forgetDiskTexts()
         clearParsedTexts()
         this.output.info("Reload Releases: downloads that failed before get tried again")
-        this.requestReindex(true)
+        this.requestReindex(true, "Reload Releases")
     }
 
     /**
@@ -102,23 +103,24 @@ export class Indexer implements vscode.Disposable {
         this.walk = undefined
     }
 
-    scheduleReindex(render: boolean): void {
+    /** @param reason what asked for the read, for the log, such as `a save of apps/web.yaml` */
+    scheduleReindex(render: boolean, reason: string): void {
         clearTimeout(this.reindexTimer)
-        this.reindexTimer = setTimeout(() => this.requestReindex(render), REINDEX_DELAY_MS)
+        this.reindexTimer = setTimeout(() => this.requestReindex(render, reason), REINDEX_DELAY_MS)
     }
 
     /** Starts a reindex, or queues one while another runs, so that typing never stacks discoveries. */
-    requestReindex(render: boolean): void {
+    requestReindex(render: boolean, reason: string): void {
         if (this.running) {
-            this.pending = (this.pending ?? false) || render
+            this.pending = { render: (this.pending?.render ?? false) || render, reason }
             return
         }
         this.running = true
-        void this.reindex(render).finally(() => {
+        void this.reindex(render, reason).finally(() => {
             this.running = false
             const next = this.pending
             this.pending = undefined
-            if (next !== undefined) this.requestReindex(next)
+            if (next !== undefined) this.requestReindex(next.render, next.reason)
         })
     }
 
@@ -164,25 +166,26 @@ export class Indexer implements vscode.Disposable {
     }
 
     /** Reads every release of the workspace again, the unsaved text of open editors included. */
-    private async reindex(render: boolean): Promise<void> {
+    private async reindex(render: boolean, reason: string): Promise<void> {
         const generation = ++this.generation
         const folders = roots()
         const settings = readSettings()
         const current = () => generation === this.generation
         const started = Date.now()
+        const timings = new Timings()
         // Typing reads the releases on each pause, which would fill the log at the info level.
         const note = (message: string) =>
             render ? this.output.info(message) : this.output.debug(message)
-        note(`Reading the releases of ${countOf(folders.length, "folder")}`)
+        note(`Reading the releases of ${countOf(folders.length, "folder")} after ${reason}`)
         this.state.setProgress("reading", { done: 0, total: 0 })
         this.state.steps.reset()
         try {
             if (this.restorable) {
                 this.restorable = false
-                await this.restore(folders)
+                await timings.time("Snapshot read", "", () => this.restore(folders))
                 if (!current()) return
             }
-            const index = await this.walked(folders, settings.exclude, render)
+            const index = await this.walked(folders, settings.exclude, render, timings)
             if (!current()) return
             const discovery = await discover(folders, this.cacheDir, settings.helmPath, {
                 index,
@@ -200,6 +203,7 @@ export class Indexer implements vscode.Disposable {
                 renders: render ? undefined : this.renderedSoFar(),
                 cache: this.renderCache,
                 log: this.output,
+                timings,
                 onProgress: (done, total) => {
                     if (current()) this.state.setProgress("reading", { done, total })
                 },
@@ -213,6 +217,8 @@ export class Indexer implements vscode.Disposable {
             note(
                 `Read ${countOf(discovery.releases.length + discovery.failures.length, "release")} in ${durationSince(started)}`
             )
+            // A read of many seconds on another machine needs the step that took them, in the log that a user pastes.
+            for (const line of timings.lines()) note(`  ${line}`)
             if (discovery.helmMissing) this.warnHelmMissing(settings.helmPath)
             this.state.replace(discovery)
             for (const [id, rendered] of discovery.rendered) {
@@ -240,7 +246,7 @@ export class Indexer implements vscode.Disposable {
      * Their charts stay out of `charts`, so that the read loads each chart anew.
      */
     private async restore(folders: readonly string[]): Promise<void> {
-        const snapshot = await this.snapshots?.read(folders)
+        const snapshot = await this.snapshots?.read(folders, this.output)
         if (snapshot === undefined || this.state.releases.length > 0) return
         this.state.replace(snapshot, true)
         this.output.info(
@@ -261,11 +267,14 @@ export class Indexer implements vscode.Disposable {
     private async walked(
         folders: readonly string[],
         exclude: readonly string[],
-        render: boolean
+        render: boolean,
+        timings: Timings
     ): Promise<WorkspaceIndex> {
         const key = JSON.stringify([folders, exclude])
         if (!render && this.walk?.key === key) return this.walk.index
-        const index = await indexWorkspaceInBackground(folders, exclude)
+        const index = await timings.time("Workspace walk", "", () =>
+            indexWorkspaceInBackground(folders, exclude)
+        )
         this.walk = { key, index }
         return index
     }

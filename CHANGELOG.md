@@ -6,6 +6,9 @@
 
 - A start shows the releases of the last start at once, with their hints, while the releases get read again in the background.
   Quick fixes and rename wait until that read ends, since a line may have moved since.
+- The Helm Values Lens output names what started each read of the releases, such as `a save of apps/web.yaml`.
+  After the read, it lists how long each step took and the release or repository that took longest, such as `Git fetches: 120.0 s for web`.
+- The Helm Values Lens output opens on the versions of the extension, VS Code and helm.
 
 ### Fixed
 

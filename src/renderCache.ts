@@ -12,6 +12,12 @@ import { programPath } from "./process"
 import type { Release } from "./release"
 import { helmCall, type Rendered, renderRelease, resourcesOf } from "./render"
 import { countOf, messageOf } from "./text"
+import { type Timings, timed } from "./timings"
+
+/** What the cache held for a release: its render, a render of other inputs or nothing. */
+export type Lookup =
+    | { rendered: Rendered; outcome: "taken" }
+    | { rendered: undefined; outcome: "with changed inputs" | "missing" }
 
 /**
  * Raise it with a change to what an entry holds or to how it gets read, such as a new field of `Entry` or another step between helm and `manifests`.
@@ -54,19 +60,25 @@ export class RenderCache {
 
     /** Hands back the render kept for the release, or undefined once an input changed since. */
     async get(release: Release, helmPath: string): Promise<Rendered | undefined> {
+        return (await this.lookUp(release, helmPath)).rendered
+    }
+
+    /** Like `get`, telling a render of other inputs apart from none. */
+    async lookUp(release: Release, helmPath: string): Promise<Lookup> {
         const file = this.fileOf(release)
         const entry = readJson<Entry>(file)
-        if (entry === undefined) return undefined
+        if (entry === undefined) return { rendered: undefined, outcome: "missing" }
         if (entry.fingerprint !== (await fingerprint(release, helmPath, this.schema)))
-            return undefined
+            return { rendered: undefined, outcome: "with changed inputs" }
         this.use(release)
         if (entry.resources !== undefined) {
             touch(file)
-            return { manifests: entry.manifests, resources: new Map(entry.resources) }
+            const resources = new Map(entry.resources)
+            return { rendered: { manifests: entry.manifests, resources }, outcome: "taken" }
         }
         const resources = resourcesOf(entry.manifests)
         await writeEntry(file, { ...entry, resources: [...resources] }).catch(() => touch(file))
-        return { manifests: entry.manifests, resources }
+        return { rendered: { manifests: entry.manifests, resources }, outcome: "taken" }
     }
 
     /**
@@ -148,18 +160,22 @@ export async function cachedRender(
     helmPath: string,
     cache: RenderCache | undefined,
     log: Log = SILENT,
-    onRender?: (render: Promise<Rendered>) => void
+    onRender?: (render: Promise<Rendered>) => void,
+    timings?: Timings
 ): Promise<Rendered> {
-    const title = releaseTitle(release.spec)
-    const kept = await cache?.get(release, helmPath)
-    if (kept !== undefined) {
-        log.debug(`${title}: took the render from disk`)
-        return kept
+    const name = () => releaseTitle(release.spec)
+    if (cache !== undefined) {
+        const lookup = await timed(timings, "Render cache lookups", name, () =>
+            cache.lookUp(release, helmPath)
+        )
+        timings?.tally("Renders on disk", lookup.outcome)
+        if (lookup.rendered !== undefined) return lookup.rendered
     }
+    const title = name()
     const started = Date.now()
     const render = renderRelease(release, helmPath)
     onRender?.(render)
-    const rendered = await render
+    const rendered = await timed(timings, "helm template runs", name, () => render)
     log.debug(
         `${title}: rendered ${countOf(rendered.resources.size, "resource")} in ${durationSince(started)}`
     )
