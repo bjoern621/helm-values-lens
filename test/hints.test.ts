@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { explain } from "../src/coalesce"
 import { annotatedFinalValues } from "../src/finalValues"
 import { fileLink, layerName, targetsAt, templateHints, valueHints } from "../src/hints"
-import { chainMarkdown } from "../src/markdown"
+import { chainMarkdown, readsChartDefaults } from "../src/markdown"
 import type { Release } from "../src/release"
 import { findReleases, loadRelease } from "../src/workspace"
 import { FIXTURES, fixtureCheckout } from "./fixtures"
@@ -179,10 +179,17 @@ describe("a chart values.yaml listed again under valueFiles", () => {
 
     it("marks the user layer of the file in the hover, the chart default layer as a link", () => {
         const chain = chainMarkdown(twice, ["replicas"], CHART_VALUES)
-        expect(chain.match(/\(this file\)/g)).toHaveLength(1)
+        expect(chain.match(/this file/g)).toHaveLength(1)
         expect(chain).toContain("[chart values.yaml](")
-        expect(chain).toContain("**values.yaml** (this file)")
+        expect(chain).toContain("**values.yaml** (this file, also the chart defaults)")
         expect(chain).not.toContain("<span")
+    })
+
+    it("finds that its user layer reads the file of the chart defaults", () => {
+        const layers = twice.trace.layers.map((_, index) => readsChartDefaults(twice, index))
+        expect(layers.filter(Boolean)).toHaveLength(1)
+        expect(layers[twice.firstUserLayer]).toBe(true)
+        expect(layers[twice.firstUserLayer - 1]).toBe(false)
     })
 
     it("calls no key of it equal to the chart default or set again by itself", () => {

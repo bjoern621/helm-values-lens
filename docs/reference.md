@@ -18,6 +18,7 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
   A mark names what became of the layer's value: final, merged, same as final, overridden, replaced, deleted or not set.
   A map that several layers set shows merged at each of them, since each adds its keys to the final map.
   The layer of the open file shows its name in bold, without a link, marked "this file".
+  A values file that a release lists again after its chart defaults, such as the chart's own `values.yaml` under `valueFiles`, gets marked "also the chart defaults".
   A chart default with the same text matches as well.
 - A quick fix on a key equal to the chart default, which removes it or every such key of its values file or values block.
   A chart upgrade that changes the default then reaches the release.

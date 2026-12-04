@@ -99,7 +99,8 @@ export function chainMarkdown(
             const link = layerLink(
                 name,
                 fileLinkOf(layer),
-                isOpenLayer(release, layerIndex, fromFile)
+                isOpenLayer(release, layerIndex, fromFile),
+                readsChartDefaults(release, layerIndex)
             )
             lines.push(`$(circle-small) *not set* · ${link}`)
             return
@@ -107,7 +108,8 @@ export function chainMarkdown(
         const link = layerLink(
             name,
             siteLink(release, layerIndex, path),
-            isOpenLayer(release, layerIndex, fromFile)
+            isOpenLayer(release, layerIndex, fromFile),
+            readsChartDefaults(release, layerIndex)
         )
         lines.push(
             `${settingMark(setting, final)} · ${link}: ${codeSpan(preview(setting.value, 60))}`
@@ -116,11 +118,34 @@ export function chainMarkdown(
     return lines.join("\n\n")
 }
 
-/** Links the name of a layer. The layer of the open file shows in bold without a link, marked "this file". */
-function layerLink(name: string, href: string | undefined, open: boolean): string {
+/**
+ * Links the name of a layer. The layer of the open file shows in bold without a link, marked "this file".
+ * A layer that reads the file of the chart defaults says so.
+ */
+function layerLink(
+    name: string,
+    href: string | undefined,
+    open: boolean,
+    chartDefaults = false
+): string {
     const text = markdownText(name)
-    if (open) return `**${text}** (this file)`
-    return href === undefined ? text : `[${text}](${href})`
+    const notes = [
+        ...(open ? ["this file"] : []),
+        ...(chartDefaults ? ["also the chart defaults"] : [])
+    ]
+    const shown = open ? `**${text}**` : href === undefined ? text : `[${text}](${href})`
+    return notes.length === 0 ? shown : `${shown} (${notes.join(", ")})`
+}
+
+/** Whether the user layer at `layerIndex` reads the file that the chart defaults come from, as a `valueFiles` entry naming the chart's `values.yaml` does. */
+export function readsChartDefaults(release: Release, layerIndex: number): boolean {
+    const layers = release.trace.layers
+    const fsPath = layers[layerIndex]!.fsPath
+    return (
+        layerIndex >= release.firstUserLayer &&
+        fsPath !== undefined &&
+        sameFile(layers[release.firstUserLayer - 1]?.fsPath, fsPath)
+    )
 }
 
 /**
@@ -183,7 +208,8 @@ export function releaseMarkdown(
         const link = layerLink(
             layerName(layer, workspacePath, fromFile),
             fileLinkOf(layer),
-            isOpenLayer(release, layerIndex, fromFile)
+            isOpenLayer(release, layerIndex, fromFile),
+            readsChartDefaults(release, layerIndex)
         )
         const kind = layerIndex < release.firstUserLayer ? "chart defaults" : "values"
         lines.push(`$(layers) ${kind} · ${link}`)
