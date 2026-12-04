@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { coalesce, type Layer, mergeMaps, valueAt } from "../src/coalesce"
+import { coalesce, explain, type Layer, mergeMaps, valueAt } from "../src/coalesce"
 import { parse } from "../src/yaml"
 import { parametersData } from "../src/strvals"
 
@@ -57,5 +57,48 @@ describe("a key named __proto__", () => {
         const { data, refused } = parametersData([{ name: "__proto__.a", value: "1" }], {})
         expect(refused).toEqual([])
         expect(valueAt(data, ["__proto__", "a"])).toBe(1)
+    })
+})
+
+describe("the status of a map", () => {
+    const layer = (text: string): Layer => ({
+        kind: "file",
+        label: "values.yaml",
+        fsPath: undefined,
+        offset: undefined,
+        data: parse(text, "goYamlV2"),
+        sites: new Map()
+    })
+    const statuses = (texts: string[], path: string[]) =>
+        explain(coalesce(texts.map(layer)), path).settings.map((setting) => [
+            setting.status,
+            setting.byLayerIndex
+        ])
+
+    it("marks each map merged where several layers add keys to the final map", () => {
+        expect(statuses(["web:\n  a: 1\n", "web:\n  b: 2\n"], ["web"])).toEqual([
+            ["merged", undefined],
+            ["merged", undefined]
+        ])
+    })
+
+    it("lets a map that one layer alone sets decide its path", () => {
+        expect(statuses(["api: 1\n", "web:\n  a: 1\n"], ["web"])).toEqual([["wins", undefined]])
+    })
+
+    it("marks a map replaced by the scalar above it, though a later map fills the path again", () => {
+        expect(statuses(["web:\n  a: 1\n", "web: off\n", "web:\n  b: 2\n"], ["web"])).toEqual([
+            ["replaced", 1],
+            ["replaced", 2],
+            ["wins", undefined]
+        ])
+    })
+
+    it("marks a null replaced by the map that fills the path after it", () => {
+        expect(statuses(["web:\n  a: 1\n", "web: null\n", "web:\n  b: 2\n"], ["web"])).toEqual([
+            ["replaced", 1],
+            ["replaced", 2],
+            ["wins", undefined]
+        ])
     })
 })

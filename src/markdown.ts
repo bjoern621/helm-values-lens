@@ -145,6 +145,8 @@ function settingMark(setting: Setting, final: unknown): string {
     switch (setting.status) {
         case "wins":
             return "$(verified-filled) *final*"
+        case "merged":
+            return "$(merge) *merged*"
         case "overridden":
             return sameValue(final, setting.value)
                 ? "$(pass) *same as final*"

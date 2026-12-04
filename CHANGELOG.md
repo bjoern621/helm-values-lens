@@ -10,6 +10,10 @@
 
 - A release whose repository the workspace lacks names `helmValuesLens.gitSources` with the value `missing`, such as `https://git.example.com/acme/web.git is not checked out in the workspace. Open its checkout in the workspace, or set helmValuesLens.gitSources to missing.` (named `cache`).
 
+### Fixed
+
+- The hover of a map that several layers set marks each of those layers as merged (marked each one final).
+
 ## v1.19.2 (2026-12-03)
 
 ### Fixed

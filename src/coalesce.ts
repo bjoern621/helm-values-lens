@@ -22,7 +22,11 @@ export interface Layer {
     sites: Map<string, KeySite>
 }
 
-export type SettingStatus = "wins" | "overridden" | "replaced" | "deleted"
+/**
+ * What became of a setting in the final values.
+ * `merged` marks a map that merges with the maps of other layers at its path, each of which adds keys to the final map.
+ */
+export type SettingStatus = "wins" | "merged" | "overridden" | "replaced" | "deleted"
 
 /** What one layer sets at one path. */
 export interface Setting {
@@ -69,10 +73,11 @@ export function coalesce(layers: readonly Layer[]): Trace {
             record(settings, childKey, layerIndex, value)
             const before = ownValue(target, key)
             if (isPlainMap(value)) {
-                if (before !== undefined && before !== null && !isPlainMap(before)) {
-                    typeChanges.push(childKey)
+                const scalarBefore = before !== undefined && before !== null && !isPlainMap(before)
+                if (scalarBefore) typeChanges.push(childKey)
+                // A null below this map keeps no say in the path once the map fills it.
+                if (scalarBefore || origin.has(childKey))
                     replaceSubtree(origin, childKey, undefined)
-                }
                 const child = isPlainMap(before) ? before : {}
                 setOwn(target, key, child)
                 apply(layerIndex, child, value, childPath)
@@ -110,7 +115,10 @@ function replaceSubtree(origin: Map<string, number>, key: string, layerIndex: nu
     if (layerIndex !== undefined) origin.set(key, layerIndex)
 }
 
-/** Marks each setting with the layer that decides its path in the end. */
+/**
+ * Marks each setting with the layer that decides its path in the end.
+ * A map that reaches the final map merges with the other maps that do. One such map alone decides its path.
+ */
 function settle(
     settings: Map<string, Setting[]>,
     origin: Map<string, number>,
@@ -122,8 +130,23 @@ function settle(
         const finalIsMap = isPlainMap(valueAt(final, path))
         // A map that a later map replaced a scalar with has no origin. The last setting decides it.
         const decider = decidingLayer(origin, path) ?? list.at(-1)!.layerIndex
-        for (const setting of list) {
-            if (isPlainMap(setting.value) && finalIsMap) continue
+        const lastReplacing = list.map((setting) => isPlainMap(setting.value)).lastIndexOf(false)
+        const merging = finalIsMap
+            ? list.filter((setting, index) => index > lastReplacing && isPlainMap(setting.value))
+            : []
+        for (const [index, setting] of list.entries()) {
+            if (merging.includes(setting)) {
+                if (merging.length > 1) setting.status = "merged"
+                continue
+            }
+            if (isPlainMap(setting.value) && finalIsMap) {
+                // A scalar, a list or a null above this map dropped its keys before a later map took the path.
+                setting.status = "replaced"
+                setting.byLayerIndex = list
+                    .slice(index)
+                    .find((later) => !isPlainMap(later.value))!.layerIndex
+                continue
+            }
             if (decider === setting.layerIndex) continue
             if (!present) setting.status = "deleted"
             else setting.status = origin.has(key) ? "overridden" : "replaced"
