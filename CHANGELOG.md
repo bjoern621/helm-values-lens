@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v1.20.0 (2026-12-04)
+
 ### Added
 
 - A template action other than a `.Values` read shows the text that the render wrote, such as `web-production` after `{{ .Release.Name }}`.
