@@ -105,7 +105,7 @@ describe("treeStamp", () => {
     const shared = join(root, "shared")
     afterAll(() => rmSync(root, { recursive: true, force: true }))
 
-    it("lists each file by its path in the chart, its size and its time, in the order of the names", async () => {
+    it("lists each file by its path in the chart, its size and its time, in the order of the names", () => {
         mkdirSync(join(chart, "templates"), { recursive: true })
         mkdirSync(shared, { recursive: true })
         writeFileSync(join(chart, "values.yaml"), "replicas: 1\n")
@@ -122,7 +122,7 @@ describe("treeStamp", () => {
         symlinkSync(shared, join(chart, "lib"), "junction")
         symlinkSync(chart, join(chart, "templates", "loop"), "junction")
         symlinkSync(join(root, "gone"), join(chart, "broken"), "junction")
-        expect(await treeStamp(chart)).toEqual([
+        expect(treeStamp(chart)).toEqual([
             "Chart.yaml:10:2000000",
             "lib/_helpers.tpl:10:4000000",
             "templates/a.yaml:16:3000000",
@@ -130,8 +130,8 @@ describe("treeStamp", () => {
         ])
     })
 
-    it("lists nothing for a folder that does not exist", async () => {
-        expect(await treeStamp(join(root, "gone"))).toEqual([])
+    it("lists nothing for a folder that does not exist", () => {
+        expect(treeStamp(join(root, "gone"))).toEqual([])
     })
 })
 

@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { readFileSync } from "node:fs"
+import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { deserialize, serialize } from "node:v8"
 import { pruneUnread, touch, writeIntoPlace } from "./diskCache"
@@ -38,11 +39,12 @@ export class ReleaseSnapshots {
     ) {}
 
     /** The snapshot of the workspace of `roots`. Undefined where none exists, it cannot be read or it has another schema. */
-    async read(roots: readonly string[], log: Log = SILENT): Promise<Snapshot | undefined> {
+    read(roots: readonly string[], log: Log = SILENT): Snapshot | undefined {
         const file = this.fileOf(roots)
         let stored: Stored
         try {
-            stored = deserialize(await readFile(file)) as Stored
+            // A promised read waits one turn of the event loop per 512 KB, and a busy extension host makes each turn last.
+            stored = deserialize(readFileSync(file)) as Stored
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT")
                 log.debug(`Could not read the releases of the last start: ${messageOf(error)}`)

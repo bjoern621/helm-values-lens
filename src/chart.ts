@@ -40,7 +40,7 @@ import {
     writeIntoPlace
 } from "./diskCache"
 import { removeTree } from "./move"
-import { isFile, isFolder, isInside, mtimeOf, treeStamp } from "./paths"
+import { isFile, isFolder, isInside, mtimeOf, treeStampOffThread } from "./paths"
 import { ProgramError, ProgramTimeoutError, runHelm, runProgram } from "./process"
 import { type ChartSchema, readSchema } from "./schema"
 import { displayURL, FileError, firstLine, helmError, inOneLine, messageOf } from "./text"
@@ -816,7 +816,9 @@ export async function buildDependencies(
     const inputs = JSON.stringify([
         declared,
         lock,
-        await Promise.all(sources.map(async (source) => [source, await treeStamp(source)])),
+        await Promise.all(
+            sources.map(async (source) => [source, await treeStampOffThread(source)])
+        ),
         present.sort()
     ])
     const target = join(buildsDir, `${BUILD_PREFIX}${hashOf(resolve(dir))}_${hashOf(inputs)}`)

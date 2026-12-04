@@ -21,6 +21,7 @@ import { cacheFolders } from "./diskCache"
 import { GitCache } from "./gitCache"
 import { HelmNotFoundError } from "./helmBinary"
 import { removeTree } from "./move"
+import { offThread } from "./offThread"
 import { runHelm } from "./process"
 import { ReleaseSnapshots } from "./releaseSnapshot"
 import { RenderCache } from "./renderCache"
@@ -33,6 +34,7 @@ const HELM_VERSION_TIMEOUT_MS = 10_000
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel(DIAGNOSTIC_SOURCE, { log: true })
     void logVersions(context, output)
+    offThread.start(context.asAbsolutePath("dist/offThreadWorker.js"), output)
     const state = new LensState(context.workspaceState)
     const caches = cacheFolders(context.globalStorageUri.fsPath)
     const renderCache = new RenderCache(caches.renders)
@@ -64,6 +66,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     context.subscriptions.push(
         output,
+        { dispose: () => offThread.stop() },
         state,
         indexer,
         docs,

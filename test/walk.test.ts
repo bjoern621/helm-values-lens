@@ -8,7 +8,7 @@ import { helmError } from "../src/text"
 import {
     findReleases,
     indexWorkspace,
-    indexWorkspaceInBackground,
+    indexWorkspaceOffThread,
     loadRelease
 } from "../src/workspace"
 import { FIXTURES } from "./fixtures"
@@ -18,7 +18,7 @@ const NO_HELM = join(__dirname, "no-such-helm")
 
 describe("the walk over the workspace", () => {
     it("finds the same folders, files and charts in the background", async () => {
-        expect(await indexWorkspaceInBackground([FIXTURES])).toEqual(indexWorkspace([FIXTURES]))
+        expect(await indexWorkspaceOffThread([FIXTURES])).toEqual(indexWorkspace([FIXTURES]))
     })
 
     it("skips a folder that a pattern of exclude matches, with everything below it", () => {

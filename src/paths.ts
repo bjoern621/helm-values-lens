@@ -1,6 +1,6 @@
-import { readdirSync, realpathSync, statSync } from "node:fs"
-import { readdir, realpath, stat } from "node:fs/promises"
+import { readdirSync, realpathSync, type Stats, statSync } from "node:fs"
 import { join, posix, win32 } from "node:path"
+import { offThread } from "./offThread"
 
 /**
  * True if `a` and `b` name the same file. False where either is undefined.
@@ -113,32 +113,37 @@ export function filesUnder(dir: string): string[] {
 }
 
 /**
- * Lists each file under `dir` with its size and modification time, following links into folders once.
- * The list follows the order of the names, whatever order the reads of one folder finish in.
+ * Lists each file under `dir` with its size and modification time, in the order of the names, following links into folders once.
+ * Blocks until the walk ends. The extension host stamps through `treeStampOffThread`.
  */
-export async function treeStamp(dir: string): Promise<string[]> {
+export function treeStamp(dir: string): string[] {
     const stamps: string[] = []
     const visited = new Set<string>()
-    const walk = async (folder: string, prefix: string): Promise<void> => {
+    const walk = (folder: string, prefix: string): void => {
         let real: string
         try {
-            real = await realpath(folder)
+            real = realpathSync(folder)
         } catch {
             return
         }
         if (visited.has(real)) return
         visited.add(real)
-        const names = (await readdir(folder)).sort()
-        const stats = await Promise.all(
-            names.map((name) => stat(join(folder, name)).catch(() => undefined))
-        )
-        for (const [index, name] of names.entries()) {
-            const each = stats[index]
-            if (each === undefined) continue
-            if (each.isDirectory()) await walk(join(folder, name), `${prefix}${name}/`)
+        for (const name of readdirSync(folder).sort()) {
+            let each: Stats
+            try {
+                each = statSync(join(folder, name))
+            } catch {
+                continue
+            }
+            if (each.isDirectory()) walk(join(folder, name), `${prefix}${name}/`)
             else stamps.push(`${prefix}${name}:${each.size}:${each.mtimeMs}`)
         }
     }
-    await walk(dir, "")
+    walk(dir, "")
     return stamps
+}
+
+/** Like `treeStamp`, in the worker of `offThread` where one runs. */
+export function treeStampOffThread(dir: string): Promise<string[]> {
+    return offThread.run("treeStamp", { dir }, () => treeStamp(dir))
 }

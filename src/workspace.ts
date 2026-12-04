@@ -1,5 +1,4 @@
 import { type Dirent, readdirSync, readFileSync } from "node:fs"
-import { readdir } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import {
     type CheckoutOf,
@@ -21,6 +20,7 @@ import { remotesOf, shortCommit } from "./git"
 import { cachedCheckouts, type GitCache, workspaceTwin } from "./gitCache"
 import { type CachedHead, type CheckoutHead, checkoutHead } from "./gitHead"
 import { filesUnder, isInside, pathFrom, sameFile } from "./paths"
+import { offThread } from "./offThread"
 import { publishedBy } from "./publisher"
 import { errorLines, messageOf } from "./text"
 import { type Log, SILENT, durationSince } from "./log"
@@ -137,22 +137,23 @@ export interface DiscoveryOptions {
 /** How often discovery fetches what the files read in the Git cache name and reads them again, for a source in the cache that names another source. */
 const MAX_GIT_ROUNDS = 3
 
-/** Folder entries as `readdir` lists them, or `undefined` for a folder that could not be listed. */
-type Listing = Dirent[] | undefined
-
 /**
- * The walk over the workspace, one folder at a time.
- * It yields each folder to list and takes back its entries, which lets a caller list them with or without blocking.
+ * Walks the workspace once and lists its YAML files, charts and Git checkouts.
+ * Blocks until the walk ends. The extension host walks through `indexWorkspaceOffThread`.
  */
-function* walkSteps(
+export function indexWorkspace(
     roots: readonly string[],
-    exclude: readonly string[]
-): Generator<string, WorkspaceIndex, Listing> {
+    exclude: readonly string[] = []
+): WorkspaceIndex {
     const index: WorkspaceIndex = { files: [], charts: [], dirs: [], checkouts: [] }
-    function* walk(root: string, dir: string): Generator<string, void, Listing> {
+    const walk = (root: string, dir: string): void => {
         index.dirs.push(dir)
-        const entries = yield dir
-        if (entries === undefined) return
+        let entries: Dirent[]
+        try {
+            entries = readdirSync(dir, { withFileTypes: true })
+        } catch {
+            return
+        }
         const isChart = entries.some((entry) => entry.isFile() && entry.name === CHART_FILE)
         if (isChart)
             index.charts.push(
@@ -172,60 +173,27 @@ function* walkSteps(
                 if (isChart && (entry.name === "templates" || entry.name === "charts")) continue
                 const sub = join(dir, entry.name)
                 if (excluded(exclude, pathFrom(root, sub))) continue
-                yield* walk(root, sub)
+                walk(root, sub)
             } else if (RELEASE_FILE.test(entry.name)) {
                 index.files.push(join(dir, entry.name))
             }
         }
     }
-    for (const root of roots) yield* walk(root, root)
+    for (const root of roots) walk(root, root)
     return index
+}
+
+/** Like `indexWorkspace`, in the worker of `offThread` where one runs. */
+export function indexWorkspaceOffThread(
+    roots: readonly string[],
+    exclude: readonly string[] = []
+): Promise<WorkspaceIndex> {
+    return offThread.run("walk", { roots, exclude }, () => indexWorkspace(roots, exclude))
 }
 
 /** Whether a folder, given by its path from its workspace folder, matches a pattern of the `exclude` setting. */
 function excluded(exclude: readonly string[], path: string): boolean {
     return exclude.some((pattern) => matchesGlob(pattern.replace(/\/\*\*$/, ""), path))
-}
-
-/** Walks the workspace once and lists its YAML files, charts and Git checkouts. */
-export function indexWorkspace(
-    roots: readonly string[],
-    exclude: readonly string[] = []
-): WorkspaceIndex {
-    const steps = walkSteps(roots, exclude)
-    let step = steps.next()
-    while (!step.done) {
-        let entries: Listing
-        try {
-            entries = readdirSync(step.value, { withFileTypes: true })
-        } catch {
-            entries = undefined
-        }
-        step = steps.next(entries)
-    }
-    return step.value
-}
-
-/**
- * Like `indexWorkspace`, with each folder listed in the background.
- * A blocking walk over many workspace folders would freeze every extension of the window.
- */
-export async function indexWorkspaceInBackground(
-    roots: readonly string[],
-    exclude: readonly string[] = []
-): Promise<WorkspaceIndex> {
-    const steps = walkSteps(roots, exclude)
-    let step = steps.next()
-    while (!step.done) {
-        let entries: Listing
-        try {
-            entries = await readdir(step.value, { withFileTypes: true })
-        } catch {
-            entries = undefined
-        }
-        step = steps.next(entries)
-    }
-    return step.value
 }
 
 function workspaceChart(dir: string, names: string[]): WorkspaceChart {

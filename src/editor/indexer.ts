@@ -16,7 +16,7 @@ import {
     type Discovery,
     discover,
     inBatches,
-    indexWorkspaceInBackground,
+    indexWorkspaceOffThread,
     isChartDefaults,
     type WorkspaceIndex
 } from "../workspace"
@@ -182,8 +182,7 @@ export class Indexer implements vscode.Disposable {
         try {
             if (this.restorable) {
                 this.restorable = false
-                await timings.time("Snapshot read", "", () => this.restore(folders))
-                if (!current()) return
+                timings.timeSync("Snapshot read", "", () => this.restore(folders))
             }
             const index = await this.walked(folders, settings.exclude, render, timings)
             if (!current()) return
@@ -245,8 +244,8 @@ export class Indexer implements vscode.Disposable {
      * Shows the releases that the last start read, while the read runs again.
      * Their charts stay out of `charts`, so that the read loads each chart anew.
      */
-    private async restore(folders: readonly string[]): Promise<void> {
-        const snapshot = await this.snapshots?.read(folders, this.output)
+    private restore(folders: readonly string[]): void {
+        const snapshot = this.snapshots?.read(folders, this.output)
         if (snapshot === undefined || this.state.releases.length > 0) return
         this.state.replace(snapshot, true)
         this.output.info(
@@ -273,7 +272,7 @@ export class Indexer implements vscode.Disposable {
         const key = JSON.stringify([folders, exclude])
         if (!render && this.walk?.key === key) return this.walk.index
         const index = await timings.time("Workspace walk", "", () =>
-            indexWorkspaceInBackground(folders, exclude)
+            indexWorkspaceOffThread(folders, exclude)
         )
         this.walk = { key, index }
         return index

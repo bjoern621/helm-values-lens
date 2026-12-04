@@ -1,5 +1,6 @@
 **
 !dist/extension.js
+!dist/offThreadWorker.js
 !media/icon.png
 !package.json
 !README.md

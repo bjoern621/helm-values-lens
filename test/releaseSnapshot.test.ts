@@ -23,7 +23,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 describe("ReleaseSnapshots", () => {
     it("hands back the releases of a workspace as the read found them", async () => {
         await new ReleaseSnapshots(dir).write([GITOPS], discovery)
-        const snapshot = await new ReleaseSnapshots(dir).read([GITOPS])
+        const snapshot = new ReleaseSnapshots(dir).read([GITOPS])
         expect(snapshot?.releases).toEqual(discovery.releases)
         expect(snapshot?.failures).toEqual(discovery.failures)
         expect(snapshot?.index).toEqual(discovery.index)
@@ -35,7 +35,7 @@ describe("ReleaseSnapshots", () => {
         )
         expect(second).toBeDefined()
         await new ReleaseSnapshots(dir).write([GITOPS], discovery)
-        const snapshot = await new ReleaseSnapshots(dir).read([GITOPS])
+        const snapshot = new ReleaseSnapshots(dir).read([GITOPS])
         const restored = (id: string) => snapshot!.releases.find((each) => each.spec.id === id)!
         expect(restored(first!.spec.id).chart).toBe(restored(second!.spec.id).chart)
     })
@@ -45,25 +45,25 @@ describe("ReleaseSnapshots", () => {
         setOwn(values, "__proto__", { polluted: true })
         const release = { ...discovery.releases[0]!, defaults: values }
         await new ReleaseSnapshots(dir).write([GITOPS], { ...discovery, releases: [release] })
-        const snapshot = await new ReleaseSnapshots(dir).read([GITOPS])
+        const snapshot = new ReleaseSnapshots(dir).read([GITOPS])
         expect(Object.hasOwn(snapshot!.releases[0]!.defaults, "__proto__")).toBe(true)
         expect(({} as Record<string, unknown>).polluted).toBeUndefined()
     })
 
     it("hands back nothing for another set of workspace folders", async () => {
         await new ReleaseSnapshots(dir).write([GITOPS], discovery)
-        expect(await new ReleaseSnapshots(dir).read([GITOPS, scratch])).toBeUndefined()
+        expect(new ReleaseSnapshots(dir).read([GITOPS, scratch])).toBeUndefined()
     })
 
     it("hands back nothing for a snapshot of another schema", async () => {
         await new ReleaseSnapshots(dir, RELEASE_SNAPSHOT_SCHEMA + 1).write([GITOPS], discovery)
-        expect(await new ReleaseSnapshots(dir).read([GITOPS])).toBeUndefined()
+        expect(new ReleaseSnapshots(dir).read([GITOPS])).toBeUndefined()
     })
 
     it("hands back nothing for a file that does not hold a snapshot", async () => {
         await new ReleaseSnapshots(dir).write([GITOPS], discovery)
         const [name] = readdirSync(dir)
         writeFileSync(join(dir, name!), "not a snapshot")
-        expect(await new ReleaseSnapshots(dir).read([GITOPS])).toBeUndefined()
+        expect(new ReleaseSnapshots(dir).read([GITOPS])).toBeUndefined()
     })
 })

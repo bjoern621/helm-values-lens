@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- Reading the releases takes seconds while other extensions keep VS Code busy (took minutes, such as 154 s for the walk over 493 folders).
+  The walk over the workspace and the check of each chart's files for changes run beside VS Code in a thread of their own.
+  The releases of the last start show up at once (took 9 s).
+
 ## v1.21.1 (2026-12-04)
 
 ### Fixed
