@@ -12,7 +12,7 @@ import { type Rendered, renderRelease } from "../render"
 import type { RenderCache } from "../renderCache"
 import type { ReleaseSnapshots } from "../releaseSnapshot"
 import { countOf, helmError, indented, loggedHelmError, messageOf, noteLine } from "../text"
-import { loopDelayLine, Timings } from "../timings"
+import { loopDelayLine, tallyText, Timings } from "../timings"
 import {
     type Discovery,
     discover,
@@ -360,18 +360,24 @@ export class Indexer implements vscode.Disposable {
         const started = Date.now()
         const pending = this.state.releases.filter((release) => !skipped.has(release.spec.id))
         const releases: Release[] = []
+        const outcomes = new Map<string, number>()
         const stamps = new TreeStamps()
         await stamps.prefetch(pending.map((release) => release.chart.dir))
         // One look at a time: looks run at once pile up their reads and hold the extension host longer than one look.
         for (const release of pending) {
-            const render = await this.renderCache?.get(release, helmPath, stamps)
-            if (render === undefined) releases.push(release)
-            else this.store(release, render)
+            const lookup = await this.renderCache?.lookUp(release, helmPath, stamps)
+            if (lookup?.rendered !== undefined) {
+                this.store(release, lookup.rendered)
+                continue
+            }
+            releases.push(release)
+            const outcome = lookup?.outcome ?? "missing"
+            outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1)
         }
         this.state.notify()
         const fromDisk = pending.length - releases.length
         this.output.info(
-            `Rendering ${countOf(releases.length, "release")} with helm. ${countOf(fromDisk, "render")} came from disk.`
+            `Rendering ${countOf(releases.length, "release")} with helm${outcomes.size === 0 ? "" : ` (${tallyText(outcomes)})`}. ${countOf(fromDisk, "render")} came from disk.`
         )
         const progress = { done: 0, total: releases.length }
         this.state.setProgress("rendering", progress)

@@ -110,12 +110,14 @@ export class Timings {
             if (count === 1) return `${step}: ${duration(coveredMs)}${of}`
             return `${step}: ${count} in ${duration(coveredMs)}, longest ${duration(longestMs)}${of}`
         })
-        const tallies = [...this.tallies].map(
-            ([group, counts]) =>
-                `${group}: ${[...counts].map(([outcome, count]) => `${count} ${outcome}`).join(", ")}`
-        )
+        const tallies = [...this.tallies].map(([group, counts]) => `${group}: ${tallyText(counts)}`)
         return [...steps, ...tallies, `Other work: ${duration(this.restMs(endMs))}`]
     }
+}
+
+/** Names each outcome with its count, such as `9 taken, 2 with changed values`. */
+export function tallyText(counts: ReadonlyMap<string, number>): string {
+    return [...counts].map(([outcome, count]) => `${count} ${outcome}`).join(", ")
 }
 
 /** How long at least one of `spans` ran. */
