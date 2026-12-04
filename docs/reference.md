@@ -7,6 +7,8 @@ Everything that the [README](../README.md) leaves out: each feature in full, the
 - Next to a value in a values file: the layer that overrides or deletes it, with the final value (`overridden: 1.27-rc by values-staging.yaml`).
 - Next to a value that a later layer sets to the same value: `also set by helm.valuesObject`.
 - Next to a value equal to the chart default: `= chart default`.
+- Next to a key of an Application that a template renders, where a template action writes the value: the final value, such as `IfNotPresent (= chart default)` after `pullPolicy: {{ include "web.pullPolicy" . }}`.
+  A `.Values` read in that place shows its own hint.
 - A warning on a key that no chart reads, such as `imgae.tag: read by no chart, ignored by web.`
   Such a key changes nothing in the release and most likely carries a typo or an outdated name.
   Where a release that takes the file did not load, the warning drops to a note, since the extension cannot tell whether its chart reads the key.

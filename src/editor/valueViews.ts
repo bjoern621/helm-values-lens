@@ -48,11 +48,11 @@ function inlayHints(state: LensState, document: vscode.TextDocument): vscode.Inl
     )
     const otherHints = [
         ...templateHints(fsPath, text, others),
-        ...valueHints(fsPath, others, workspacePath)
+        ...valueHints(fsPath, others, workspacePath, text)
     ]
     return [
         ...shownReads,
-        ...valueHints(fsPath, shown, workspacePath),
+        ...valueHints(fsPath, shown, workspacePath, text),
         ...otherHints.filter((hint) => !covered.has(place(hint.start)))
     ]
         .filter((hint) => hint.kind !== "unknown")

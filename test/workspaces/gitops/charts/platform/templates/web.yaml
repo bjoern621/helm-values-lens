@@ -17,4 +17,7 @@ spec:
         replicas: {{ .Values.web.replicas }}
         ingress:
           host: web.{{ .Values.cluster.domain }}
+        image:
+          repository: {{ printf "%s" "nginx" }}
+          tag: {{ "1.27-rc" | quote }}
 {{- end }}

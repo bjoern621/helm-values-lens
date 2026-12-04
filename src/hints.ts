@@ -104,12 +104,16 @@ function placed(
  * A key without a default in the chart and without a template that reads it gets flagged.
  * Several releases reading one file each prefix their hints with their title, which tells releases of one name apart.
  * A file that feeds several layers of one release, such as the chart's `values.yaml` listed again under `valueFiles`, gets the hints of its last layer.
+ * In a template that renders an Application, a key whose value a template action writes shows the final value of that Application.
+ * `text` holds the file as the editor shows it.
  */
 export function valueHints(
     fsPath: string,
     releases: readonly Release[],
-    workspacePath: WorkspacePath = absolute
+    workspacePath: WorkspacePath = absolute,
+    text?: string
 ): Hint[] {
+    const lines = text?.split("\n")
     const sites = lastLayerSites(settingSites(fsPath, releases))
     const names = new Set(sites.map((site) => site.release.spec.id))
     const prefix = (release: Release) => (names.size > 1 ? `${releaseTitle(release.spec)}: ` : "")
@@ -144,16 +148,31 @@ export function valueHints(
         else if (setting.status === "deleted") add("deleted", `deleted by ${by}`)
         else if (setting.status === "replaced") add("replaced", `replaced by ${by}`)
         else if (layerIndex >= release.firstUserLayer) {
-            if (isUnknownKey(release, path)) add("unknown", "unknown to the chart")
-            else if (
+            if (isUnknownKey(release, path)) {
+                add("unknown", "unknown to the chart")
+                continue
+            }
+            const isDefault =
                 !isPlainMap(setting.value) &&
                 !defaultFromFile(release, path, fsPath) &&
                 equalsDefault(release, path, setting.value)
-            )
-                add("default", "= chart default")
+            if (release.spec.parent !== undefined && printedByAction(lines, site))
+                add("final", isDefault ? `${preview(final)} (= chart default)` : preview(final))
+            else if (isDefault) add("default", "= chart default")
         }
     }
     return hints
+}
+
+/**
+ * Whether a template action prints the value of a scalar site, such as `pullPolicy: {{ include "web.pullPolicy" . }}`, whose text hides the rendered value.
+ * An action that reads `.Values` has the hint of that read already.
+ */
+function printedByAction(lines: readonly string[] | undefined, site: SettingSite): boolean {
+    if (lines === undefined || site.valueEnd === undefined) return false
+    if (site.valueEnd.line !== site.key.line) return false
+    const value = lines[site.key.line]?.slice(site.key.column, site.valueEnd.column) ?? ""
+    return value.includes("{{") && !new RegExp(VALUES_READ.source).test(value)
 }
 
 /** Keeps one site per release and key: the one of the highest layer. */

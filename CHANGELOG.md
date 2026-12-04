@@ -9,6 +9,7 @@
 
 ### Changed
 
+- A key in the values block of an Application that a template renders shows the value that a template action wrote, such as `IfNotPresent (= chart default)` after `pullPolicy: {{ include "web.pullPolicy" . }}` (showed `= chart default` or nothing).
 - The hover of a `.Values` read names the release that renders the template, such as `platform (staging) renders this template with web.replicas = 3`, which tells it apart from a key of an Application that the template renders.
 - The release picker and the hover of a release name the revision of a chart that comes from a folder of a Git source, such as `web 0.0.0 @ v1.2.*` (showed `web 0.0.0`).
 - A map in a hint and in the hover shows its first keys, such as `{web, api, 3 more}` (showed `{5 keys}`).

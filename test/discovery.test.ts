@@ -246,6 +246,19 @@ describe.skipIf(!hasHelm)("discover", () => {
         expect(staging.spec.appLine).toBe(staging.spec.parent?.appLine)
     })
 
+    it("shows the value that a template action prints into a key of an Application in the output", () => {
+        const template = join(GITOPS, "charts", "platform", "templates", "web.yaml")
+        const text = readFileSync(template, "utf8")
+        const labels = valueHints(template, [named("web-staging")], undefined, text).map((hint) => [
+            hint.path.join("."),
+            hint.kind,
+            hint.label
+        ])
+        expect(labels).toContainEqual(["image.repository", "final", "nginx (= chart default)"])
+        expect(labels).toContainEqual(["image.tag", "final", "1.27-rc"])
+        expect(labels.filter(([, kind]) => kind === "final")).toHaveLength(2)
+    })
+
     it("says that a later layer sets the same value again", () => {
         const values = join(GITOPS, "charts", "web", "values.yaml")
         const labels = valueHints(values, [named("web-production")]).map((hint) => hint.label)
